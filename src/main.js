@@ -27,7 +27,7 @@ const world = createWorld(gfx);
 const { camera, look } = gfx, { player, hero } = world;
 
 let mode = 'menu', sim = null, active = save, shiftNo = -1, pilot = null, t = 0, shake = 0;
-const cam = { yaw: Math.PI, pitch: 0.2, pos: V(0, 5, 20), at: V() };
+const cam = { yaw: Math.PI, pitch: 0.2, pos: V(0, 5, 20), at: V(), looked: -9, settle: false };
 const move = { x: 0, z: 0, speed: 0, yaw: Math.PI, turn: 0, step: 0 };
 
 // ---------------------------------------------------------------- input
@@ -74,7 +74,7 @@ const runBtn = document.getElementById('run');
 runBtn.onpointerdown = () => { sprintHeld = true; };
 runBtn.onpointerup = runBtn.onpointercancel = runBtn.onpointerleave = () => { sprintHeld = false; };
 document.getElementById('up').onclick = () => (pilot ? togglePilot() : pause());
-function turnCam(dx, dy, k) { cam.yaw -= dx * k; cam.pitch = clamp(cam.pitch + dy * k, -0.35, 1.1); }
+function turnCam(dx, dy, k) { cam.looked = t; cam.settle = false; cam.yaw -= dx * k; cam.pitch = clamp(cam.pitch + dy * k, -0.35, 1.1); }
 const axis = (a, b, c, d) => (keys.has(a) || keys.has(b) ? 1 : 0) - (keys.has(c) || keys.has(d) ? 1 : 0);
 const input = () => ({ x: axis('KeyD', 'ArrowRight', 'KeyA', 'ArrowLeft') + stick.x, y: axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown') - stick.y, fast: sprintHeld || keys.has('ShiftLeft') || keys.has('ShiftRight'), brake: keys.has('Space') });
 
@@ -205,6 +205,15 @@ function walk(dt) {
   if (mag > 0.05) { turn = Math.atan2(Math.sin(heading - player.rotation.y), Math.cos(heading - player.rotation.y)); player.rotation.y += turn * (1 - Math.exp(-11 * dt)); }
   if (i.fast && mag > 0.5) sim.jostle(dt);
   if ((move.step += move.speed * dt) > 2) { move.step = 0; sfx('step'); }
+  // swing round behind the courier: steer with the stick while moving, finish the turn on stopping. A manual look wins for a moment.
+  if (!pilot && t - cam.looked > 1.2) {
+    if (mag > 0.05) { cam.yaw -= Math.sin(a) * mag * 1.6 * dt; cam.pitch = damp(cam.pitch, 0.2, 1.2, dt); cam.settle = true; }
+    else if (cam.settle) {
+      const off = Math.atan2(Math.sin(player.rotation.y - cam.yaw), Math.cos(player.rotation.y - cam.yaw));
+      cam.yaw += off * (1 - Math.exp(-3 * dt));
+      if (Math.abs(off) < 0.02) cam.settle = false;
+    }
+  }
   hero.animate(dt, move.speed, sim.held ? 1 : 0, turn * 8, panel && !sim.held && move.speed < 0.4 ? 1 : 0);
 }
 const aim = V(), eye = V();
