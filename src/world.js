@@ -1,6 +1,6 @@
 // Everything you can see: builds the scene once, then mirrors a Sim into it every frame.
 import * as THREE from 'three';
-import { Swarm, OUTPUT } from './gfx.js';
+import { Swarm, OUTPUT, lite } from './gfx.js';
 import { Hero } from './hero.js';
 import { SOCKETS, BELT, ARM, LAUNCHER, TOWER } from './layout.js';
 import { TIERS, SECTORS, LANES } from './sim.js';
@@ -38,7 +38,7 @@ function canvasTex(w, h, draw) {
 
 function padTexture(i) {
   const T = TIERS[i];
-  const t = canvasTex(1024, 1024, (g, S) => {
+  const size = lite ? 512 : 1024, t = canvasTex(size, size, (g, S) => {
     const k = S / 15, m = S / 2;
     g.fillStyle = ['#d9790f', '#12988f', '#b32b8c', '#2c4fb8'][i];
     g.fillRect(0, 0, S, S);

@@ -129,7 +129,7 @@ export function brief(s, h) {
     <div class="foot"><button class="big go" data-do="start">Open the depot</button><button class="big" data-do="depot">Upgrades and layout</button><button class="big" data-do="back">Back</button></div></div></div>`, h);
 }
 
-export function how(h) {
+export function how(h, report) {
   const row = (a, b) => `<b>${a}</b><span>${b}</span>`;
   screen(`<div class="sheet"><div class="panel"><h1>How to play</h1><div class="cols"><div><h2>One order, start to finish</h2>
     <p>Crates ride in on the belt. Match the crate's colour to a pad: carry it there, or send it from the orange arm console. Containers hang from the crane line and only move from the crane console.</p>
@@ -138,7 +138,7 @@ export function how(h) {
     <div><h2>Crates</h2><div class="keys">${[['Standard', 'Amber pad. No surprises.'], ['Fragile', 'Teal pad. Sprinting and crashes damage it.'], ['Priority', 'Magenta pad. Short deadline, better pay.'], ['Hazmat', 'Cobalt pad. Every collision costs a fine.']].map(([a, b], i) => `<b style="color:${TIERS[i].color}">${a}</b><span>${b}</span>`).join('')}</div>
     <h2>Fleet</h2><div class="keys">${row('Hover-Van', '6 crates, 800 kg. Steady in wind.')}${row('Courier Car', '2 crates, 200 kg. Fastest.')}${row('Heavy Drone', '2 containers. Runs on battery, hates wind.')}</div></div></div>
     <h2>Controls</h2><div class="keys">${touch ? row('Left stick', 'Move or steer') + row('Drag right side', 'Look') + row('Panel buttons', 'Everything else') : row('WASD, Shift', 'Move, sprint') + row('Mouse', 'Look. Click the view to capture the pointer') + row('E, 1 to 6', 'Use what the panel offers') + row('F', 'Fly the newest vehicle, or hand it back') + row('Esc or P', 'Pause') + row('M', 'Sound')}</div>
-    <div class="foot"><button class="big go" data-do="back">Got it</button></div></div></div>`, h);
+    <div class="foot"><button class="big go" data-do="back">Got it</button></div><p class="dim" style="margin-top:14px;font-size:14px;user-select:text;-webkit-user-select:text">Graphics report: ${report}</p></div></div>`, h);
 }
 
 export function pause(h, sandbox) {

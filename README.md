@@ -18,7 +18,7 @@ Six campaign shifts, a high-stakes Corporate Blitz, and an endless Sandbox for t
 - `src/main.js`: input, camera, flying, trailer, game modes
 - `src/ui.js`, `src/audio.js`: HUD, menus, synthesised sound
 
-URL parameters: `?menu` skips the trailer, `?test` exposes `window.game`, `?gfx=1` turns off multisampling and `?gfx=2` skips post-processing.
+URL parameters: `?menu` skips the trailer, `?test` exposes `window.game`, and `?gfx=0` to `?gfx=3` force a quality level (0 desktop, 1 phone, 2 no post-processing, 3 no shadows).
 
 ## Art
 

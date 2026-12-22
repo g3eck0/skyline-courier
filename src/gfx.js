@@ -41,10 +41,24 @@ ${THREE.ShaderChunk.tonemapping_fragment}`;
 THREE.ShaderChunk.fog_fragment = '';
 export const OUTPUT = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n';
 
+// Quality level. 0: desktop. 1: phones, quarter-size textures and no multisampling. 2: no post-processing. 3: no shadows either.
+const LEVEL_KEY = 'skyline-gfx', asked = new URLSearchParams(location.search).get('gfx');
+const recall = () => { try { return Number(localStorage.getItem(LEVEL_KEY)) || 0; } catch { return 0; } };
+const remember = n => { try { localStorage.setItem(LEVEL_KEY, n); return true; } catch { return false; } };
+const startLevel = asked !== null ? Number(asked) || 0 : Math.max(recall(), matchMedia('(pointer: coarse)').matches ? 1 : 0);
+export const lite = startLevel > 0;
+
+function halve(img) {
+  const c = document.createElement('canvas');
+  c.width = img.width / 2; c.height = img.height / 2;
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
 const loadTex = (url, srgb, repeat = true) => new Promise((ok, bad) => new THREE.TextureLoader().load(url, t => {
+  if (lite) t.image = halve(t.image);
   t.flipY = false; // glTF UV convention
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = lite ? 2 : 8; }
   ok(t);
 }, undefined, bad));
 
@@ -79,7 +93,14 @@ export async function createGfx(canvas) {
   renderer.toneMapping = THREE.NoToneMapping; // graded in the last pass
   const problems = [];
   renderer.debug.onShaderError = (gl, program, vs, fs) => problems.push((gl.getShaderInfoLog(fs) || gl.getShaderInfoLog(vs) || gl.getProgramInfoLog(program) || 'link failed').slice(0, 160));
-  canvas.addEventListener('webglcontextlost', () => problems.push('graphics context lost'));
+  canvas.addEventListener('webglcontextlost', () => {
+    problems.push('the browser took back graphics memory');
+    // Losing it in the background is routine. Losing it in view means we asked for too much, so come back lighter.
+    const heavy = !document.hidden, again = () => location.reload();
+    if (!heavy) return document.addEventListener('visibilitychange', again, { once: true });
+    if (level >= 3 || asked !== null || !remember(Math.max(level, startLevel) + 1)) return fail();
+    setTimeout(again, 300);
+  });
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 4000);
   scene.fog = new THREE.FogExp2(0xffffff, 1); // switches USE_FOG on; the maths is ours
@@ -102,7 +123,7 @@ export async function createGfx(canvas) {
 
   const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.86, 0.66), 8);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.setScalar(lite ? 1024 : 2048);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.09;
   Object.assign(sun.shadow.camera, { left: -52, right: 52, top: 52, bottom: -52, near: 1, far: 320 });
@@ -155,9 +176,9 @@ export async function createGfx(canvas) {
   }
 
   // ---------------------------------------------------------------- post
-  // level 0: everything. 1: no multisampling. 2: straight to the screen, for GPUs that can't draw to float buffers.
-  let level = Number(new URLSearchParams(location.search).get('gfx')) || 0;
-  if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) level = 2;
+  // from level 2 on, frames go straight to the screen, for GPUs that can't draw to float buffers
+  let level = startLevel;
+  if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) level = Math.max(level, 2);
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: level ? 0 : 4 }));
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.24, 0.6, 2.1);
@@ -202,7 +223,7 @@ export async function createGfx(canvas) {
   composer.addPass(grade);
 
   // ---------------------------------------------------------------- resolution follows the frame rate
-  let scale = Math.min(devicePixelRatio, 1.5), slow = 0, fast = 0, auto = true;
+  let scale = Math.min(devicePixelRatio, lite ? 1 : 1.5), slow = 0, fast = 0, auto = true;
   function resize() {
     const w = innerWidth, h = innerHeight;
     camera.aspect = w / h;
@@ -221,7 +242,7 @@ export async function createGfx(canvas) {
     fast = dt < 1 / 57 ? fast + dt : 0;
     if (slow > 1.5 && scale > 0.6) { scale = Math.max(0.6, scale * 0.85); slow = 0; resize(); }
     else if (slow > 3 && sun.shadow.mapSize.x > 1024) { sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; bloom.enabled = true; slow = 0; }
-    else if (fast > 12 && scale < Math.min(devicePixelRatio, 1.5)) { scale = Math.min(devicePixelRatio, 1.5, scale * 1.12); fast = 0; resize(); }
+    else if (fast > 12 && scale < Math.min(devicePixelRatio, lite ? 1.25 : 1.5)) { scale = Math.min(devicePixelRatio, lite ? 1.25 : 1.5, scale * 1.12); fast = 0; resize(); }
   }
 
   function setLevel(n) {
@@ -229,6 +250,7 @@ export async function createGfx(canvas) {
     if (n) for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = 0; t.dispose(); }
     renderer.toneMapping = n > 1 ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     renderer.toneMappingExposure = 0.65;
+    sun.castShadow = n < 3;
     canvas.style.filter = n > 1 ? 'saturate(1.15) contrast(1.05)' : '';
   }
   setLevel(level);
@@ -242,24 +264,33 @@ export async function createGfx(canvas) {
     }
     return Math.max(...hi) < 60 || Math.max(...hi.map((h, c) => h - lo[c])) < 20;
   }
-  let checks = 0, sinceCheck = 0;
-  function selfTest(dt) { // must run in the same task as the draw, before the browser clears the buffer
-    if (checks > 5 || grade.uniforms.fade.value < 1 || grade.uniforms.flash.value > 0 || (sinceCheck += dt) < 0.4) return;
-    sinceCheck = 0;
-    checks++;
-    if (!blank()) return;
-    checks = 0;
-    if (level < 2) return setLevel(level + 1);
-    checks = 9;
-    const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+  // read now: a lost context answers nothing
+  const gl0 = renderer.getContext(), gpuInfo = gl0.getExtension('WEBGL_debug_renderer_info');
+  const gpu = `${gpuInfo ? gl0.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL) : 'GPU name hidden'}. max texture ${gl0.getParameter(gl0.MAX_TEXTURE_SIZE)}`;
+  let sinceCheck = 0, failed = false, seen = 'not checked yet';
+  function report() {
+    return [gpu, `quality ${level}`, `${canvas.width}x${canvas.height} on ${innerWidth}x${innerHeight}`, gl0.isContextLost() ? 'context lost' : `frame ${seen}`, ...problems].join('. ');
+  }
+  function fail() {
+    if (failed) return;
+    failed = true;
     const p = document.createElement('p');
     p.id = 'gfxfail';
-    p.textContent = `This device can't draw the game. ${info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'Unknown GPU'}. ${problems[0] || 'No error was reported.'}`;
+    p.textContent = `This device can't draw the game. ${report()}`;
     document.body.append(p);
+  }
+  function selfTest(dt) { // must run in the same task as the draw, before the browser clears the buffer
+    if (failed || renderer.getContext().isContextLost() || grade.uniforms.fade.value < 1 || grade.uniforms.flash.value > 0 || (sinceCheck += dt) < 1) return;
+    sinceCheck = 0;
+    seen = blank() ? 'blank' : 'ok';
+    if (seen === 'ok') return;
+    if (level < 3) return setLevel(level + 1);
+    fail();
   }
 
   const v = new THREE.Vector3(), fwd = new THREE.Vector3();
   function render(dt, focus) {
+    if (canvas.width !== Math.floor(innerWidth * scale) || canvas.height !== Math.floor(innerHeight * scale)) resize(); // some phones never fire resize
     govern(dt);
     dome.position.copy(camera.position);
     // snap the shadow frustum to texels so edges don't crawl as the focus moves
@@ -276,7 +307,7 @@ export async function createGfx(canvas) {
     if (level > 1) { renderer.render(scene, camera); canvas.style.opacity = grade.uniforms.fade.value; } else composer.render(dt);
     selfTest(dt);
   }
-  return { get level() { return level; }, problems, renderer, scene, camera, models, mats, tex, sun, look: grade.uniforms, render, fixScale(s) { auto = false; scale = s; resize(); } };
+  return { get level() { return level; }, report, renderer, scene, camera, models, mats, tex, sun, look: grade.uniforms, render, fixScale(s) { auto = false; scale = s; resize(); } };
 }
 
 /** One InstancedMesh per material of a model, driven as a unit. */

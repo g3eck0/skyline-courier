@@ -336,7 +336,7 @@ function menu(slam) {
   const on = {
     brief: n => brief(+n), blitz: () => brief(-2), sandbox: () => brief(-3),
     shifts: () => ui.shifts(save, { brief: n => brief(+n), back: home }),
-    depot: () => depot(home), how: () => ui.how({ back: home }), trailer: startTrailer,
+    depot: () => depot(home), how: () => ui.how({ back: home }, gfx.report()), trailer: startTrailer,
   };
   back = home;
   ui.title(save, on, slam);
@@ -441,7 +441,7 @@ function frame(dt) {
   gfx.render(dt, pilot ? camera.position : mode === 'play' ? player.position : pr.set(0, 0, -4));
 }
 function loop(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
   last = now;
   if (!document.hidden) frame(dt);
   requestAnimationFrame(loop);
