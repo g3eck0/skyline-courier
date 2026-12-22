@@ -5,22 +5,24 @@ import { ground, SOCKETS, CONSOLES } from './layout.js';
 
 const seeded = (s = 1) => () => ((s = (s * 16807) % 2147483647) / 2147483647);
 
-/** A dispatcher who does one thing every `think` seconds. */
-function play(shift, save, think, seed) {
+/** A dispatcher who takes `think` seconds per action and walks between them at `pace` m/s, with a detour factor for corners. */
+function play(shift, save, think, seed, pace = Infinity) {
   const sim = new Sim(shift, save, { rnd: seeded(seed) });
-  let wait = 0;
+  let wait = 0, at = { x: 0, z: 4 };
   while (!sim.over && sim.t < 600) {
     sim.step(1 / 30);
     if ((wait -= 1 / 30) > 0) continue;
-    if (autoplay(sim)) wait = think;
+    const to = autoplay(sim, at);
+    if (to) { wait = think + 1.25 * Math.hypot(to.x - at.x, to.z - at.z) / pace; at = to; }
   }
   return sim;
 }
-test('every campaign shift can be won with stock equipment by a steady player', () => {
+test('a slow player on foot can win every shift with stock equipment', () => {
+  // 8 seconds of hesitation per action at a gentle jog: someone still learning, on a phone
   for (const shift of SHIFTS) {
-    const runs = [1, 2, 3, 4, 5].map(s => play(shift, newSave(), 2.2, s));
-    console.log(shift.name.padEnd(16), runs.map(s => `${s.over.grade}$${s.earned}`).join('  '), 'quota', shift.quota);
-    assert.ok(runs.filter(s => s.over.won).length >= 3, shift.name);
+    const runs = Array.from({ length: 20 }, (_, i) => play(shift, newSave(), 8, i + 1, 5.5)), won = runs.filter(s => s.over.won).length;
+    console.log(shift.name.padEnd(16), `won ${won}/20, average $${Math.round(runs.reduce((n, s) => n + s.over.earned, 0) / 20)}, quota $${shift.quota}`);
+    assert.ok(won >= 15, shift.name);
   }
 });
 
@@ -54,7 +56,7 @@ test('a lost order leaves no crates behind', () => {
   while (!sim.orders.length) sim.step(1 / 30);
   const o = sim.orders[0];
   sim.take(sim.stations.arm.queue[0]);
-  o.left = -26;
+  o.left = -41;
   sim.step(1 / 30);
   assert.ok(!sim.orders.includes(o) && !sim.held && !sim.stations.arm.queue.some(c => c.order === o));
 });

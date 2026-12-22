@@ -1,11 +1,11 @@
 // The whole game as numbers: no DOM, no three.js. main.js draws it, ui.js talks to it, sim.test.js plays it.
-import { SOCKETS } from './layout.js';
+import { SOCKETS, CONSOLES } from './layout.js';
 
 export const TIERS = [
-  { name: 'Standard', pad: 'Amber', color: '#ff9a1f', pay: 90, due: 100 },
-  { name: 'Fragile', pad: 'Teal', color: '#19e0c8', pay: 150, due: 95 },
-  { name: 'Priority', pad: 'Magenta', color: '#ff3fc0', pay: 190, due: 70 },
-  { name: 'Hazmat', pad: 'Cobalt', color: '#4d7dff', pay: 230, due: 100 },
+  { name: 'Standard', pad: 'Amber', color: '#ff9a1f', pay: 90, due: 170 },
+  { name: 'Fragile', pad: 'Teal', color: '#19e0c8', pay: 150, due: 165 },
+  { name: 'Priority', pad: 'Magenta', color: '#ff3fc0', pay: 190, due: 135 },
+  { name: 'Hazmat', pad: 'Cobalt', color: '#4d7dff', pay: 230, due: 175 },
 ];
 export const SECTORS = [
   { code: 'S7', name: 'Sky-Spires', length: 520 },
@@ -21,15 +21,15 @@ export const FLEET = {
 export const LANES = ['Low', 'Mid', 'High'];
 
 export const SHIFTS = [
-  { name: 'First Light', sectors: [0], tiers: [0, 1], secs: 180, every: 15, quota: 900, events: [], box: 0, quirk: 'Sky-Spires opens its docks. Learn the floor.' },
-  { name: 'Penthouse Rush', sectors: [0], tiers: [0, 1, 2], secs: 200, every: 13, quota: 1600, events: ['rush', 'flash'], box: 0, vip: 0.35, due: 0.85, quirk: 'Spire clients pay VIP rates and hate waiting.' },
-  { name: 'Harvest Lift', sectors: [0, 1], tiers: [0, 1, 2], secs: 210, every: 12, quota: 2200, events: ['wind', 'flash'], box: 0.25, bias: 1, quirk: 'Solar Terraces ships soft fruit and heavy planters. Crosswinds.' },
-  { name: 'Heat Haze', sectors: [0, 1], tiers: [0, 1, 2, 3], secs: 220, every: 11, quota: 2900, events: ['wind', 'nofly', 'flash'], box: 0.3, drain: 1.8, quirk: 'Hot air. Drone batteries drain almost twice as fast.' },
-  { name: 'Interchange', sectors: [0, 1, 2], tiers: [0, 1, 2, 3], secs: 230, every: 10, quota: 3600, events: ['rush', 'rush', 'nofly', 'flash'], box: 0.22, bulk: true, quirk: 'Transit Ring orders in bulk, and its lanes jam at rush hour.' },
-  { name: 'Overbooked', sectors: [0, 1, 2], tiers: [0, 1, 2, 3], secs: 240, every: 8.5, quota: 4600, events: ['rush', 'wind', 'nofly', 'flash', 'convoy'], box: 0.25, vip: 0.2, due: 0.9, quirk: 'Every client at once, and a VIP convoy closing lanes.' },
+  { name: 'First Light', sectors: [0], tiers: [0, 1], secs: 200, every: 24, quota: 350, events: [], box: 0, quirk: 'Sky-Spires opens its docks. Learn the floor.' },
+  { name: 'Penthouse Rush', sectors: [0], tiers: [0, 1, 2], secs: 220, every: 23, quota: 450, events: ['rush', 'flash'], box: 0, vip: 0.35, due: 0.85, quirk: 'Spire clients pay VIP rates and hate waiting.' },
+  { name: 'Harvest Lift', sectors: [0, 1], tiers: [0, 1, 2], secs: 230, every: 22, quota: 550, events: ['wind', 'flash'], box: 0.25, bias: 1, quirk: 'Solar Terraces ships soft fruit and heavy planters. Crosswinds.' },
+  { name: 'Heat Haze', sectors: [0, 1], tiers: [0, 1, 2, 3], secs: 240, every: 21, quota: 600, events: ['wind', 'nofly', 'flash'], box: 0.3, drain: 1.8, quirk: 'Hot air. Drone batteries drain almost twice as fast.' },
+  { name: 'Interchange', sectors: [0, 1, 2], tiers: [0, 1, 2, 3], secs: 250, every: 20, quota: 650, events: ['rush', 'rush', 'nofly', 'flash'], box: 0.22, bulk: true, quirk: 'Transit Ring orders in bulk, and its lanes jam at rush hour.' },
+  { name: 'Overbooked', sectors: [0, 1, 2], tiers: [0, 1, 2, 3], secs: 260, every: 18, quota: 700, events: ['rush', 'wind', 'nofly', 'flash', 'convoy'], box: 0.25, vip: 0.2, due: 0.9, quirk: 'Every client at once, and a VIP convoy closing lanes.' },
 ];
-export const BLITZ = { name: 'Corporate Blitz', sectors: [0, 1, 2], tiers: [0, 1, 2, 3], secs: 150, every: 7, quota: 3000, events: ['rush', 'flash', 'wind'], box: 0.2, payX: 2, jam: 10, stake: 400, quirk: 'Double pay. A misrouted crate jams the pad for ten seconds.' };
-export const SANDBOX = { name: 'Sandbox', sectors: [0, 1, 2], tiers: [0, 1, 2, 3], secs: Infinity, every: 11, quota: 0, events: ['rush', 'wind', 'nofly', 'flash'], box: 0.25, quirk: 'No clock, no failing. Tune the floor for zero delay.' };
+export const BLITZ = { name: 'Corporate Blitz', sectors: [0, 1, 2], tiers: [0, 1, 2, 3], secs: 180, every: 14, quota: 1500, events: ['rush', 'flash', 'wind'], box: 0.2, payX: 2, jam: 10, stake: 400, quirk: 'Double pay. A misrouted crate jams the pad for ten seconds.' };
+export const SANDBOX = { name: 'Sandbox', sectors: [0, 1, 2], tiers: [0, 1, 2, 3], secs: Infinity, every: 18, quota: 0, events: ['rush', 'wind', 'nofly', 'flash'], box: 0.25, quirk: 'No clock, no failing. Tune the floor for zero delay.' };
 
 export const UPGRADES = {
   van: { name: 'Hover-Van', info: 'One more van in the hangar', cost: [700, 1300] },
@@ -107,7 +107,7 @@ export class Sim {
     if (q.length + n > (box ? 3 : 12)) return false;
     const tier = flash ? 2 : s.bias !== undefined && this.rnd() < 0.3 ? s.bias : this.pick_(s.tiers);
     const T = TIERS[tier], vip = !flash && this.rnd() < (s.vip || 0);
-    const due = T.due * (s.due || 1) * (flash ? 0.65 : 1) + (bulk ? 15 : 0) + (box ? 15 : 0);
+    const due = T.due * (s.due || 1) * (flash ? 0.7 : 1) + (bulk ? 15 : 0) + (box ? 15 : 0);
     const o = {
       id: this.nextId++, tier, sector: this.pick_(s.sectors), n, box, vip, flash, left: due, due, done: 0,
       pay: Math.round(T.pay * (box ? 2.4 : 0.55 + 0.45 * n) * (flash ? 2.5 : 1) * (vip ? 1.6 : 1) * (s.payX || 1)),
@@ -144,7 +144,7 @@ export class Sim {
       this.combo = 0;
       if (this.shift.jam) pad.jam = this.shift.jam;
       this.stations[crate.box ? 'crane' : 'arm'].queue.push(crate);
-      this.fine(40, 'Misroute');
+      this.fine(20, 'Misroute');
       this.emit('misroute', pad);
       return false;
     }
@@ -239,7 +239,7 @@ export class Sim {
       if (++o.done === o.n) {
         this.stats[on ? 'onTime' : 'late']++;
         this.stats.delay += Math.max(0, -o.left);
-        this.rate(on ? (o.vip || o.flash ? 0.15 : 0.06) : -0.2);
+        this.rate(on ? (o.vip || o.flash ? 0.25 : 0.12) : -0.1);
         this.orders.splice(this.orders.indexOf(o), 1);
       }
     }
@@ -292,11 +292,11 @@ export class Sim {
     for (const o of [...this.orders]) {
       o.left -= dt;
       const flying = this.fleet.some(v => v.state === 'flying' && v.cargo.some(c => c.order === o));
-      if (o.left < -25 && !flying) {
+      if (o.left < -40 && !flying) {
         this.stats.lost++;
         this.combo = 0;
-        this.rate(-0.4);
-        this.fine(60, 'Order lost');
+        this.rate(-0.25);
+        this.fine(30, 'Order lost');
         this.dropOrder(o);
       }
     }
@@ -346,22 +346,27 @@ export class Sim {
   }
 }
 
-/** One sensible move by a computer dispatcher. Runs the depot behind the title screen, and the tests. */
-export function autoplay(sim) {
+/**
+ * One sensible move by a computer dispatcher; returns where it had to stand, or null. Runs the depot behind the title screen, and the tests.
+ * Given a position it does the nearest job first, as a person on foot would.
+ */
+export function autoplay(sim, from) {
+  const jobs = [];
   for (const p of sim.pads) {
-    const v = p.vehicle;
+    const v = p.vehicle, at = SOCKETS[p.socket];
     if (v?.state === 'docked' && v.cargo.length && !p.crates.some(c => sim.fits(v, c)) && (v.cargo.length >= 2 || v.cargo[0].box || v.cargo[0].order.n === 1 || v.cargo[0].order.left < 45)) {
       const lanes = sim.lanes[v.sector], open = [0, 1, 2].filter(i => !lanes[i].closed).sort((a, b) => lanes[a].c - lanes[b].c);
-      return sim.dispatch(p, open[0]);
-    }
-    if (p.crates.length && (!v || (v.state === 'docked' && !v.cargo.length))) {
+      jobs.push([at, () => sim.dispatch(p, open[0])]);
+    } else if (p.crates.length && (!v || (v.state === 'docked' && !v.cargo.length))) {
       const want = p.crates[0].box ? ['drone'] : p.crates.length > 2 ? ['van', 'car'] : ['car', 'van'];
-      for (const t of want) if (sim.call(p, t)) return true;
+      jobs.push([at, () => want.some(t => sim.call(p, t))]);
     }
   }
   for (const k of ['arm', 'crane']) {
     const c = sim.stations[k].queue[0];
-    if (c) for (const p of sim.pads) if (p.tier === c.tier && sim.route(k, p)) return true;
+    if (c) jobs.push([CONSOLES[k], () => sim.pads.some(p => p.tier === c.tier && sim.route(k, p))]);
   }
-  return false;
+  const far = at => Math.hypot(at.x - from.x, at.z - from.z);
+  if (from) jobs.sort((a, b) => far(a[0]) - far(b[0]));
+  return jobs.find(([, run]) => run())?.[0] || null;
 }

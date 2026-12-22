@@ -65,7 +65,7 @@ addEventListener('pointermove', e => {
     const dx = e.clientX - stick.ox, dy = e.clientY - stick.oy, k = Math.min(1, 52 / Math.hypot(dx, dy) || 0) / 52;
     stick.x = dx * k; stick.y = dy * k;
     document.querySelector('#stick i').style.transform = `translate(${stick.x * 38}px, ${stick.y * 38}px)`;
-  } else if (drag?.id === e.pointerId) { turnCam(e.clientX - drag.x, e.clientY - drag.y, 0.006); drag.x = e.clientX; drag.y = e.clientY; }
+  } else if (drag?.id === e.pointerId) { turnCam(e.clientX - drag.x, e.clientY - drag.y, 0.0095); drag.x = e.clientX; drag.y = e.clientY; }
 });
 const lift = e => { if (e.pointerId === stick.id) { Object.assign(stick, { x: 0, y: 0, id: null }); document.querySelector('#stick i').style.transform = ''; } if (drag?.id === e.pointerId) drag = null; };
 addEventListener('pointerup', lift);
@@ -191,10 +191,10 @@ function fly(dt) {
 function walk(dt) {
   const i = pilot ? { x: 0, y: 0 } : input(), p = player.position;
   const mag = Math.min(1, Math.hypot(i.x, i.y)), a = Math.atan2(i.x, i.y);
-  const top = (i.fast ? 8.6 : 5.2) * (1 + 0.12 * sim.up.boots) * (sim.held ? 0.88 : 1);
+  const top = (i.fast ? 10 : 6.4) * (1 + 0.12 * sim.up.boots) * (sim.held ? 0.88 : 1);
   const heading = cam.yaw - a, vx = Math.sin(heading) * top * mag, vz = Math.cos(heading) * top * mag;
-  move.x = damp(move.x, vx, 11, dt);
-  move.z = damp(move.z, vz, 11, dt);
+  move.x = damp(move.x, vx, 18, dt);
+  move.z = damp(move.z, vz, 18, dt);
   const gust = sim.wind.power * (Math.abs(p.x) > 8 || p.z > 26 ? 0.9 : 0.25) * (pilot ? 0 : 1);
   const nx = p.x + (move.x + sim.wind.x * gust) * dt, nz = p.z + (move.z + sim.wind.z * gust) * dt;
   const clear = (x, z) => ground(x, z) !== null && !sim.pads.some(q => q.vehicle?.state === 'docked' && dist(SOCKETS[q.socket], x, z) < 2.3 && dist(SOCKETS[q.socket], x, z) < dist(SOCKETS[q.socket], p.x, p.z));
@@ -202,15 +202,15 @@ function walk(dt) {
   p.y = damp(p.y, ground(p.x, p.z) ?? p.y, 18, dt);
   move.speed = Math.hypot(move.x, move.z);
   let turn = 0;
-  if (mag > 0.05) { turn = Math.atan2(Math.sin(heading - player.rotation.y), Math.cos(heading - player.rotation.y)); player.rotation.y += turn * (1 - Math.exp(-11 * dt)); }
+  if (mag > 0.05) { turn = Math.atan2(Math.sin(heading - player.rotation.y), Math.cos(heading - player.rotation.y)); player.rotation.y += turn * (1 - Math.exp(-18 * dt)); }
   if (i.fast && mag > 0.5) sim.jostle(dt);
   if ((move.step += move.speed * dt) > 2) { move.step = 0; sfx('step'); }
   // swing round behind the courier: steer with the stick while moving, finish the turn on stopping. A manual look wins for a moment.
-  if (!pilot && t - cam.looked > 1.2) {
-    if (mag > 0.05) { cam.yaw -= Math.sin(a) * mag * 1.6 * dt; cam.pitch = damp(cam.pitch, 0.2, 1.2, dt); cam.settle = true; }
+  if (!pilot && t - cam.looked > 0.5) {
+    if (mag > 0.05) { cam.yaw -= Math.sin(a) * mag * 2.8 * dt; cam.pitch = damp(cam.pitch, 0.2, 3, dt); cam.settle = true; }
     else if (cam.settle) {
       const off = Math.atan2(Math.sin(player.rotation.y - cam.yaw), Math.cos(player.rotation.y - cam.yaw));
-      cam.yaw += off * (1 - Math.exp(-3 * dt));
+      cam.yaw += off * (1 - Math.exp(-9 * dt));
       if (Math.abs(off) < 0.02) cam.settle = false;
     }
   }
@@ -223,17 +223,17 @@ function follow(dt) {
     eye.set(c.pos.x - Math.sin(c.yaw) * back, c.pos.y + 4.1, c.pos.z - Math.cos(c.yaw) * back);
     aim.set(c.pos.x + Math.sin(c.yaw) * 14, c.pos.y + 0.8, c.pos.z + Math.cos(c.yaw) * 14);
     // carry the craft's own motion so the camera trails its steering and not its speed
-    cam.pos.addScaledVector(c.vel, dt).lerp(eye, 1 - Math.exp(-7 * dt));
+    cam.pos.addScaledVector(c.vel, dt).lerp(eye, 1 - Math.exp(-13 * dt));
     if (cam.pos.distanceTo(eye) > 40) cam.pos.copy(eye);
-    cam.at.addScaledVector(c.vel, dt).lerp(aim, 1 - Math.exp(-9 * dt));
+    cam.at.addScaledVector(c.vel, dt).lerp(aim, 1 - Math.exp(-16 * dt));
     setFov(lerp(60, 84, look.speed.value), dt);
   } else {
     const p = player.position, cy = Math.cos(cam.pitch), r = 4.7;
     aim.set(p.x - Math.cos(cam.yaw) * 0.55, p.y + 1.72, p.z + Math.sin(cam.yaw) * 0.55);
     eye.set(aim.x - Math.sin(cam.yaw) * cy * r, Math.max(p.y + 0.35, aim.y + Math.sin(cam.pitch) * r), aim.z - Math.cos(cam.yaw) * cy * r);
     const far = cam.pos.distanceTo(eye) > 30;
-    cam.pos.lerp(eye, far ? 1 : 1 - Math.exp(-16 * dt));
-    cam.at.lerp(aim, far ? 1 : 1 - Math.exp(-20 * dt));
+    cam.pos.lerp(eye, far ? 1 : 1 - Math.exp(-34 * dt));
+    cam.at.lerp(aim, far ? 1 : 1 - Math.exp(-40 * dt));
     setFov(56 + clamp(move.speed - 5, 0, 4) * 1.4, dt);
   }
   camera.position.copy(cam.pos);
