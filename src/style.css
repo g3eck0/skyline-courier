@@ -85,6 +85,7 @@ button:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 18px; } .keys b { color: var(--amber); }
 #plan { width: 100%; max-height: 52vh; } #plan g { cursor: pointer; } #plan text { font: 700 3.7px Rajdhani; fill: #fff; text-anchor: middle; }
 
+#gfxfail { position: fixed; left: 8px; right: 8px; bottom: 8px; padding: 10px 14px; background: #5a1420; font-size: 15px; user-select: text; -webkit-user-select: text; }
 #touch .tbtn, #stick { position: fixed; background: rgba(8, 24, 36, .5); border: 1px solid rgba(88, 196, 226, .6); }
 #stick { left: 28px; bottom: 112px; width: 124px; height: 124px; border-radius: 50%; } #stick i { position: absolute; left: 37px; top: 37px; width: 50px; height: 50px; border-radius: 50%; background: rgba(120, 220, 250, .7); }
 #run { right: 22px; bottom: 40%; width: 76px; height: 76px; border-radius: 50%; } #up { right: 18px; top: 104px; padding: 9px 14px; }

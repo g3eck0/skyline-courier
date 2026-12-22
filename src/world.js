@@ -1,6 +1,6 @@
 // Everything you can see: builds the scene once, then mirrors a Sim into it every frame.
 import * as THREE from 'three';
-import { Swarm } from './gfx.js';
+import { Swarm, OUTPUT } from './gfx.js';
 import { Hero } from './hero.js';
 import { SOCKETS, BELT, ARM, LAUNCHER, TOWER } from './layout.js';
 import { TIERS, SECTORS, LANES } from './sim.js';
@@ -150,7 +150,7 @@ export function createWorld(gfx) {
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
       uniforms: { c: { value: new THREE.Color() }, t: { value: 0 }, a: { value: 0.4 } },
       vertexShader: 'varying vec2 u; varying float d; void main() { u = uv; vec4 p = modelViewMatrix * vec4(position, 1.0); d = -p.z; gl_Position = projectionMatrix * p; }',
-      fragmentShader: 'uniform vec3 c; uniform float t, a; varying vec2 u; varying float d; void main() { float k = fract(u.x * 60.0 - t); float dash = smoothstep(0.0, 0.1, k) * smoothstep(0.62, 0.5, k); gl_FragColor = vec4(c * (0.25 + 1.3 * dash) * a * smoothstep(620.0, 80.0, d) * smoothstep(0.0, 0.04, u.x), 1.0); }',
+      fragmentShader: 'uniform vec3 c; uniform float t, a; varying vec2 u; varying float d; void main() { float k = fract(u.x * 60.0 - t); float dash = smoothstep(0.0, 0.1, k) * smoothstep(0.62, 0.5, k); gl_FragColor = vec4(c * (0.25 + 1.3 * dash) * a * smoothstep(620.0, 80.0, d) * smoothstep(0.0, 0.04, u.x), 1.0); ' + OUTPUT + '}',
     }));
     scene.add(m);
     return m.material.uniforms;
@@ -160,7 +160,7 @@ export function createWorld(gfx) {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, LANE_GAP - 2, 40, 1, true), new THREE.ShaderMaterial({
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, uniforms: { t: { value: 0 } },
       vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform float t; varying vec2 u; void main() { float s = step(0.5, fract(u.x * 24.0 + u.y * 3.0 - t * 0.4)); float e = smoothstep(0.42, 0.5, abs(u.y - 0.5)); gl_FragColor = vec4(vec3(1.6, 0.1, 0.06) * (0.12 + 0.22 * s + 1.4 * e), 1.0); }',
+      fragmentShader: 'uniform float t; varying vec2 u; void main() { float s = step(0.5, fract(u.x * 24.0 + u.y * 3.0 - t * 0.4)); float e = smoothstep(0.42, 0.5, abs(u.y - 0.5)); gl_FragColor = vec4(vec3(1.6, 0.1, 0.06) * (0.12 + 0.22 * s + 1.4 * e), 1.0); ' + OUTPUT + '}',
     }));
     route.getPoint(0.5, m.position);
     m.userData.y = m.position.y;

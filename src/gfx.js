@@ -33,7 +33,13 @@ float hazeAmount(vec3 rel, float camY) {
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogRel;\n#endif';
 THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogRel = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;\n#endif';
 THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG\n varying vec3 vFogRel;\n${HAZE}\n#endif`;
-THREE.ShaderChunk.fog_fragment = '#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor(normalize(vFogRel)), hazeAmount(vFogRel, cameraPosition.y));\n#endif';
+// Haze goes in before tone mapping. The clamp keeps sun glints inside half-float range: one infinite pixel and bloom blacks out the frame.
+THREE.ShaderChunk.tonemapping_fragment = `#ifdef USE_FOG
+ gl_FragColor.rgb = mix(clamp(gl_FragColor.rgb, 0.0, 40.0), hazeColor(normalize(vFogRel)), hazeAmount(vFogRel, cameraPosition.y));
+#endif
+${THREE.ShaderChunk.tonemapping_fragment}`;
+THREE.ShaderChunk.fog_fragment = '';
+export const OUTPUT = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n';
 
 const loadTex = (url, srgb, repeat = true) => new Promise((ok, bad) => new THREE.TextureLoader().load(url, t => {
   t.flipY = false; // glTF UV convention
@@ -58,7 +64,7 @@ function skyDome(tex) {
         vec2 b = vec2(c * v.x + s * v.z, s * v.x - c * v.z);
         vec2 uv = vec2(0.5 - atan(b.y, b.x) / 6.2831853, asin(clamp(v.y, 0.0, 1.0)) / 1.5707963);
         vec3 col = texture2D(sky, vec2(uv.x, max(uv.y, 0.002))).rgb * 3.0;
-        gl_FragColor = vec4(mix(col, hazeColor(v), exp(-max(v.y, 0.0) * 9.0) * 0.96), 1.0);
+        gl_FragColor = vec4(mix(col, hazeColor(v), exp(-max(v.y, 0.0) * 9.0) * 0.96), 1.0);${OUTPUT}
       }`,
   }));
   m.frustumCulled = false;
@@ -71,6 +77,9 @@ export async function createGfx(canvas) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.NoToneMapping; // graded in the last pass
+  const problems = [];
+  renderer.debug.onShaderError = (gl, program, vs, fs) => problems.push((gl.getShaderInfoLog(fs) || gl.getShaderInfoLog(vs) || gl.getProgramInfoLog(program) || 'link failed').slice(0, 160));
+  canvas.addEventListener('webglcontextlost', () => problems.push('graphics context lost'));
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 4000);
   scene.fog = new THREE.FogExp2(0xffffff, 1); // switches USE_FOG on; the maths is ours
@@ -146,7 +155,10 @@ export async function createGfx(canvas) {
   }
 
   // ---------------------------------------------------------------- post
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+  // level 0: everything. 1: no multisampling. 2: straight to the screen, for GPUs that can't draw to float buffers.
+  let level = Number(new URLSearchParams(location.search).get('gfx')) || 0;
+  if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) level = 2;
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: level ? 0 : 4 }));
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.24, 0.6, 2.1);
   composer.addPass(bloom);
@@ -212,6 +224,40 @@ export async function createGfx(canvas) {
     else if (fast > 12 && scale < Math.min(devicePixelRatio, 1.5)) { scale = Math.min(devicePixelRatio, 1.5, scale * 1.12); fast = 0; resize(); }
   }
 
+  function setLevel(n) {
+    level = n;
+    if (n) for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = 0; t.dispose(); }
+    renderer.toneMapping = n > 1 ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    renderer.toneMappingExposure = 0.65;
+    canvas.style.filter = n > 1 ? 'saturate(1.15) contrast(1.05)' : '';
+  }
+  setLevel(level);
+  /** True when the frame just drawn is near-black or one flat colour. Grading tints an empty frame navy, so compare per channel. */
+  function blank() {
+    const gl = renderer.getContext(), px = new Uint8Array(4);
+    const lo = [255, 255, 255], hi = [0, 0, 0];
+    for (let i = 0; i < 24; i++) {
+      gl.readPixels(Math.floor(gl.drawingBufferWidth * (0.08 + 0.84 * ((i * 0.618) % 1))), Math.floor(gl.drawingBufferHeight * (0.15 + 0.7 * i / 23)), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], px[c]); hi[c] = Math.max(hi[c], px[c]); }
+    }
+    return Math.max(...hi) < 60 || Math.max(...hi.map((h, c) => h - lo[c])) < 20;
+  }
+  let checks = 0, sinceCheck = 0;
+  function selfTest(dt) { // must run in the same task as the draw, before the browser clears the buffer
+    if (checks > 5 || grade.uniforms.fade.value < 1 || grade.uniforms.flash.value > 0 || (sinceCheck += dt) < 0.4) return;
+    sinceCheck = 0;
+    checks++;
+    if (!blank()) return;
+    checks = 0;
+    if (level < 2) return setLevel(level + 1);
+    checks = 9;
+    const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+    const p = document.createElement('p');
+    p.id = 'gfxfail';
+    p.textContent = `This device can't draw the game. ${info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'Unknown GPU'}. ${problems[0] || 'No error was reported.'}`;
+    document.body.append(p);
+  }
+
   const v = new THREE.Vector3(), fwd = new THREE.Vector3();
   function render(dt, focus) {
     govern(dt);
@@ -227,9 +273,10 @@ export async function createGfx(canvas) {
     v.copy(camera.position).addScaledVector(SUN, 1000).project(camera);
     grade.uniforms.sunPos.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, THREE.MathUtils.smoothstep(face, 0.25, 0.8));
     grade.uniforms.time.value = (grade.uniforms.time.value + dt) % 10;
-    composer.render(dt);
+    if (level > 1) { renderer.render(scene, camera); canvas.style.opacity = grade.uniforms.fade.value; } else composer.render(dt);
+    selfTest(dt);
   }
-  return { renderer, scene, camera, models, mats, tex, sun, look: grade.uniforms, render, fixScale(s) { auto = false; scale = s; resize(); } };
+  return { get level() { return level; }, problems, renderer, scene, camera, models, mats, tex, sun, look: grade.uniforms, render, fixScale(s) { auto = false; scale = s; resize(); } };
 }
 
 /** One InstancedMesh per material of a model, driven as a unit. */
