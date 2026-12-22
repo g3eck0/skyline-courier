@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Skyline Courier</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<canvas id="view" aria-label="Game view"></canvas>
+<div id="tags" aria-hidden="true"></div>
+<div id="hud" hidden>
+  <section id="shift" class="panel"></section>
+  <section id="status" class="panel"></section>
+  <section id="orders" aria-label="Manifests"></section>
+  <section id="runs" class="panel" aria-label="Active runs"></section>
+  <canvas id="map" class="panel" width="260" height="200" aria-label="Depot map"></canvas>
+  <p id="guide"></p>
+  <section id="context" class="panel" hidden></section>
+  <section id="flight" hidden></section>
+</div>
+<div id="toasts" role="status"></div>
+<div id="bars" aria-hidden="true"><i></i><i></i></div>
+<div id="cine" aria-hidden="true"></div>
+<main id="screen" hidden></main>
+<div id="touch" hidden><div id="stick"><i></i></div><button id="run" class="tbtn">Sprint</button><button id="up" class="tbtn">Pause</button></div>
+<div id="boot"><b>SKYLINE COURIER</b><span>Lifting the depot into place</span></div>
+<script type="module">/*JS*/</script>
+</body>
+</html>
