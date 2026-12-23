@@ -234,12 +234,12 @@ export function createStage(gfx, sim, sound) {
   function begin(w, p) { const b = boxes.get(p.id); b.dest = { ...p.job }; w.target = b; w.start(w.carry(b, b.dest)); }
   function staff(dt) {
     me.walkRate = 1.4 + .1 * sim.up('boots'); me.handRate = 1.7 * (1 + .12 * sim.up('grip'));
-    const free = !me.busy, busy = !!(me.box || me.rig || me.target); sim.s.hands = busy || me.pos.y > .1;
+    const idle = !me.busy, busy = !!(me.box || me.rig || me.target); sim.s.hands = busy || me.pos.y > .1;
     if (sim.away !== gone) { gone = sim.away; if (gone) { if (hoist.by === me) free(); me.busy = null; me.at = null; me.base = 0; me.pos.set(40, 0, 40); } else { me.busy = null; me.pos.set(6.9, 0, 1.3); me.yaw = -1.6; for (const k in me.feet) { me.feet[k].p.copy(me.pos); me.feet[k].t = 1; } } } // off on a delivery, and back at the kerb
     const want = place(); sim.s.upstairs = me.at === 'office' && me.seated && want === me.at; sim.s.atDesk = !!me.at && me.at !== 'office' && me.seated && want === me.at;
     if (gone) { /* nothing to do here */ }
-    else if (free && me.at) { me.target = null; if (want === me.at) me.start(sit(me.at)); else me.start(goDown()); }
-    else if (free) {
+    else if (idle && me.at) { me.target = null; if (want === me.at) me.start(sit(me.at)); else me.start(goDown()); }
+    else if (idle) {
       me.target = null;
       while (queue.length && !sim.find(queue[0].id)?.job) queue.shift();
       const p = queue.length && sim.find(queue[0].id);

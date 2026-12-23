@@ -73,6 +73,7 @@ body.cinema #hud { display: none; }
 .tabs { position: sticky; top: -14px; z-index: 2; display: flex; margin: -14px -14px 12px; padding: 8px 8px 0; background: #dfe8f1; border-bottom: 1px solid var(--edge); } .tabs button { flex: 1; min-height: 44px; padding: 6px 2px; text-align: center; font-weight: 700; font-size: 15px; color: var(--dim); border-bottom: 3px solid transparent; } .tabs .on { color: var(--ink); border-color: var(--cyan); } .tabs button:focus-visible, .pad .tabs button:focus { outline-offset: -3px; }
 #caption { max-width: calc(100vw - 400px); }
 #hud:has(#panel:not([hidden])) ~ #toasts, #hud:has(#panel:not([hidden])) ~ #award { left: calc((100vw - 410px) / 2); max-width: calc(100vw - 440px); } /* news keeps clear of an open menu */
+#panel.left { right: auto; left: 20px; } #hud:has(#panel.left:not([hidden])) ~ #toasts, #hud:has(#panel.left:not([hidden])) ~ #award { left: calc((100vw + 410px) / 2); } #hud:has(#panel.left:not([hidden])) #jobs { visibility: hidden; } /* on the other side when it would cover what it's about */
 
 /* active contracts, down the left */
 #jobs { left: 20px; top: 74px; width: 236px; display: grid; gap: 3px; color: #f2f7fc; font-size: 14px; pointer-events: none; }

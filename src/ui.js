@@ -1,7 +1,6 @@
 // A cursor in the world, one pop-up menu, and the ways to drive them: mouse, touch, keys, gamepad.
 import { SIZES, EQUIP, DISTRICTS, CARRIERS, STAGES, ROOMS, UPGRADES, TRAITS, AWARDS, JOBS, GRADES, SHIFT, MIN, OFFICE, grade, volume, fits } from './sim.js';
 import { steer, jump } from './pick.js';
-import { ROOM } from './camera.js';
 import { settings, choose } from './settings.js';
 import { volumes } from './audio.js';
 
@@ -13,8 +12,8 @@ const btn = (act, label, { go, off, why } = {}) => `<button class="btn ${go ? 'g
 
 export function createUI(sim, stage, view, sound, sys, pick) {
   const s = sim.s, html = {};
-  // sel: id of the item under the cursor. open: its menu is up. tab: a management page is up. watching: an order is being carried out. room: the camera stays on the whole room until you move the cursor
-  let tab = null, sel = null, open = false, slot = -1, pad = false, quote, watching = false, room = false, last = null, items = [], leave = null;
+  // sel: id of the item under the cursor. open: its menu is up. tab: a management page is up. column: where across the building the cursor last was, so going up and down doesn't drift. beside: the item the menu last chose its side for
+  let tab = null, sel = null, open = false, slot = -1, pad = false, quote, column = 0, beside = null, items = [], leave = null;
   const put = (el, h) => { // only touch the page when something changed, and keep focus where it was
     if (html[el.id] === h) return;
     const a = document.activeElement, act = el.contains(a) && a.dataset.act, top = el.scrollTop;
@@ -177,7 +176,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     else if (k === 'raise') { sim.raise(n); ok(true); }
     else if (k === 'shift') { const m = s.crew.find(m => m.id === n); ask(`A new job for ${esc(m.name)}`, 'They start on a lower grade’s work until they’ve learned it, and are paid on the new scale.', [...Object.entries(JOBS).filter(([r]) => r !== m.role).map(([r, j]) => [`${j.name}, ${money(sim.ask({ ...m, role: r }))} a shift${sim.cantTake(r) ? ' (no place)' : ''}`, () => { if (!ok(sim.assignJob(n, r))) toast(sim.cantTake(r) || 'They’re out driving', 'amber'); }]), ['Leave as is', () => {}]], Object.keys(JOBS).length - 1); }
     else if (k === 'set') { s.set[x] = !s.set[x]; sound('tap'); }
-    else if (k === 'order') { if (ok(sim.order(n, y === 'off' ? null : y === 'all' ? 'all' : +y)) && y !== 'off') { sel = 'dock:' + n; open = false; room = true; if (!sim.crew('sorter').length && !sim.crew('loader').length) { if (sim.away) toast('You’re out driving. Loading starts when you’re back'); else if (/operator|sales|manager/.test(sim.duty)) toast('Nobody is loading. Change your job or hire a loader', 'amber'); } } }
+    else if (k === 'order') { if (ok(sim.order(n, y === 'off' ? null : y === 'all' ? 'all' : +y)) && y !== 'off') { sel = 'dock:' + n; open = false; if (!sim.crew('sorter').length && !sim.crew('loader').length) { if (sim.away) toast('You’re out driving. Loading starts when you’re back'); else if (/operator|sales|manager/.test(sim.duty)) toast('Nobody is loading. Change your job or hire a loader', 'amber'); } } }
     else if (k === 'auto') { // one choice at a time; closing it keeps what was set
       const r = sim.rule(+y), d = sim.dockName(+y).toLowerCase(), [title, list] = {
         lane: [`What should ${d} load by itself?`, [...lanesNow().map(i => [`Lane ${i + 1}`, i]), ['All lanes', 'all'], ['Nothing', null]]],
@@ -191,12 +190,12 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     else if (k === 'assign') ok(sim.assign(n, +y));
     else if (k === 'buy') ok(sim.buyVehicle(x));
     else if (['box', 'lane', 'dock', 'board', 'bay'].includes(k)) { // move the cursor there and open its menu
-      view.skip(); watching = room = false; if (k === 'board' && x === 'company') x = page; if (x in COMPANY) page = x; sel = x in COMPANY ? 'board:company' : `${k}:${x}`; quote = y ? +y : undefined; open = k !== 'board' && k !== 'bay'; tab = k === 'board' ? x : k === 'bay' ? 'build' : null; slot = k === 'bay' ? n : -1; $('panel').scrollTop = 0; sound('tap'); refresh(); return first();
+      view.skip(); if (k === 'board' && x === 'company') x = page; if (x in COMPANY) page = x; sel = x in COMPANY ? 'board:company' : `${k}:${x}`; quote = y ? +y : undefined; open = k !== 'board' && k !== 'bay'; tab = k === 'board' ? x : k === 'bay' ? 'build' : null; slot = k === 'bay' ? n : -1; $('panel').scrollTop = 0; sound('tap'); refresh(); column = items.find(i => i.id === sel)?.c.x ?? column; return first();
     }
-    else if (k === 'to') { const p = box(), no = p && stage.enqueue(p, x, +y); if (no) { toast(no, 'amber'); sound('bad'); } else { sound('pick'); const next = loose(); open = false; watching = room = true; sel = next.length ? 'box:' + (next.find(q => p && q.d === p.d) || next[0]).id : `${x}:${y}`; } }
+    else if (k === 'to') { const p = box(), no = p && stage.enqueue(p, x, +y); if (no) { toast(no, 'amber'); sound('bad'); } else { sound('pick'); const next = loose(), can = next.filter(q => lanesNow().some(i => !sim.cant(q, 'lane', i))), q = can.find(q => q.d === p.d) || can[0] || next[0]; sel = q ? 'box:' + q.id : `${x}:${y}`; open = !!q; $('panel').scrollTop = 0; refresh(); column = items.find(i => i.id === sel)?.c.x ?? column; return first(); } } // straight on to the next box
     else if (k === 'quote') { quote = n; sound('tap'); }
-    else if (k === 'call') { const d = sim.call(x, z ? +z : undefined, +y); if (ok(d >= 0)) { sel = 'dock:' + d; open = false; room = true; } }
-    else if (k === 'send') { if (ok(sim.send(n)) && sel === 'dock:' + n) { sel = null; open = false; room = true; } }
+    else if (k === 'call') { const d = sim.call(x, z ? +z : undefined, +y); if (ok(d >= 0)) { sel = 'dock:' + d; open = false; } }
+    else if (k === 'send') { if (ok(sim.send(n)) && sel === 'dock:' + n) { sel = null; open = false; } }
     else if (k === 'dismiss') { sim.dismiss(n); sel = null; open = false; }
     else if (k === 'full') sys.full();
     else if (k === 'cinema') sys.cinema(true);
@@ -211,7 +210,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     m.onclick = e => { const b = e.target.closest('[data-i]'); if (b) choose(+b.dataset.i); else if (e.target === m) leave?.(); };
     m.querySelectorAll('button')[at].focus();
   }
-  const help = () => ask('How it works', `<dl><dt>Accept</dt><dd>Contracts get dumped on your floor. Heavy boxes need lifting gear first. Fixed-term contracts bring boxes every day.</dd><dt>Sort</dt><dd>Boxes leave a lane in the order they went in, and that’s the order the courier visits. Mixed lanes mean longer, dearer trips.</dd><dt>Ship</dt><dd>Hire a vehicle and choose what it loads: one lane or all of them. When it’s full or the boxes run out, press Send now or wait for more. Vehicles you own live at their own dock, and one dock always stays free.</dd><dt>Get paid</dt><dd>The sooner a box arrives, the bigger the tip, and tips keep your drivers happy. After that it’s full price, then $1 less for every minute overdue. Each contract finished on time in a row raises tips by 10%, up to double.</dd><dt>Crew</dt><dd>You’re the boss, with the gold ring. You fill whatever job nobody has. With a sorter and a loader on the floor you move upstairs, and come down for rush jobs.</dd><dt>Automate</dt><dd>Build an automation desk, then set what each dock loads, hires and sends by itself. It stops when nobody is at the desk.</dd><dt>Gamepad</dt><dd>Left stick or D-pad moves the cursor. A opens, B closes. Y opens Contracts, X opens Company, L1 and R1 change page or jump to the next kind of thing. Select sends a waiting vehicle. Right stick looks, triggers zoom, press the left stick for the cinema view.</dd><dt>Mouse</dt><dd>Click anything to open it. Right-click or click outside to close. Wheel zooms, drag looks round.</dd><dt>Touch</dt><dd>Tap to open, swipe to move between items, pinch to zoom, two fingers to look round.</dd><dt>Keys</dt><dd>Arrows, Enter, Escape. 1 for Contracts, 2 for Company, X to send, F for fullscreen, C for the cinema view.</dd></dl>`, [['Back to work', () => {}]], 0);
+  const help = () => ask('How it works', `<dl><dt>Accept</dt><dd>Contracts get dumped on your floor. Heavy boxes need lifting gear first. Fixed-term contracts bring boxes every day.</dd><dt>Sort</dt><dd>Boxes leave a lane in the order they went in, and that’s the order the courier visits. Mixed lanes mean longer, dearer trips.</dd><dt>Ship</dt><dd>Hire a vehicle and choose what it loads: one lane or all of them. When it’s full or the boxes run out, press Send now or wait for more. Vehicles you own live at their own dock, and one dock always stays free.</dd><dt>Get paid</dt><dd>The sooner a box arrives, the bigger the tip, and tips keep your drivers happy. After that it’s full price, then $1 less for every minute overdue. Each contract finished on time in a row raises tips by 10%, up to double.</dd><dt>Crew</dt><dd>You’re the boss, with the gold ring. You fill whatever job nobody has. With a sorter and a loader on the floor you move upstairs, and come down for rush jobs.</dd><dt>Automate</dt><dd>Build an automation desk, then set what each dock loads, hires and sends by itself. It stops when nobody is at the desk.</dd><dt>Gamepad</dt><dd>Left stick or D-pad: left and right along a row, up and down between rows and floors. A opens, B closes. Y opens Contracts, X opens Company, L1 and R1 change page or jump to the next kind of thing. Select sends a waiting vehicle. Right stick looks, triggers zoom, press the left stick for the cinema view.</dd><dt>Mouse</dt><dd>Click anything to open it. Right-click or click outside to close. The view stays put unless you zoom with the wheel or drag to look round.</dd><dt>Touch</dt><dd>Tap to open, swipe left or right along a row, up or down between rows and floors, pinch to zoom, two fingers to look round.</dd><dt>Keys</dt><dd>Left and right arrows move along a row, up and down between rows and floors. Enter, Escape. 1 for Contracts, 2 for Company, X to send, F for fullscreen, C for the cinema view.</dd></dl>`, [['Back to work', () => {}]], 0);
   function menu() {
     const pw = sim.power(), go = (k, name) => [name, () => { sys.pause(false); act('board:' + k); }];
     ask('Paused', `<p>Day ${sim.day}, ${time()}. ${s.delivered} delivered. Police trace ${Math.round(s.trace)}%.${s.stage ? ` Power ${pw.used} of ${pw.made}.` : ''}</p>`, [['Back to work', () => sys.pause(false)], go('jobs', 'Contracts'), go('company', 'Company'), [sys.isFull() ? 'Leave fullscreen' : 'Fullscreen', () => { sys.pause(false); sys.full(); }], ['Cinema view', () => { sys.pause(false); sys.cinema(true); }], ['How it works', () => { sys.pause(false); help(); }], ['Graphics and sound', () => options()], ['Player and saves', () => player()], ['Start again from nothing', () => ask('Erase everything?', 'Your company, crew and money will be gone, here and in the cloud.', [['Keep playing', () => sys.pause(false)], ['Erase and restart', () => sys.reset()]], 0)]], 0); sys.pause(true);
@@ -234,35 +233,34 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   // ------------------------------------------------------------ keeping screen, camera and cursor together
   function refresh() {
     items = pick.list();
-    let it = items.find(i => i.id === sel); if (sel && !it) { sel = null; open = false; } if (it) last = it.c;
-    if (watching && !stage.working) watching = false;
-    view.visit(room && sim.pad(split(sel).n) && split(sel).t === 'dock' ? null : room ? ROOM : it ? { key: sel, ...it.cam } : null); view.side = popup() ? 1 : 0;
+    const it = items.find(i => i.id === sel); if (sel && !it) { sel = null; open = false; }
+    if (it) view.focus = it.c;
     put($('money'), `<b class="${s.cash < 0 ? 'bad' : ''}">${money(s.cash)}</b><span>Day ${sim.day}, ${time()}${s.storm ? ' <span class="amber">Storm</span>' : ''}</span>`);
     put($('jobs'), jobList());
     const w = waitList(); if (w && !html.waits) sound('ready'); put($('waits'), w);
-    if (!popup() && $('panel').contains(document.activeElement)) document.activeElement.blur(); $('panel').hidden = !popup(); if (tab) put($('panel'), (tab in COMPANY && slot < 0 ? strip() : '') + TABS[tab][1]()); else if (open) put($('panel'), menuFor());
-    const h = popup() ? '' : watching ? '' : sel ? `${caption()}<kbd>${pad ? 'A' : 'Open'}</kbd>` : hintText(); $('caption').hidden = !h; put($('caption'), h); $('deck').hidden = popup(); put($('deck'), deck());
+    if (!popup() && $('panel').contains(document.activeElement)) document.activeElement.blur(); if (popup() && ($('panel').hidden || beside !== sel)) $('panel').classList.toggle('left', open && !!it && view.across(it.c) > Math.min(.62, 1 - 440 / innerWidth)); beside = sel; $('panel').hidden = !popup(); if (tab) put($('panel'), (tab in COMPANY && slot < 0 ? strip() : '') + TABS[tab][1]()); else if (open) put($('panel'), menuFor());
+    const h = popup() ? '' : sel ? `${caption()}<kbd>${pad ? 'A' : 'Open'}</kbd>` : hintText(); $('caption').hidden = !h; put($('caption'), h); $('deck').hidden = popup(); put($('deck'), deck());
   }
   // never rest the cursor on sending a vehicle away
   function first() { const p = $('panel'); (p.querySelector('.go:not(:disabled), .best:not(:disabled)') || p.querySelector('button:not(:disabled):not([data-act^="dismiss"]):not([data-act^="sell"]):not(.tabs *)') || p.querySelector('.tabs .on'))?.focus({ preventScroll: true }); }
-  function close() { if (!popup()) return false; if (tab === 'jobs') { sel = null; room = true; } tab = null; open = false; document.activeElement?.blur(); sound('tap'); refresh(); return true; }
+  function close() { if (!popup()) return false; if (tab === 'jobs') sel = null; tab = null; open = false; document.activeElement?.blur(); sound('tap'); refresh(); return true; }
   document.addEventListener('click', e => { if (pad && e.detail) setPad(false); if (e.target.closest('#hud > .icons, #deck')) document.activeElement.blur(); const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act); });
 
   // ------------------------------------------------------------ gamepad and keys
   function setPad(v) { pad = v; document.body.classList.toggle('pad', v); }
   const focusable = () => [...document.querySelectorAll(!$('modal').hidden ? '#modal button, #modal input' : !$('title').classList.contains('out') ? '#title button' : '#panel button:not(:disabled)')].filter(e => e.offsetParent !== null);
   const inWorld = () => $('modal').hidden && $('title').classList.contains('out') && !popup();
-  /** Put the cursor on an item, or bring back the one it was on if you were watching the work. */
-  function point(find) { view.skip(); items = pick.list(); const it = room && sel ? null : find(items); watching = room = false; if (it) sel = it.id; sound('tap'); refresh(); }
+  /** Put the cursor on an item. */
+  function point(find, keep) { view.skip(); items = pick.list(); const it = find(items); if (it) { sel = it.id; if (!keep) column = it.c.x; } sound('tap'); refresh(); }
   function go(dx, dy) {
-    if (inWorld()) return point(all => sel ? steer(all, last, dx, dy) : all.find(i => i.id === nextUp()));
+    if (inWorld()) return point(all => { const at = all.find(i => i.id === sel); return at ? steer(all, at, dx, dy, column) : all.find(i => i.id === nextUp()); }, sel && dy);
     const all = focusable(), a = document.activeElement; if (!all.length) return $('panel').scrollBy(0, dy * 90);
     if (!all.includes(a)) return (all.find(e => e.classList.contains('go')) || all[0]).focus();
     const r = a.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; let win = null, bs = 1e9;
     for (const e of all) { if (e === a) continue; const q = e.getBoundingClientRect(), ex = q.x + q.width / 2 - x, ey = q.y + q.height / 2 - y, along = ex * dx + ey * dy, off = Math.abs(ex * dy) + Math.abs(ey * dx); if (along < 6) continue; const sc = along + off * 2.2; if (sc < bs) { bs = sc; win = e; } }
-    if (win) { win.focus(); win.scrollIntoView({ block: 'nearest' }); sound('tap'); } else if (popup() && $('modal').hidden && dx < 0) close(); else if (popup()) $('panel').scrollBy(0, dy * 90);
+    if (win) { win.focus(); win.scrollIntoView({ block: 'nearest' }); sound('tap'); } else if (popup() && $('modal').hidden && dx === ($('panel').classList.contains('left') ? 1 : -1)) close(); else if (popup()) $('panel').scrollBy(0, dy * 90);
   }
-  function back() { if (!$('modal').hidden) return leave?.(); if (sys.inCinema()) return sys.cinema(false); if (close()) return; if (sel || watching || room) { sel = null; watching = room = false; view.skip(); sound('tap'); refresh(); } }
+  function back() { if (!$('modal').hidden) return leave?.(); if (sys.inCinema()) return sys.cinema(false); if (close()) return; if (sel) { sel = null; view.skip(); sound('tap'); refresh(); } }
   const press = () => { if (inWorld()) act(sel || nextUp()); else { const a = document.activeElement; if (a?.tagName === 'INPUT') a.select(); else if (a?.tagName === 'BUTTON' && focusable().includes(a)) a.click(); else go(0, 1); } };
   /** Whoever is waiting for a word first, then anything loaded by hand. */
   const quickSend = () => { const n = waits()[0]?.n ?? s.docks.findIndex((v, i) => v && v.lane == null && !sim.cantSend(i)); if (n >= 0) act('send:' + n); };
@@ -287,5 +285,5 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     else if (/^[12]$/.test(e.key) && !e.repeat) act(e.key === '1' ? 'board:jobs' : 'board:company'); else if (e.key === 'c') sys.cinema(!sys.inCinema()); else if (e.key === 'x') quickSend();
   });
 
-  return { refresh, toast, gain, award, ask, act, back, close, go, gamepad, trouble, help, menu, popup, get marked() { return popup() || watching ? open && items.find(i => i.id === sel) : items.find(i => i.id === sel); }, closeEvent() { if (!s.event && $('modal').querySelector('h2')?.textContent.match(/^(Ambush|Police scan)$/)) { $('modal').hidden = true; leave = null; } } };
+  return { refresh, toast, gain, award, ask, act, back, close, go, gamepad, trouble, help, menu, popup, get marked() { return (open || !popup()) && items.find(i => i.id === sel); }, closeEvent() { if (!s.event && $('modal').querySelector('h2')?.textContent.match(/^(Ambush|Police scan)$/)) { $('modal').hidden = true; leave = null; } } };
 }

@@ -1,27 +1,29 @@
-// What the cursor can land on in the world: boxes, lanes, docks, wall screens and rooms. Each has a volume to click and a camera view.
+// What the cursor can land on in the world: boxes, lanes, docks, wall screens and rooms. Each has a volume to click and a row it belongs to.
 import * as THREE from 'three';
-import { SIZES } from './sim.js';
 import { LANE, berth, FLOOR_H } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), GROUPS = ['board', 'box', 'lane', 'dock', 'bay'];
+/** Rows from the front of the garage to the back, then the wall screens, the floors above and the roof. */
+const ROWS = [1.4, -.8, -2.2, -4.1], WALL = ROWS.length, ROOF = 99, rowAt = z => ROWS.reduce((best, r, i) => Math.abs(r - z) < Math.abs(ROWS[best] - z) ? i : best, 0);
 const LONG = { bike: 3, van: 5.7, drone: 2.4, android: 4 };
 
 export function listItems(sim, boxes) {
   const out = [], n = sim.s.stage;
-  const add = (id, a, b, cam) => { const box = new THREE.Box3(V(...a), V(...b)), c = box.getCenter(V()); out.push({ id, box, c, cam: { p: c, yaw: .1, pitch: .16, ...cam } }); };
-  add('board:company', [-6.12, 1.33, -4.98], [-3.58, 2.27, -4.70], { dist: 6.5 }); add('board:jobs', [-3.56, 1.33, -4.98], [-2.24, 2.27, -4.70], { dist: 6.5 });
-  for (const b of boxes.values()) { const q = sim.find(b.id); if (!q || q.where !== 'floor' || q.job || !b.landed || b.by) continue; const [w, h, d] = b.dims, r = Math.max(w, d) / 2 + .05; add('box:' + b.id, [b.pos.x - r, 0, b.pos.z - r], [b.pos.x + r, h + .06, b.pos.z + r], { dist: SIZES[b.size].need ? 6.5 : 5.2, pitch: .30 }); }
-  for (let i = 0; i < sim.stage.lanes; i++) add('lane:' + i, [LANE.x0 - .1, .05, LANE.z[i] - .64], [LANE.x1 + .1, 1.0, LANE.z[i] + .64], { dist: 7.5, pitch: .36 });
-  sim.s.docks.forEach((v, i) => { const { x, y, z } = berth(sim, i), roof = sim.pad(i); add('dock:' + i, [x - .1, y, z - 1.12], [x + (v ? LONG[v.kind] : roof ? 2 : 4.6), y + (v ? (v.kind === 'van' ? 2.65 : 1.9) : .12), z + 1.12], { p: V(x + (roof ? 1.2 : 2.1), y + 1.1, z), dist: roof ? 11 : 9, yaw: -.1, pitch: .24 }); });
-  if (n) for (let i = 0; i < sim.stage.rooms; i++) { const x = (i % 3 - 1) * 4.72, y = (Math.floor(i / 3) + 1) * FLOOR_H; add('bay:' + i, [x - 2.25, y + .08, 1.35], [x + 2.25, y + 3.3, 1.6], { p: V(x, y + 1.6, -.6), dist: 9.5, pitch: .06 }); }
+  const add = (id, row, a, b) => { const box = new THREE.Box3(V(...a), V(...b)); out.push({ id, row, box, c: box.getCenter(V()) }); };
+  add('board:company', WALL, [-6.12, 1.33, -4.98], [-3.58, 2.27, -4.70]); add('board:jobs', WALL, [-3.56, 1.33, -4.98], [-2.24, 2.27, -4.70]);
+  for (const b of boxes.values()) { const q = sim.find(b.id); if (!q || q.where !== 'floor' || q.job || !b.landed || b.by) continue; const [w, h, d] = b.dims, r = Math.max(w, d) / 2 + .05; add('box:' + b.id, rowAt(b.pos.z), [b.pos.x - r, 0, b.pos.z - r], [b.pos.x + r, h + .06, b.pos.z + r]); }
+  for (let i = 0; i < sim.stage.lanes; i++) add('lane:' + i, rowAt(LANE.z[i]), [LANE.x0 - .1, .05, LANE.z[i] - .64], [LANE.x1 + .1, 1.0, LANE.z[i] + .64]);
+  sim.s.docks.forEach((v, i) => { const { x, y, z } = berth(sim, i), roof = sim.pad(i); add('dock:' + i, roof ? ROOF : rowAt(z), [x - .1, y, z - 1.12], [x + (v ? LONG[v.kind] : roof ? 2 : 4.6), y + (v ? (v.kind === 'van' ? 2.65 : 1.9) : .12), z + 1.12]); });
+  if (n) for (let i = 0; i < sim.stage.rooms; i++) { const x = (i % 3 - 1) * 4.72, y = (Math.floor(i / 3) + 1) * FLOOR_H; add('bay:' + i, WALL + 1 + Math.floor(i / 3), [x - 2.25, y + .08, 1.35], [x + 2.25, y + 3.3, 1.6]); }
   return out;
 }
 
-/** The nearest item in a direction (dx right, dy down) as seen from the street, or undefined at the edge. */
-export function steer(items, from, dx, dy) {
-  const u = p => p.x, v = p => -(p.y - p.z * .45); let win, best = 1e9;
-  for (const it of items) { const ex = u(it.c) - u(from), ey = v(it.c) - v(from), along = ex * dx + ey * dy, off = Math.abs(ex * dy) + Math.abs(ey * dx); if (along < .12) continue; const s = along + off * 2.2; if (s < best) { best = s; win = it; } }
-  return win;
+/** Sideways to the next item along the row, up or down to the nearest one in the next row to x. Undefined at the edge. dy is down. */
+export function steer(items, from, dx, dy, x = from.c.x) {
+  if (dx) { const row = items.filter(i => i.row === from.row).sort((a, b) => a.c.x - b.c.x || a.c.z - b.c.z || (a.id < b.id ? -1 : 1)); return row[row.findIndex(i => i.id === from.id) + dx]; }
+  const beyond = items.filter(i => (i.row - from.row) * -dy > 0); if (!beyond.length) return undefined;
+  const next = Math.min(...beyond.map(i => Math.abs(i.row - from.row)));
+  return beyond.filter(i => Math.abs(i.row - from.row) === next).reduce((a, b) => Math.abs(b.c.x - x) < Math.abs(a.c.x - x) ? b : a);
 }
 /** First item of the next group along: boxes, lanes, docks and so on. */
 export function jump(items, id, d) {
@@ -39,8 +41,9 @@ export function createPick(gfx, stage, sim) {
     at(ray) { let best = 1e9, id = null; for (const it of this.list()) { const h = ray.intersectBox(it.box, hit), d = h ? h.distanceTo(ray.origin) : 1e9; if (d < best) { best = d; id = it.id; } } return id; },
     mark(it, dt) {
       frame.visible = !!it; if (!it) return;
-      t += dt; it.box.getSize(size).addScalar(.06 + .03 * Math.sin(t * 4)); it.box.getCenter(c);
-      const thick = c.distanceTo(gfx.camera.position) * .0024, len = Math.min(.45, Math.max(.1, Math.min(size.x, Math.max(size.y, .4), size.z) * .32)); let i = 0;
+      t += dt; it.box.getSize(size).addScalar(.03 * Math.sin(t * 4)); it.box.getCenter(c);
+      const far = c.distanceTo(gfx.camera.position), thick = far * .0024; size.addScalar(.06 + Math.max(0, far - 12) * .009); // stands clear of small things seen from far off
+      const len = Math.min(.45, Math.max(.1, Math.min(size.x, Math.max(size.y, .4), size.z) * .32)); let i = 0;
       for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) for (let a = 0; a < 3; a++) {
         const l = Math.min(len, size.getComponent(a) / 2), s = [thick, thick, thick]; s[a] = l;
         at.set(x * size.x / 2, y * size.y / 2, z * size.z / 2); at.setComponent(a, at.getComponent(a) - Math.sign(at.getComponent(a)) * l / 2);

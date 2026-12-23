@@ -16,7 +16,17 @@ for (const stage of [0, 1, 2]) for (const full of [false, true]) test(`every ite
   const items = world(stage, full);
   for (const start of items) {
     const seen = new Set([start]), todo = [start];
-    while (todo.length) { const a = todo.pop(); for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const b = steer(items, a.c, ...d); if (b && !seen.has(b)) { seen.add(b); todo.push(b); } } }
+    while (todo.length) { const a = todo.pop(); for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const b = steer(items, a, ...d); if (b && !seen.has(b)) { seen.add(b); todo.push(b); } } }
     assert.deepEqual(items.filter(i => !seen.has(i)).map(i => i.id), [], `from ${start.id}`);
   }
+});
+
+test('left and right stay on a row, up and down leave it', () => {
+  const items = world(2, true);
+  for (const a of items) {
+    for (const d of [-1, 1]) { const b = steer(items, a, d, 0); if (b) { assert.equal(b.row, a.row); assert.ok((b.c.x - a.c.x) * d >= 0); } }
+    for (const d of [-1, 1]) { const b = steer(items, a, 0, d); if (b) assert.ok((b.row - a.row) * -d > 0); }
+  }
+  const back = items.filter(i => i.row === 3).sort((a, b) => a.c.x - b.c.x).map(i => i.id.split(':')[0]);
+  assert.deepEqual(back, ['box', 'box', 'box', 'box', 'lane', 'dock'], 'boxes, then a lane, then a dock');
 });
