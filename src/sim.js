@@ -28,7 +28,7 @@ export const CARRIERS = {
   bike: { name: 'Bike courier', own: 'Hoverbike', cap: 4, max: 'M', speed: .16, fee: 9, km: 2.1, min: .1, run: .5, price: 520, stage: 1, driver: true, text: 'Cheap and quick. Four small parcels.' },
   van: { name: 'Van courier', own: 'Hover-van', cap: 16, max: 'XL', speed: .125, fee: 26, km: 3.3, min: .16, run: 1.1, price: 2100, stage: 1, driver: true, text: 'Carries anything, but only pays off when full.' },
   drone: { name: 'Drone', own: 'Cargo drone', cap: 2, max: 'M', speed: .3, fee: 12, km: 1.3, min: .1, run: .35, price: 1300, stage: 2, power: 1, air: true, text: 'Flies straight and fast. Grounded in storms.' },
-  android: { name: 'Android', own: 'Porter android', cap: 8, max: 'L', speed: .085, fee: 15, km: 1.2, min: .09, run: .3, price: 1700, stage: 2, power: 1, text: 'Slow, strong and cheap. Watch the deadline.' },
+  android: { name: 'Android', own: 'Porter android', cap: 8, max: 'L', speed: .085, fee: 15, km: 1.2, min: .09, run: .3, price: 1700, stage: 2, power: 1, text: 'Slow, strong and cheap. Slow means smaller tips.' },
 };
 export const STAGES = [
   { name: 'Garage', lanes: 2, docks: 1, slots: 8, cost: 0, need: 0, text: 'One room, one dock, one of you.' },
@@ -58,6 +58,23 @@ export const TRAITS = {
   hungry: { name: 'Ambitious', text: 'Learns twice as fast, and wants paying for it.', xp: 2, ask: 1.15 },
   local: { name: 'Street kid', text: 'Knows shortcuts. Trips 8% shorter.', km: .92 },
 };
+// Each pays out once. at(s) is checked against the save, so nothing earned is ever missed
+export const AWARDS = {
+  first: { name: 'First drop', text: 'Deliver your first box.', cash: 10, at: s => s.delivered >= 1 },
+  early: { name: 'Early bird', text: 'Earn tips on 25 boxes.', cash: 50, at: s => s.stats.early >= 25 },
+  hot: { name: 'Still warm', text: 'Deliver a box with its whole tip intact.', cash: 40, at: s => s.stats.hot >= 1 },
+  roll: { name: 'On a roll', text: 'Finish 5 contracts in a row on time.', cash: 60, at: s => s.stats.streak >= 5 },
+  route: { name: 'Clean line', text: 'Send 4 or more boxes in the best possible order.', cash: 60, at: s => s.stats.neat >= 1 },
+  packed: { name: 'Packed tight', text: 'Send a van with no space left.', cash: 80, at: s => s.stats.full >= 1 },
+  tips: { name: 'Keep the change', text: 'Earn $500 in tips.', cash: 100, at: s => s.stats.tips >= 500 },
+  storm: { name: 'Rain or shine', text: 'Deliver 20 boxes in a storm.', cash: 100, at: s => s.stats.wet >= 20 },
+  hundred: { name: 'Regular round', text: 'Deliver 100 boxes.', cash: 150, at: s => s.delivered >= 100 },
+  heavy: { name: 'Heavy lifter', text: 'Deliver 10 pieces of freight.', cash: 200, at: s => s.stats.heavy >= 10 },
+  unstoppable: { name: 'Unstoppable', text: 'Finish 20 contracts in a row on time.', cash: 250, at: s => s.stats.streak >= 20 },
+  crew: { name: 'Happy ship', text: 'Have 4 staff, all in high spirits.', cash: 250, at: s => s.crew.length >= 4 && s.crew.every(m => m.mood >= 90) },
+  fivehundred: { name: 'City runs on you', text: 'Deliver 500 boxes.', cash: 500, at: s => s.delivered >= 500 },
+  legend: { name: 'Night legend', text: 'Finish 50 contracts in a row on time.', cash: 1000, at: s => s.stats.streak >= 50 },
+};
 const NAMES = ['Juno Vale', 'Kaz Oduya', 'Mika Renn', 'Dex Halloran', 'Suri Tan', 'Ro Castellan', 'Ines Quill', 'Teo Marsh', 'Nyx Adeyemi', 'Bram Solis', 'Yuki Arden', 'Pax Moreau', 'Lio Ferreira', 'Zed Okafor', 'Remy Volk', 'Asha Dorn'];
 const CLIENTS = ['Halcyon Noodle', 'Mirrorbyte', 'Ohm & Daughters', 'Pale Lotus Clinic', 'Vantablack Records', 'Kestrel Optics', 'Saltwater Bank', 'Tin Saint Prosthetics', 'Nightjar Florist', 'Copperline Tools', 'Umbra Tailors', 'Little Mercury Pharmacy'];
 const SHADY = ['No Name Given', 'The Quiet Room', 'Red Thread', 'A Friend of a Friend'];
@@ -68,11 +85,11 @@ export const volume = list => list.reduce((n, p) => n + SIZES[p.size].vol, 0);
 
 export const newSave = () => ({
   cash: 60, stage: 0, delivered: 0, rep: 1, trace: 0, time: 0, shift: 1, nextId: 1, equip: {}, up: {}, rooms: [], crew: [], fleet: [], offers: [], applicants: [],
-  contracts: [], packages: [], docks: [null], trips: [], storm: 0, weatherIn: 150, offerIn: 0, event: null, stats: { earned: 0, spent: 0, late: 0, lost: 0 }, income: 0, seen: 0,
+  contracts: [], packages: [], docks: [null], trips: [], storm: 0, weatherIn: 150, offerIn: 0, event: null, stats: { earned: 0, spent: 0, late: 0, lost: 0, tips: 0, early: 0, hot: 0, neat: 0, full: 0, wet: 0, heavy: 0, streak: 0 }, streak: 0, awards: {}, income: 0, seen: 0,
 });
 
 export class Sim {
-  constructor(save, rnd = Math.random) { this.s = save; this.rnd = rnd; this.log = []; if (!save.offers.length) this.refill(); if (!save.applicants.length) this.recruit(); }
+  constructor(save, rnd = Math.random) { this.s = save; save.stats = { ...newSave().stats, ...save.stats }; this.rnd = rnd; this.log = []; if (!save.offers.length) this.refill(); if (!save.applicants.length) this.recruit(); }
   get stage() { return STAGES[this.s.stage]; }
   emit(type, data = {}) { this.log.push({ type, ...data }); }
   pick(a) { return a[Math.floor(this.rnd() * a.length)]; }
@@ -101,12 +118,20 @@ export class Sim {
       items.push(it); kg += it.kg; pay += it.pay; far = Math.max(far, km);
     }
     const rush = !first && this.rnd() < .2;
-    return { id: s.nextId++, client: this.pick(shady ? SHADY : CLIENTS), items, kg, shady, rush, bonus: Math.round(pay * (rush ? .6 : .25)), pay,
+    return { id: s.nextId++, client: this.pick(shady ? SHADY : CLIENTS), items, kg, shady, rush, pay,
       secs: Math.round((190 + n * 28 + far * 24) * (rush ? .6 : 1)), ttl: first ? Infinity : this.between(70, 160) };
   }
   refill() { const s = this.s, want = 3 + this.up('broker'); while (s.offers.length < want) s.offers.push(this.makeOffer()); }
   needs(offer) { return [...new Set(offer.items.map(i => SIZES[i.size].need).filter(n => n && !this.s.equip[n]))]; }
   freeSlots() { const used = new Set(this.at('floor').map(p => p.n)); return [...Array(this.stage.slots).keys()].filter(i => !used.has(i)); }
+  /** What a box earns if it's handed over at a given time: a tip that melts away, then full price, then $1 less for each minute overdue. */
+  worth(p, at = this.s.time) {
+    const left = (p.due - at) / (p.secs || 1), fresh = Math.max(0, Math.min(1, (left - .25) / .6)); // the whole tip lasts a moment, so a quick start isn't punished
+    const tip = Math.round((p.tip || 0) * fresh * this.tipRate()), price = Math.max(0, p.pay - Math.floor(Math.max(0, at - p.due) / 60));
+    return { tip, price, fresh, all: price + tip };
+  }
+  /** Contracts finished on time in a row raise every tip, up to double. */
+  tipRate() { return 1 + .1 * Math.min(10, this.s.streak); }
   /** null when the contract can be taken, otherwise the reason it can't */
   blocked(offer) {
     const need = this.needs(offer);
@@ -119,10 +144,10 @@ export class Sim {
     if (!o || this.blocked(o)) return false;
     s.offers.splice(i, 1);
     const free = this.freeSlots(), pay = 1 + .06 * this.up('haggle');
-    s.contracts.push({ id: o.id, client: o.client, shady: o.shady, bonus: Math.round(o.bonus * pay), left: o.items.length, clean: true, due: s.time + o.secs, secs: o.secs });
+    s.contracts.push({ id: o.id, client: o.client, shady: o.shady, got: 0, left: o.items.length, clean: true, due: s.time + o.secs, secs: o.secs });
     // heavy boxes take the roomy slots by the aisle
     const items = [...o.items].sort((a, b) => RANK.indexOf(b.size) - RANK.indexOf(a.size));
-    for (const it of items) s.packages.push({ ...it, pay: Math.round(it.pay * pay), id: s.nextId++, contract: o.id, where: 'floor', n: free.shift(), seq: s.nextId, due: s.time + o.secs, job: null });
+    for (const it of items) s.packages.push({ ...it, pay: Math.round(it.pay * pay), id: s.nextId++, contract: o.id, where: 'floor', n: free.shift(), seq: s.nextId, due: s.time + o.secs, secs: o.secs, tip: it.pay * pay * (o.rush ? 1 : .5), job: null });
     this.emit('dump', { contract: o.id, ids: s.packages.filter(p => p.contract === o.id).map(p => p.id) });
     if (s.offerIn <= 0) s.offerIn = 14;
     return true;
@@ -229,6 +254,8 @@ export class Sim {
   send(n) {
     if (this.cantSend(n)) return false;
     const s = this.s, v = s.docks[n], list = this.at('dock', n), r = this.route(v.kind, list, v);
+    if (list.length > 3 && r.cost <= this.best(v.kind, list, v).cost) s.stats.neat++;
+    if (v.kind === 'van' && volume(list) === CARRIERS.van.cap) s.stats.full++;
     this.pay(-r.cost, v.owned ? 'fuel' : 'courier'); // hire goes on account, so a broke player can still send the load that pays
     list.forEach((p, i) => { p.where = 'trip'; p.n = v.id; p.eta = r.stops[i]; });
     // one roll per trip, for the riskiest district on the route
@@ -242,20 +269,27 @@ export class Sim {
     return true;
   }
   drop(trip, p) {
-    const s = this.s, c = s.contracts.find(c => c.id === p.contract), over = s.time - p.due, got = over <= 0 ? p.pay : Math.round(p.pay * Math.max(.35, 1 - over / 160));
+    const s = this.s, c = s.contracts.find(c => c.id === p.contract), over = s.time - p.due, w = this.worth(p), who = s.crew.find(m => m.id === trip.driver), st = s.stats;
     s.packages.splice(s.packages.indexOf(p), 1);
     s.delivered++;
-    if (over > 0) { s.stats.late++; if (c) c.clean = false; }
+    if (over > 0) { st.late++; if (c) c.clean = false; }
+    if (w.tip) { st.early++; st.tips += w.tip; if (w.fresh === 1) st.hot++; if (who) who.mood = Math.min(100, who.mood + Math.min(2, w.tip * .2)); }
+    if (s.storm) st.wet++;
+    if (p.size === 'XL') st.heavy++;
     s.rep = Math.max(0, Math.min(5, s.rep + (over <= 0 ? .025 : -.05)));
-    this.pay(got, over > 0 ? 'late' : 'delivery');
+    this.pay(w.all, 'delivery');
+    if (c) c.got = (c.got || 0) + w.all;
+    this.emit('delivered', w);
     if (c?.shady) s.trace = Math.min(100, s.trace + 4);
     this.closeOut(c);
   }
   closeOut(c) {
     if (!c || --c.left > 0) return;
     this.s.contracts.splice(this.s.contracts.indexOf(c), 1);
-    if (c.clean) this.pay(c.bonus, 'bonus');
-    this.emit('contract', { client: c.client, clean: c.clean, bonus: c.bonus });
+    const s = this.s;
+    s.streak = c.clean ? s.streak + 1 : Math.floor(s.streak / 2);
+    s.stats.streak = Math.max(s.stats.streak, s.streak);
+    this.emit('contract', { client: c.client, clean: c.clean, got: c.got || 0, streak: s.streak });
   }
   lose(p) { const s = this.s, c = s.contracts.find(c => c.id === p.contract); s.packages.splice(s.packages.indexOf(p), 1); s.stats.lost++; s.rep = Math.max(0, s.rep - .2); if (c) c.clean = false; this.emit('lost', { id: p.id }); this.closeOut(c); }
 
@@ -385,7 +419,9 @@ export class Sim {
     for (const f of s.fleet) out.push({ kind: f.kind, fleet: f.id, owned: true, driver: f.driver });
     return out;
   }
-  /** The cheapest way to move the front of a lane, per box. */
+  /** Tips a load would bring, less anything lost to being overdue. */
+  extra(load, stops, wait) { return load.reduce((n, p, i) => n + this.worth(p, this.s.time + wait + stops[i]).all - p.pay, 0); }
+  /** The best paid way to move the front of a lane, per box. */
   advise(list) {
     let win = null;
     for (const o of this.options()) {
@@ -393,9 +429,9 @@ export class Sim {
       const load = [];
       for (const p of list) { if (!fits(o.kind, p.size) || volume(load) + SIZES[p.size].vol > CARRIERS[o.kind].cap) break; load.push(p); }
       if (!load.length) continue;
-      const r = this.route(o.kind, load, o), late = load.filter((p, i) => this.s.time + 12 + load.length * 6 + r.stops[i] > p.due).length;
-      const score = (r.cost + late * 25) / load.length;
-      if (!win || score < win.score) win = { ...o, load: load.length, cost: r.cost, late, score };
+      const r = this.route(o.kind, load, o), extra = this.extra(load, r.stops, 12 + load.length * 6);
+      const score = (r.cost - extra) / load.length;
+      if (!win || score < win.score) win = { ...o, load: load.length, cost: r.cost, score };
     }
     return win;
   }
@@ -449,6 +485,7 @@ export class Sim {
         if (f) { f.busy = false; f.km += t.km; this.learn(t.driver, t.km * .03); }
       }
     }
+    for (const k in AWARDS) if (!s.awards[k] && AWARDS[k].at(s)) { s.awards[k] = true; this.emit('award', { k }); this.pay(AWARDS[k].cash, 'award'); }
     if (s.event && (s.event.left -= dt) <= 0) this.answer('reroute');
     this.autoDispatch(dt);
     s.income += ((s.cash - cash0) / dt - s.income) * Math.min(1, dt / 240); // rolling average for time away
@@ -482,7 +519,7 @@ export function autoplay(sim, bot) {
     if (s.fleet.length < 2) sim.buyVehicle(s.fleet.length ? 'van' : 'bike');
   }
   if (s.stage > 0 && s.cash > 2600) ['dispatch', 'generator', 'server'].forEach((k, i) => { if (!s.rooms[i]) sim.setRoom(i, k); });
-  const offer = s.offers.filter(o => !sim.blocked(o)).sort((a, b) => (b.pay + b.bonus) / b.items.length - (a.pay + a.bonus) / a.items.length)[0];
+  const offer = s.offers.filter(o => !sim.blocked(o)).sort((a, b) => b.pay / b.items.length - a.pay / a.items.length)[0];
   if (offer && sim.at('floor').length < sim.stage.slots * .4) { sim.accept(offer.id); return step(3); }
   const n = s.docks.findIndex(v => v && v.state === 'ready' && !v.auto);
   const floor = sim.at('floor').filter(p => !p.job);

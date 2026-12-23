@@ -172,6 +172,8 @@ export function createStage(gfx, sim, sound) {
     leave: e => { const it = docks[e.n]; docks[e.n] = null; if (it) leaving.push(Object.assign(it, { t: 0, list: [] })); },
     depart: e => { const it = docks[e.n]; docks[e.n] = null; if (!it) return; it.list = [...boxes.values()].filter(b => b.where === 'dock' && b.n === e.n); it.list.sort((a, b) => (sim.find(a.id)?.seq || 0) - (sim.find(b.id)?.seq || 0)); for (const b of it.list) b.where = 'trip'; it.t = 0; leaving.push(it); sound?.('depart', it.kind); },
     stage: () => { build(); fx.sparks(V(0, FLOOR_H * (sim.s.stage + .4), 1.8), 60, [2.4, 1.4, .5], 4); sound?.('stage'); }, room: () => { build(); sound?.('build'); }, equip: () => { build(); sound?.('build'); },
+    contract: e => { if (e.clean) fx.sparks(me.pos.clone().setY(me.pos.y + 2.1), 22, [2.4, 1.7, .5], 2.2); },
+    cheer: () => { for (const [x, rgb] of [[-1.6, [2.4, 1.3, .3]], [-.5, [2.4, 1.9, .6]], [.5, [.4, 2, 1.7]], [1.6, [.6, 1.6, 2.6]]]) fx.sparks(me.pos.clone().add(V(x, 1.3, .3)), 40, rgb, 4.2); },
     placed: () => {}, quit: e => removeWorker(e.id), fired: e => removeWorker(e.id),
   };
   function removeWorker(id) { const w = workers.get(id); if (!w) return; if (w.rig) { w.rig.by = null; w.rig.load = false; w.rig.model.position.set(w.rig.home.x, 0, w.rig.home.z); w.rig.model.rotation.y = 0; } if (w.box) { const b = w.box, p = sim.find(b.id); b.by = null; if (p) { const free = sim.freeSlots(); p.where = 'floor'; p.n = free[0] ?? 0; b.where = 'floor'; b.n = p.n; b.landed = true; b.pos.set(SLOTS[p.n].x, 0, SLOTS[p.n].z); } } scene.remove(w.model); workers.delete(id); }

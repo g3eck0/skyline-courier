@@ -40,15 +40,15 @@ const ui = createUI(sim, stage, view, sound, sys, pick);
 
 // ---------------------------------------------------------------- news from the rules
 const NEWS = {
-  dump: () => { view.take({ x: -5.2, y: 1.1, z: -.4, isVector3: true }, 13, 4.2, -.16, .2); }, cash: e => { if (e.why === 'delivery') sound('cash'); else if (e.why === 'late') sound('bad'); else if (e.why === 'bonus') sound('bonus'); },
-  contract: e => ui.toast(e.clean ? `${e.client}: all on time, ${money(e.bonus)} bonus` : `${e.client}: finished late, no bonus`, e.clean ? 'good' : 'amber'), lost: () => ui.toast('A box was lost', 'bad'),
+  dump: () => { view.take({ x: -5.2, y: 1.1, z: -.4, isVector3: true }, 13, 4.2, -.16, .2); }, delivered: e => { ui.gain(e); sound(e.tip ? 'tip' : 'cash', sim.s.streak); }, award: e => ui.award(e.k),
+  contract: e => { ui.toast(`${e.client}: ${money(e.got)} earned${e.clean && e.streak > 1 ? `. ${e.streak} on time in a row` : ''}`, e.clean ? 'good' : 'cyan'); if (e.clean) sound('bonus'); }, lost: () => ui.toast('A box was lost', 'bad'),
   payday: e => { if (e.bill) ui.toast(`Payday: ${money(e.bill)} in wages`, 'amber'); }, quit: e => { ui.toast(`${e.name} quit over pay`, 'bad'); sound('bad'); }, hired: () => ui.toast('Hired. Starts right away', 'good'),
   weather: e => { weather(e.storm); ui.toast(e.storm ? 'Storm rolling in. Drones are grounded' : 'The storm has passed', e.storm ? 'amber' : 'cyan'); }, event: () => ui.trouble(), answer: e => { ui.closeEvent(); ui.toast(e.text); },
   stage: e => { ui.toast(`Welcome to the ${STAGES[e.stage].name}`, 'good'); view.take({ x: 0, y: 3.7 * e.stage + 1.5, z: 0 }, 15, 6, .35, .1, true); },
 };
 
 // ---------------------------------------------------------------- pointer: click or tap opens, mouse drag looks, swipe moves the cursor, two fingers look and zoom
-const canvas = $('view'), fingers = new Map(), ray = new Raycaster(), ndc = new Vector2(); let moved = 0, pinch = 0, swipe = [0, 0], hover = null, rolled = 0;
+const canvas = $('view'), fingers = new Map(), ray = new Raycaster(), ndc = new Vector2(); let moved = 0, pinch = 0, swipe = [0, 0], hover = null;
 const under = e => { ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(ndc, gfx.camera); return pick.at(ray.ray); };
 canvas.addEventListener('pointerdown', e => { if (e.button) return; canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, e); if (fingers.size === 1) { moved = 0; swipe = [0, 0]; } pinch = 0; });
 canvas.addEventListener('pointermove', e => {
@@ -59,7 +59,7 @@ canvas.addEventListener('pointermove', e => {
   else if (!ui.popup() && !view.cinema) { swipe[0] += dx; swipe[1] += dy; const i = Math.abs(swipe[0]) > Math.abs(swipe[1]) ? 0 : 1; if (Math.abs(swipe[i]) > 64) { ui.go(i ? 0 : Math.sign(swipe[0]), i ? Math.sign(swipe[1]) : 0); swipe = [0, 0]; } }
 });
 const lift = e => { const had = fingers.delete(e.pointerId); if (had && e.type === 'pointerup' && !fingers.size && moved < 10) tap(e); }; canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift); canvas.addEventListener('pointerleave', () => { hover = null; });
-canvas.addEventListener('wheel', e => { e.preventDefault(); if (view.cinema || ui.popup()) return; rolled += e.deltaY + e.deltaX; if (Math.abs(rolled) >= 60) { ui.step(Math.sign(rolled)); rolled = 0; } }, { passive: false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (!view.cinema) view.zoom(-e.deltaY * .0015); }, { passive: false });
 function tap(e) {
   if (view.cinema) return sys.cinema(false);
   if (ui.popup()) return ui.close();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Sim, newSave, autoplay, SIZES, STAGES, SHIFT, layLane, LANE_LEN } from './sim.js';
+import { Sim, newSave, autoplay, SIZES, STAGES, SHIFT, layLane, LANE_LEN, AWARDS } from './sim.js';
 
 const seeded = a => () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const make = (seed = 1, over = {}) => new Sim(Object.assign(newSave(), over), seeded(seed));
@@ -22,7 +22,7 @@ function play(seed, mins, sloppy) {
 }
 
 test('heavy contracts stay locked until the equipment is bought', () => {
-  const sim = make(1, { cash: 500 }), o = { id: 99, client: 'x', items: [{ size: 'L', d: 'strip', x: 1, y: 1, kg: 50, pay: 60 }], bonus: 0, pay: 60, secs: 200, ttl: 99 };
+  const sim = make(1, { cash: 500 }), o = { id: 99, client: 'x', items: [{ size: 'L', d: 'strip', x: 1, y: 1, kg: 50, pay: 60 }], pay: 60, secs: 200, ttl: 99 };
   sim.s.offers.push(o);
   assert.match(sim.blocked(o), /Grav-clamp/);
   assert.equal(sim.accept(99), false);
@@ -73,6 +73,26 @@ test('experience makes a driver faster and dearer', () => {
   const list = [box(sim, 'S', 'docks', 2.7, -1.9)], slow = sim.route('bike', list, v).secs, ask = sim.ask(d);
   for (let i = 0; i < 60; i++) sim.learn(901, .2);
   assert.ok(d.skill > 3 && sim.route('bike', list, v).secs < slow && sim.ask(d) > ask);
+});
+
+test('a box earns a melting tip, then full price, then $1 less a minute', () => {
+  const sim = make(), p = box(sim, 'S', 'strip', 1.5, .6, { pay: 20, tip: 10, secs: 200, due: 200 }), at = t => sim.worth(p, t).all;
+  assert.deepEqual([0, 90, 150, 200, 259, 260, 440, 9999].map(at), [30, 25, 20, 20, 20, 19, 16, 0]);
+  sim.s.streak = 30;
+  assert.equal(at(0), 40);
+  assert.equal(sim.worth({ pay: 20, due: 50 }, 0).all, 20); // a box from an older save has no tip
+});
+
+test('tips cheer the driver, streaks grow and only halve, awards pay once', () => {
+  const sim = make(1, { stage: 1, streak: 7 }), s = sim.s, trip = { driver: 901 }, c = (id, over) => s.contracts.push({ id, client: 'x', left: 1, clean: true, got: 0, ...over });
+  s.crew.push({ id: 901, name: 'n', role: 'driver', trait: 'fast', skill: 1, mood: 50, wage: 40 });
+  c(1); sim.drop(trip, box(sim, 'S', 'strip', 1, 1, { contract: 1, tip: 10, secs: 100, due: 100 }));
+  assert.ok(s.crew[0].mood > 50); assert.equal(s.streak, 8);
+  c(2); sim.drop(trip, box(sim, 'S', 'strip', 1, 1, { contract: 2, tip: 10, secs: 100, due: -1 }));
+  assert.equal(s.streak, 4); assert.equal(s.stats.streak, 8);
+  sim.log.length = 0; run(sim, 2);
+  assert.equal(sim.log.filter(e => e.type === 'award' && e.k === 'first').length, 1);
+  assert.equal(sim.log.filter(e => e.type === 'award').length, Object.keys(AWARDS).filter(k => s.awards[k]).length);
 });
 
 test('hot rooms hurt neighbours until cooled', () => {

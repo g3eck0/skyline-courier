@@ -37,6 +37,9 @@ kbd { font: inherit; font-weight: 700; margin-left: 12px; padding: 2px 9px; bord
 .acts { display: grid; gap: 7px; margin-top: 10px; }
 .quote { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 7px; margin-top: 8px; } .quote button { border: 1px solid var(--edge); border-radius: 4px; padding: 7px 10px; background: rgba(20, 80, 140, .06); font-size: 14px; } .quote button b { font-size: 16px; display: block; } .quote .best { border-color: var(--good); } .quote button:disabled { opacity: .5; }
 
+#money .good, #gains b { color: #7ff0bd; } #money .melt { display: block; width: 150px; height: 4px; margin-top: 5px; border-radius: 2px; background: rgba(255, 255, 255, .25); } .melt i { display: block; height: 100%; border-radius: 2px; background: #7ff0bd; } #caption .good { color: #7ff0bd; }
+#gains { left: 20px; top: 104px; color: #fff; font-size: 20px; font-weight: 700; text-shadow: 0 1px 8px rgba(4, 12, 28, .8); pointer-events: none; } #gains div { animation: gain 1.9s ease-out forwards; } @keyframes gain { 0% { opacity: 0; transform: translateY(16px) scale(.8); } 12% { opacity: 1; transform: scale(1.12); } 22%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-14px); } }
+.card.won { border-color: var(--good); }
 #toasts { left: 50%; top: 14px; transform: translateX(-50%); display: grid; gap: 5px; justify-items: center; pointer-events: none; }
 .toast { background: var(--glass); padding: 6px 14px; border-radius: 4px; border-bottom: 2px solid var(--t, var(--cyan)); animation: in .25s ease-out; } @keyframes in { from { opacity: 0; transform: translateY(-8px); } }
 #modal { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(8, 16, 32, .5); padding: 20px; } #modal > div { width: min(470px, 100%); padding: 20px 22px; max-height: calc(100vh - 40px); overflow-y: auto; } #modal h2 { font-size: 27px; line-height: 1.1; margin-bottom: 7px; } #modal .btn { display: block; width: 100%; margin-top: 9px; } #modal dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 10px 0; } #modal dt { font-weight: 700; } #modal dd { color: var(--dim); margin: 0; }
@@ -45,7 +48,7 @@ kbd { font: inherit; font-weight: 700; margin-left: 12px; padding: 2px 9px; bord
 #title.out { opacity: 0; pointer-events: none; } #title h1 { font-size: clamp(64px, 11vw, 150px); line-height: .84; letter-spacing: -.02em; font-weight: 700; } #title p { font-size: 20px; max-width: 34ch; margin: 16px 0 20px; } #title .acts { display: flex; gap: 10px; flex-wrap: wrap; } #title .btn { padding: 13px 26px; font-size: 19px; }
 body.cinema #hud { display: none; }
 @media (max-height: 560px) { #panel { top: 10px; transform: none; max-height: calc(100vh - 20px); } #caption { bottom: 10px; } }
-@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .toast, #gains div, #award { animation: none !important; } #award > i { display: none; } }
 
 /* clean instrument panels; the three-colour line is the company stripe */
 .glass { border: 1px solid #fff; border-radius: 10px; box-shadow: 0 6px 24px rgba(4, 12, 28, .28); }
@@ -55,3 +58,18 @@ body.cinema #hud { display: none; }
 #title h1::after { content: ''; display: block; height: 4px; width: 120px; margin-top: 14px; background: linear-gradient(90deg, #e8590c 0 33.3%, #f2b84a 0 66.6%, #1a9a8c 0); }
 #modal .many { width: min(620px, 100%); } #modal .many .btn { display: inline-block; width: calc(50% - 4px); margin-right: 8px; } #modal .many .btn:nth-of-type(even) { margin-right: 0; }
   .btn.go { color: #fff; }
+#award { position: fixed; left: 50%; top: 15%; translate: -50% 0; display: flex; align-items: center; gap: 16px; padding: 14px 22px; max-width: calc(100vw - 40px); pointer-events: none; animation: award 3.6s ease-out both; }
+#award svg { width: 58px; flex: none; fill: #f2b84a; stroke: #b8520a; stroke-width: 1.5; stroke-linejoin: round; } #award svg > :first-child { fill: #e8590c; } #award svg > :last-child { fill: #fff; stroke: none; }
+#award h2 { font: 400 21px/1.15 Michroma, Saira, sans-serif; } #award small { color: var(--amber); font-weight: 700; } #award > b { color: var(--good); font-size: 24px; }
+#award > i { position: absolute; left: 50%; top: 50%; width: 9px; height: 14px; border-radius: 2px; background: var(--c); animation: confetti 1.5s .15s cubic-bezier(.1, .7, .4, 1) both; }
+@keyframes award { 0% { opacity: 0; transform: scale(.6); } 7% { opacity: 1; transform: scale(1.07); } 11%, 90% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-16px); } }
+@keyframes confetti { 0% { opacity: 0; transform: none; } 10% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 60px)) rotate(var(--r)); } }
+#award > :not(i) { position: relative; z-index: 1; }
+#money span span { display: inline; }
+#money > span { white-space: nowrap; }
+#deck { right: 14px; bottom: 16px; display: grid; gap: 8px; } #deck button { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 8px 16px; border-radius: 10px; background: rgba(8, 16, 32, .72); color: #f2f7fc; font-weight: 700; } #deck button:hover { background: rgba(8, 16, 32, .9); } #deck .jobs { background: var(--cyan); font-size: 19px; min-height: 56px; } #deck .jobs:hover { background: #1b8ae0; }
+#deck .jobs b { min-width: 25px; padding: 1px 6px; border-radius: 13px; background: #fff; color: var(--cyan); font-size: 16px; text-align: center; } #deck kbd { margin-left: auto; } .onpad, .onkeys { display: none; } .pad .onpad { display: inline; } @media (hover: hover) { body:not(.pad) .onkeys { display: inline; } }
+.todo { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #f28a1c; margin-left: 5px; vertical-align: 1px; }
+.tabs { position: sticky; top: -14px; z-index: 2; display: flex; margin: -14px -14px 12px; padding: 8px 8px 0; background: #dfe8f1; border-bottom: 1px solid var(--edge); } .tabs button { flex: 1; min-height: 44px; padding: 6px 2px; text-align: center; font-weight: 700; font-size: 15px; color: var(--dim); border-bottom: 3px solid transparent; } .tabs .on { color: var(--ink); border-color: var(--cyan); } .tabs button:focus-visible, .pad .tabs button:focus { outline-offset: -3px; }
+#caption { max-width: calc(100vw - 400px); }
+#hud:has(#panel:not([hidden])) ~ #toasts, #hud:has(#panel:not([hidden])) ~ #award { left: calc((100vw - 410px) / 2); max-width: calc(100vw - 440px); } /* news keeps clear of an open menu */

@@ -7,11 +7,9 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z), GROUPS = ['board', 'box', 'la
 const LONG = { bike: 3, van: 5.7, drone: 2.4, android: 4 };
 
 export function listItems(sim, boxes) {
-  const out = [], n = sim.s.stage, roof = (n + 1) * FLOOR_H;
+  const out = [], n = sim.s.stage;
   const add = (id, a, b, cam) => { const box = new THREE.Box3(V(...a), V(...b)), c = box.getCenter(V()); out.push({ id, box, c, cam: { p: c, yaw: .1, pitch: .16, ...cam } }); };
-  add('board:crew', [-6.12, 1.33, -4.98], [-5.08, 2.27, -4.70], { dist: 6 }); add('board:fleet', [-4.62, 1.33, -4.98], [-3.58, 2.27, -4.70], { dist: 6 });
-  add('board:gear', [1.5, 1.26, -4.98], [3.7, 1.72, -4.8], { dist: 6 }); add('board:jobs', [5.3, 0, -5], [6.75, 1.95, -4.3], { dist: 6 });
-  add('board:build', [-4.25, roof + .9, .2], [4.25, roof + 3.5, .6], { dist: 15, pitch: .02 });
+  add('board:company', [-6.12, 1.33, -4.98], [-3.58, 2.27, -4.70], { dist: 6.5 }); add('board:jobs', [5.3, 0, -5], [6.75, 1.95, -4.3], { dist: 6 });
   for (const b of boxes.values()) { const q = sim.find(b.id); if (!q || q.where !== 'floor' || q.job || !b.landed || b.by) continue; const [w, h, d] = b.dims, r = Math.max(w, d) / 2 + .05; add('box:' + b.id, [b.pos.x - r, 0, b.pos.z - r], [b.pos.x + r, h + .06, b.pos.z + r], { dist: SIZES[b.size].need ? 6.5 : 5.2, pitch: .30 }); }
   for (let i = 0; i < sim.stage.lanes; i++) add('lane:' + i, [LANE.x0 - .1, .05, LANE.z[i] - .64], [LANE.x1 + .1, 1.0, LANE.z[i] + .64], { dist: 7.5, pitch: .36 });
   sim.s.docks.forEach((v, i) => add('dock:' + i, [DOCK.x - .1, 0, DOCK.z[i] - 1.12], [DOCK.x + (v ? LONG[v.kind] : 4.6), v ? (v.kind === 'van' ? 2.65 : 1.9) : .12, DOCK.z[i] + 1.12], { p: V(DOCK.x + 2.1, 1.1, DOCK.z[i]), dist: 9, yaw: -.1, pitch: .24 }));
@@ -24,11 +22,6 @@ export function steer(items, from, dx, dy) {
   const u = p => p.x, v = p => -(p.y - p.z * .45); let win, best = 1e9;
   for (const it of items) { const ex = u(it.c) - u(from), ey = v(it.c) - v(from), along = ex * dx + ey * dy, off = Math.abs(ex * dy) + Math.abs(ey * dx); if (along < .12) continue; const s = along + off * 2.2; if (s < best) { best = s; win = it; } }
   return win;
-}
-/** Next or previous item in reading order, for a mouse wheel. */
-export function cycle(items, id, d) {
-  const k = i => { const [t] = i.id.split(':'); return GROUPS.indexOf(t) * 1e4 + (t === 'box' ? Math.round(i.c.z) * 100 + i.c.x : i.id.charCodeAt(i.id.length - 1)); }, all = [...items].sort((a, b) => k(a) - k(b)), i = all.findIndex(q => q.id === id);
-  return all[i < 0 ? 0 : (i + d + all.length) % all.length];
 }
 /** First item of the next group along: boxes, lanes, docks and so on. */
 export function jump(items, id, d) {
