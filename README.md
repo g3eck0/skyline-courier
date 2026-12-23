@@ -2,7 +2,7 @@
 
 **[Play it in your browser](https://g3eck0.github.io/skyline-courier/)**
 
-An incremental delivery-company game in a clean sci-fi port city. **This is a test build**. You start alone in a garage: accept a contract, watch it get dumped on your floor, carry the boxes to the sorting lanes and load a courier. Later come lifting gear, staff, your own vehicles and two more floors.
+An incremental delivery-company game in a clean sci-fi port city. **This is a test build**. You start alone in a garage: accept a contract, watch it get dumped on your floor, carry the boxes to the sorting lanes and load a courier. Later come lifting gear, staff, your own vehicles, a rack warehouse and two floors of units.
 
 Everything is in one self-contained file, `index.html`, which also opens straight from disk. It needs WebGL 2. Designed for a 1080p landscape screen with mouse, keyboard, gamepad or touch. "How it works" in the menu covers the rules and controls. Progress is kept in the browser's local storage, and in Supabase once that is set up.
 

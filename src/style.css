@@ -92,3 +92,25 @@ body.cinema #hud { display: none; }
 #hud:has(#panel:not([hidden])) #shut { display: block; } #hud:has(#panel.left:not([hidden])) #shut { right: auto; left: calc(28px + min(390px, 100vw - 96px)); } body.pad #hud #shut { display: none; } @media (max-height: 560px) { #shut { top: 10px; transform: none; } } #modal { touch-action: pan-y; }
 @media (max-height: 560px) { #deck { bottom: 10px; gap: 6px; } #deck .jobs { min-height: 48px; } } /* clear of the docks */
 #hud:has(#panel:not([hidden]):not(.left)) .icons { visibility: hidden; } /* they'd be behind the menu */
+
+/* compact menus: a narrow column, so the building stays in view beside it */
+#panel { width: min(316px, calc(100vw - 96px)); right: 12px; padding: 10px 10px 12px; font-size: 14px; } #panel.left { left: 12px; }
+#panel h2 { font-size: 15px; } #panel h2.gap { margin-top: 16px; } #panel h3 { font-size: 14px; margin: 12px 0 4px; } #panel p { font-size: 13px; line-height: 1.25; }
+#panel .btn { padding: 6px 10px; font-size: 14px; } #panel .acts { gap: 6px; margin-top: 8px; } #panel .acts.two { grid-template-columns: 1fr 1fr; } #panel .btn.row { display: flex; width: 100%; } #panel .btn small { font-weight: 500; }
+#panel .card { border-radius: 8px; padding: 7px 9px; margin-top: 6px; } #panel .card p { margin-top: 1px; } #panel .sizes { margin: 4px 0 1px; } #panel .pk { font-size: 12px; }
+#panel .card:has(> .btn:only-of-type):not(.boss) { display: grid; grid-template-columns: 1fr 92px; column-gap: 9px; align-content: center; } #panel .card:has(> .btn:only-of-type):not(.boss) > * { grid-column: 1; } #panel .card:has(> .btn:only-of-type):not(.boss) > .btn { grid-column: 2; grid-row: 1 / span 6; align-self: center; margin: 0; padding: 6px 4px; font-size: 13px; line-height: 1.15; }
+#panel .tabs { top: -10px; margin: -10px -10px 8px; padding: 2px 4px 0; } #panel .tabs button { font-size: 13px; padding: 6px 0; } #panel .tabs .todo { width: 7px; height: 7px; margin-left: 3px; }
+#panel .quote { grid-template-columns: 1fr 1fr; gap: 6px; } #panel .quote button { border-radius: 8px; padding: 6px 8px; font-size: 12px; min-height: 58px; } #panel .quote button b { font-size: 14px; } #panel .slots button { min-height: 46px; font-size: 13px; }
+.svc { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; font-weight: 700; color: #fff; background: #5a6b82; } .svc.rush { background: #c8480a; } .svc.same { background: #0b74c4; } .svc.cold { background: #0e8f9c; } .svc.bad { background: #b3261a; }
+#shut { right: calc(20px + min(316px, 100vw - 96px)); width: 44px; height: 44px; } #hud:has(#panel.left:not([hidden])) #shut { left: calc(20px + min(316px, 100vw - 96px)); }
+#hud:has(#panel:not([hidden])) ~ #toasts, #hud:has(#panel:not([hidden])) ~ #award { left: calc((100vw - 330px) / 2); max-width: calc(100vw - 360px); } #hud:has(#panel.left:not([hidden])) ~ #toasts, #hud:has(#panel.left:not([hidden])) ~ #award { left: calc((100vw + 330px) / 2); }
+#money { left: 14px; top: 10px; } #money b { font-size: 20px; } #money span { font-size: 14px; } .icons { right: 10px; top: 8px; gap: 2px; } .icons button { width: 44px; height: 44px; }
+#jobs { left: 14px; top: 58px; width: 172px; font-size: 13px; gap: 2px; } #jobs > div { padding: 2px 7px; } #jobs em { color: inherit; opacity: .75; } #jobs .hot { color: #ffc46b; font-weight: 700; }
+#gains { left: 150px; top: 10px; font-size: 17px; } .toast { font-size: 14px; padding: 5px 12px; border-radius: 8px; }
+#deck { right: 12px; bottom: 12px; gap: 6px; } #deck button { min-height: 44px; padding: 6px 12px; font-size: 15px; } #deck .jobs { min-height: 44px; font-size: 15px; } #deck .jobs b { font-size: 13px; min-width: 21px; padding: 1px 5px; }
+#floors { right: 12px; top: 60px; display: grid; gap: 3px; } #floors:empty { display: none; } #floors button { min-width: 72px; min-height: 44px; padding: 4px 10px; border-radius: 8px; background: rgba(8, 16, 32, .5); color: #c9d6e6; font-size: 13px; font-weight: 700; text-align: center; } #floors .on { background: #f2f7fc; color: var(--ink); }
+#waits { left: 14px; bottom: 12px; } #waits button { min-height: 44px; padding: 4px 6px 4px 12px; font-size: 13px; } #waits em { padding: 7px 10px; }
+#caption { bottom: 12px; padding: 6px 13px; font-size: 14px; } @media (max-width: 1080px) { #waits { bottom: 58px; } }
+#modal > div { padding: 14px 16px; } #modal h2 { font-size: 17px; } #modal p, #modal dl { font-size: 14px; } #modal .btn { margin-top: 7px; }
+#hud:has(#panel.left:not([hidden])) #money { left: 392px; }
+#panel .slots .on { opacity: 1; color: var(--good); }

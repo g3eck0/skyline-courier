@@ -2,15 +2,15 @@
 import * as THREE from 'three';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
-const FADE = 'float haze = exp(-0.012 * max(length(mv.xyz) - 14.0, 0.0));';
+const FADE = 'float haze = exp(-0.012 * max(length(mv.xyz) - uNear, 0.0));';
 
-function rain(n) {
+function rain(n, near) {
   const p = new Float32Array(n * 6), k = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) { const x = rnd(-24, 36), z = rnd(-24, 17), y = rnd(0, 24), r = Math.random(); p.set([x, y, z, x, y, z], i * 6); k.set([r, 0, r, 1], i * 4); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('k', new THREE.BufferAttribute(k, 2));
   const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 }, amount: { value: 0 }, top: { value: 3.8 }, uFlash: { value: 0 } },
-    vertexShader: `attribute vec2 k; uniform float t, amount, top; varying float a;
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 }, amount: { value: 0 }, top: { value: 3.8 }, uFlash: { value: 0 }, uNear: near },
+    vertexShader: `attribute vec2 k; uniform float t, amount, top, uNear; varying float a;
       void main() { vec3 p = position; float v = 13.0 + k.x * 5.0; p.y = mod(p.y - t * v, 24.0) - 0.15; p += vec3(0.035, 0.42, 0.01) * k.y * (0.8 + amount * 0.5); p.x += (p.y) * 0.05;
         a = k.x < amount ? 1.0 : 0.0; if (p.x > -7.6 && p.x < 7.6 && p.z > -5.6 && p.z < 1.95 && p.y < top + 0.5) a = 0.0;
         vec4 mv = modelViewMatrix * vec4(p, 1.0); ${FADE} a *= haze * (0.35 + 0.65 * k.y); gl_Position = a > 0.0 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0); }`,
@@ -56,7 +56,7 @@ function shaft(x, y, z, r, len, rgb, k) {
 }
 
 export function createFx(gfx) {
-  const { scene } = gfx, drops = rain(3400), smoke = new Puffs(150, false), spark = new Puffs(220, true);
+  const { scene } = gfx, drops = rain(3400, gfx.near), smoke = new Puffs(150, false), spark = new Puffs(220, true);
   const cones = [shaft(-9.6, 6, 5.7, 2.3, 6.1, [.6, .82, 1], .10), shaft(13.2, 6, 5.7, 2.3, 6.1, [.6, .82, 1], .10), ...[-5.2, -1.8, 1.7, 5.3].map((x, i) => shaft(x, 2.95, -.2, 1.5, 2.95, i < 2 ? [1, .8, .58] : [.7, .88, 1], .05))];
   scene.add(drops, smoke.o, spark.o, ...cones);
   const cars = 90, traffic = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), cars * 2), lanes = [];

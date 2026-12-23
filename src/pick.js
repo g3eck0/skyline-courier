@@ -1,20 +1,22 @@
-// What the cursor can land on in the world: boxes, lanes, docks, wall screens and rooms. Each has a volume to click and a row it belongs to.
+// What the cursor can land on in the world: boxes, lanes, docks, wall screens, racks and rooms. Each has a volume to click, a row and the floor it's on.
 import * as THREE from 'three';
-import { LANE, berth, FLOOR_H } from './layout.js';
+import { LANE, berth, RACK_AT, CELL_W, HALL, SHELVES, UNITS, floorsOf, roomAt } from './layout.js';
+import { IN, RACKS } from './sim.js';
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z), GROUPS = ['board', 'box', 'lane', 'dock', 'bay'];
-/** Rows from the front of the garage to the back, then the wall screens, the floors above and the roof. */
+const V = (x, y, z) => new THREE.Vector3(x, y, z), GROUPS = ['board', 'box', 'lane', 'dock', 'rack', 'bay'];
+/** Rows from the front of the garage to the back, then the wall screens, three rows of racks, the units and the roof. */
 const ROWS = [1.4, -.8, -2.2, -4.1], WALL = ROWS.length, ROOF = 99, rowAt = z => ROWS.reduce((best, r, i) => Math.abs(r - z) < Math.abs(ROWS[best] - z) ? i : best, 0);
 const LONG = { bike: 3, van: 5.7, drone: 2.4, android: 4 };
 
 export function listItems(sim, boxes) {
   const out = [], n = sim.s.stage;
-  const add = (id, row, a, b) => { const box = new THREE.Box3(V(...a), V(...b)); out.push({ id, row, box, c: box.getCenter(V()) }); };
+  const add = (id, row, a, b, f = 0) => { const box = new THREE.Box3(V(...a), V(...b)); out.push({ id, row, f, box, c: box.getCenter(V()) }); };
   add('board:company', WALL, [-6.12, 1.33, -4.98], [-3.58, 2.27, -4.70]); add('board:jobs', WALL, [-3.56, 1.33, -4.98], [-2.24, 2.27, -4.70]);
   for (const b of boxes.values()) { const q = sim.find(b.id); if (!q || q.where !== 'floor' || q.job || !b.landed || b.by) continue; const [w, h, d] = b.dims, r = Math.max(w, d) / 2 + .05; add('box:' + b.id, rowAt(b.pos.z), [b.pos.x - r, 0, b.pos.z - r], [b.pos.x + r, h + .06, b.pos.z + r]); }
-  for (let i = 0; i < sim.stage.lanes; i++) add('lane:' + i, rowAt(LANE.z[i]), [LANE.x0 - .1, .05, LANE.z[i] - .64], [LANE.x1 + .1, 1.0, LANE.z[i] + .64]);
-  sim.s.docks.forEach((v, i) => { const { x, y, z } = berth(sim, i), roof = sim.pad(i); add('dock:' + i, roof ? ROOF : rowAt(z), [x - .1, y, z - 1.12], [x + (v ? LONG[v.kind] : roof ? 2 : 4.6), y + (v ? (v.kind === 'van' ? 2.65 : 1.9) : .12), z + 1.12]); });
-  if (n) for (let i = 0; i < sim.stage.rooms; i++) { const x = (i % 3 - 1) * 4.72, y = (Math.floor(i / 3) + 1) * FLOOR_H; add('bay:' + i, WALL + 1 + Math.floor(i / 3), [x - 2.25, y + .08, 1.35], [x + 2.25, y + 3.3, 1.6]); }
+  for (const i of [...Array(sim.stage.lanes).keys(), ...(sim.stage.store ? [IN] : [])]) add('lane:' + i, rowAt(LANE.z[i]), [LANE.x0 - .1, .05, LANE.z[i] - .64], [LANE.x1 + .1, 1.0, LANE.z[i] + .64]);
+  sim.s.docks.forEach((v, i) => { const { x, y, z } = berth(sim, i), roof = sim.pad(i); add('dock:' + i, roof ? ROOF : rowAt(z), [x - .1, y, z - 1.12], [x + (v ? LONG[v.kind] : roof ? 2 : 4.6), y + (v ? (v.kind === 'van' ? 2.65 : 1.9) : .12), z + 1.12], roof ? floorsOf(n) : 0); });
+  if (sim.stage.store) RACKS.forEach((r, i) => { if (r.stage > n) return; const { x, z } = RACK_AT[i]; add('rack:' + i, WALL + 3 - (i >> 1), [x - .6, HALL, z - .55], [x + r.n * CELL_W - .5, HALL + (sim.s.racks[i] ? SHELVES[r.h - 1] + .9 : .1), z + .55], 1); });
+  if (n) for (let i = 0; i < sim.stage.rooms; i++) { const { x, y, f } = roomAt(i); add('bay:' + i, WALL + 2 + f, [x - 2.25, y + .08, -4.3], [x + 2.25, y + 1.05, 1.55], f); }
   return out;
 }
 
@@ -48,11 +50,11 @@ export function createPick(gfx, stage, sim) {
   frame.frustumCulled = false; frame.renderOrder = 9; frame.visible = false; gfx.scene.add(frame); gfx.hideInMirror.push(frame);
   let t = 0;
   return {
-    list: () => listItems(sim, stage.boxes),
-    at(ray) { let best = 1e9, id = null; for (const it of this.list()) { const h = ray.intersectBox(it.box, hit), d = h ? h.distanceTo(ray.origin) : 1e9; if (d < best) { best = d; id = it.id; } } return id; },
+    list: () => listItems(sim, stage.boxes), here() { return this.list().filter(i => i.f === stage.view); },
+    at(ray) { let best = 1e9, id = null; for (const it of this.here()) { const h = ray.intersectBox(it.box, hit), d = h ? h.distanceTo(ray.origin) : 1e9; if (d < best) { best = d; id = it.id; } } return id; },
     /** Where everything is on a screen of w by h. */
     rects(w, h) {
-      return this.list().map(({ id, box: { min, max } }) => {
+      return this.here().map(({ id, box: { min, max } }) => {
         let l = 1e9, r = -1e9, t = 1e9, b = -1e9;
         for (let i = 0; i < 8; i++) { at.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).project(gfx.camera); const x = (at.x + 1) / 2 * w, y = (1 - at.y) / 2 * h; l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
         return { id, x: (l + r) / 2, y: (t + b) / 2, w: r - l, h: b - t };
@@ -61,7 +63,7 @@ export function createPick(gfx, stage, sim) {
     mark(it, dt) {
       frame.visible = !!it; if (!it) return;
       t += dt; it.box.getSize(size).addScalar(.03 * Math.sin(t * 4)); it.box.getCenter(c);
-      const far = c.distanceTo(gfx.camera.position), thick = far * .0024; size.addScalar(.06 + Math.max(0, far - 12) * .009); // stands clear of small things seen from far off
+      const far = gfx.span(c), thick = far * .0024; size.addScalar(.06 + Math.max(0, far - 12) * .009); // stands clear of small things seen from far off
       const len = Math.min(.45, Math.max(.1, Math.min(size.x, Math.max(size.y, .4), size.z) * .32)); let i = 0;
       for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) for (let a = 0; a < 3; a++) {
         const l = Math.min(len, size.getComponent(a) / 2), s = [thick, thick, thick]; s[a] = l;

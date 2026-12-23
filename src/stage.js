@@ -8,8 +8,8 @@ import { createFx } from './fx.js';
 import { createStreet } from './street.js';
 import { createHolo } from './holo.js';
 import { flash } from './gfx.js';
-import { SIZES, DISTRICTS, STAGES, level } from './sim.js';
-import { SLOTS, LANE, DOCK, PADS, DECK, berth, RIGS, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, LIFT, OFFICE, CONSOLE, pack } from './layout.js';
+import { SIZES, DISTRICTS, STAGES, IN, level } from './sim.js';
+import { SLOTS, LANE, DOCK, PADS, DECK, berth, RIGS, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, roomAt, LIFT, OFFICE, CONSOLE, pack, RACK_AT, HALL, HATCH, cellAt, flight, laneSpot } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { lerp, clamp, damp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const COATS = [[.035, .035, .045, .95, .58, .08], [.06, .10, .18, .30, .72, .90], [.84, .32, .05, .70, .74, .80], [.05, .24, .36, .80, .84, .88], [.70, .74, .80, .06, .30, .45], [.20, .23, .30, .86, .50, .10]];
@@ -18,6 +18,8 @@ export function createStage(gfx, sim, sound) {
   const { scene, models, mats } = gfx, fx = createFx(gfx), boxes = new Map(), workers = new Map(), docks = [], leaving = [], hauls = [], upper = new THREE.Group(), lanes = [], shake = { v: 0 };
   scene.add(models.base, models.dress, models.city, upper);
   for (let i = 0; i < 4; i++) { const o = models.lane.clone(); o.position.set(LANE.x0, 0, LANE.z[i]); scene.add(o); lanes.push(o); }
+  const port = models.port; port.position.set(HATCH.x, 0, HATCH.z); scene.add(port);
+  const laneIds = () => [...Array(sim.stage.lanes).keys(), ...(sim.stage.store ? [IN] : [])]; // the last one feeds the racks
   const tagMats = Object.fromEntries(DISTRICTS.map(d => [d.id, new THREE.MeshStandardMaterial({ color: d.color, emissive: d.color, emissiveIntensity: .12, roughness: .4 })]));
 
   // ---------------------------------------------------------------- people
@@ -35,7 +37,8 @@ export function createStage(gfx, sim, sound) {
     return o;
   }
 
-  const street = createStreet(gfx, dressUp), holo = createHolo(gfx);
+  const street = createStreet(gfx, dressUp);
+  createHolo(gfx);
 
   // ---------------------------------------------------------------- the floor as workers see it
   const rigs = {};
@@ -45,7 +48,7 @@ export function createStage(gfx, sim, sound) {
     solids(me, skip) {
       const out = me.rig ? [...WALLS, SHELF] : [...WALLS];
       for (const b of boxes.values()) if (b.landed && b.where === 'floor' && !b.by && b !== skip) out.push({ x: b.pos.x, z: b.pos.z, hx: b.dims[0] / 2, hz: b.dims[2] / 2, yaw: b.yaw, top: b.dims[1] });
-      for (let i = 0; i < sim.stage.lanes; i++) out.push({ x: 2.4, z: LANE.z[i], hx: 2.2, hz: .64, top: 1.4 });
+      for (const i of laneIds()) out.push({ x: 2.4, z: LANE.z[i], hx: 2.2, hz: .64, top: 1.4 });
       for (const k in rigs) if (sim.s.equip[k] && (!rigs[k].by || rigs[k].by !== me && !rigs[k].by.rig)) out.push({ x: RIGS[k].x, z: RIGS[k].z + .4, hx: .28, hz: .36, top: 1.21 }, { x: RIGS[k].x, z: RIGS[k].z + .5, hx: .36, hz: .13, top: 2 });
       for (const w of workers.values()) if (w !== me && !w.busy && w.model.visible && w.pos.y < .1 && w.pos.x < 20) out.push({ x: w.pos.x, z: w.pos.z, hx: .16, hz: .16, top: 1.8 }); // people with nothing to do
       docks.forEach((v, n) => { if (!v || sim.pad(n)) return; out.push({ x: DOCK.x + 1.5, z: DOCK.z[n], hx: 1.5, hz: 1.0, top: 0 }); const [a, l, w, top] = HULLS[v.kind]; if (me.rig) out.push({ x: DOCK.x + a + l / 2, z: DOCK.z[n], hx: l / 2, hz: w, top }); });
@@ -61,6 +64,7 @@ export function createStage(gfx, sim, sound) {
     clear({ to, n }, b, me) { // two can work side by side when each keeps to one half, and only once the last box has rolled on
       const bed = to === 'dock' ? BEDS[docks[n].kind] : { wide: 1.2, off: .3 }, half = q => q.dims[0] * 2 + .05 <= bed.wide, col = q => sim.find(q.id)?.job?.col;
       for (const w of workers.values()) if (w !== me && w.placing?.to === to && w.placing.n === n && !(bed.off >= .29 && w.target && half(b) && half(w.target) && !w.rig && !me.rig && col(b) !== col(w.target))) return false;
+      if (to === 'lane' && craft.low === n) return false; // the shuttle is reaching down there
       const at = this.spot({ to, n }, b);
       return ![...boxes.values()].some(o => o !== b && o.where === to && o.n === n && !o.by && Math.abs(o.pos.x - at.x) < (o.dims[2] + b.dims[2]) / 2 && Math.abs(o.pos.z - at.z) < (o.dims[0] + b.dims[0]) / 2);
     },
@@ -80,7 +84,7 @@ export function createStage(gfx, sim, sound) {
     const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; const o = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, depthTest: false, fog: false })); o.center.set(.5, .06); o.renderOrder = 8; scene.add(o); return o;
   })();
   const ring = new THREE.Mesh(new THREE.RingGeometry(.33, .39, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.15, .22), transparent: true, opacity: .8, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); ring.rotation.x = -Math.PI / 2; scene.add(ring); gfx.hideInMirror.push(badge, ring);
-  function mark() { const on = !gone; me.model.visible = badge.visible = ring.visible = on; if (!on) return; const d = gfx.camera.position.distanceTo(me.pos), w = clamp(d * .055, .5, 1.9); badge.scale.set(w, w * .375, 1); badge.position.set(me.pos.x, me.pos.y + 1.86 + Math.sin(gfx.time.value * 2) * .02, me.pos.z); ring.position.set(me.pos.x, me.pos.y + .02, me.pos.z); }
+  function mark() { const on = !gone; if (!on) return; const d = gfx.span(me.pos), w = clamp(d * .055, .5, 1.9); badge.scale.set(w, w * .375, 1); badge.position.set(me.pos.x, me.pos.y + 1.86 + Math.sin(gfx.time.value * 2) * .02, me.pos.z); ring.position.set(me.pos.x, me.pos.y + .02, me.pos.z); }
 
   // ---------------------------------------------------------------- boxes
   function addBox(p, landed) {
@@ -91,7 +95,7 @@ export function createStage(gfx, sim, sound) {
     boxes.set(p.id, b);
     return b;
   }
-  const dropBox = id => { const b = boxes.get(id); if (b) { scene.remove(b.o); boxes.delete(id); } };
+  const dropBox = id => { const b = boxes.get(id); if (b) { b.o.removeFromParent(); boxes.delete(id); } };
 
   // ---------------------------------------------------------------- vehicles
   function makeVehicle(v) {
@@ -143,14 +147,14 @@ export function createStage(gfx, sim, sound) {
   const hauler = models.hauler, bed = hauler.getObjectByName('hauler_bed'); hauler.scale.setScalar(.84); hauler.rotation.y = Math.PI; hauler.visible = false; scene.add(hauler);
   let haul = null;
   function haulage(dt) {
-    if (!haul) { if (!hauls.length) return; haul = { ids: hauls.shift(), t: 0, sent: 0 }; hauler.visible = true; for (const id of haul.ids) if (sim.find(id)) addBox(sim.find(id), false).o.visible = false; sound?.('haul'); }
+    if (!haul) { if (!hauls.length) return; haul = { ids: hauls.shift(), t: 0, sent: 0 }; hauler.visible = true; for (const id of haul.ids) if (sim.find(id)) addBox(sim.find(id), false).hidden = true; sound?.('haul'); }
     const t = haul.t += dt, n = haul.ids.length, tip = 2.1, end = tip + .5 + n * .17 + .7, down = ease(smoothstep(t, 0, 1.7)), up = ease(smoothstep(t, end, end + 1.8));
     hauler.position.set(-7.72, lerp(13, 0, down) + 15 * up, -.3); hauler.rotation.z = Math.sin(t * 3) * .008 * (1 - down);
     bed.rotation.z = .62 * ease(smoothstep(t, 1.6, tip + .3)) * (1 - ease(smoothstep(t, end - .4, end + .5)));
     if (t < 1.8 && Math.random() < .5) fx.wash(V(-9.6, 0, -.3), 2);
     while (haul.sent < n && t > tip + haul.sent * .17) {
       const b = boxes.get(haul.ids[haul.sent++]); if (!b) continue;
-      const s = SLOTS[b.n]; b.o.visible = true; b.fall = { t: 0, T: .62 + Math.hypot(s.x + 7.6, s.z + .3) * .07, x: s.x, z: s.z, axis: V(Math.random() - .5, Math.random() * .4, Math.random() - .5).normalize(), z0: -.3 + (Math.random() - .5) * 1.1 };
+      const s = SLOTS[b.n]; b.hidden = false; b.fall = { t: 0, T: .62 + Math.hypot(s.x + 7.6, s.z + .3) * .07, x: s.x, z: s.z, axis: V(Math.random() - .5, Math.random() * .4, Math.random() - .5).normalize(), z0: -.3 + (Math.random() - .5) * 1.1 };
     }
     if (t > end + 1.9) { hauler.visible = false; haul = null; }
   }
@@ -162,16 +166,16 @@ export function createStage(gfx, sim, sound) {
     if (hop2 >= 1) { b.fall = null; b.tumble = null; b.landed = true; b.pos.set(f.x, 0, f.z); }
   }
 
-  // ---------------------------------------------------------------- the lift in the back wall: garage, office, and the roof once there are drone pads
-  const tower = new THREE.Group(), shell = new THREE.Group(), cabin = models.cabin, stops = [0, FLOOR_H + .06, 3 * FLOOR_H + DECK], gates = stops.map(y => { const g = models.gate.clone(); g.position.set(LIFT.x, y + 2.14, LIFT.gate); tower.add(g); return g; }), hoist = { y: 0, v: 0, to: 0, by: null, open: [0, 0, 0], want: -1 };
+  // ---------------------------------------------------------------- the lift in the back wall: garage, the office floor, and the roof once there are drone pads
+  const tower = new THREE.Group(), shell = new THREE.Group(), cabin = models.cabin, stops = [0, UNITS * FLOOR_H + .06, floorsOf(2) * FLOOR_H + DECK], gates = stops.map(y => { const g = models.gate.clone(); g.position.set(LIFT.x, y + 2.14, LIFT.gate); tower.add(g); return g; }), hoist = { y: 0, v: 0, to: 0, by: null, open: [0, 0, 0], want: -1 };
   const glass = new THREE.MeshStandardMaterial({ color: 0x9fd8f0, transparent: true, opacity: .13, roughness: .06, metalness: .3, depthWrite: false, envMapIntensity: 1.6 });
-  tower.add(shell, cabin); models.deck.position.y = 3 * FLOOR_H; tower.add(models.deck); scene.add(tower);
+  tower.add(shell, cabin); models.deck.position.y = floorsOf(2) * FLOOR_H; tower.add(models.deck); scene.add(tower);
   function raiseTower(n) {
-    const pads = !!sim.stage.pads, put = (o, y) => { o.position.y = y; shell.add(o); }, pane = (w, h, d, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glass); o.position.set(x, y + h / 2, z); shell.add(o); };
-    shell.clear(); models.deck.visible = gates[2].visible = pads; gates[1].visible = n > 0;
-    for (let f = 0; f <= n; f++) { put(models.shaft.clone(), f * FLOOR_H); pane(1.18, .86, .014, LIFT.x, f * FLOOR_H + 2.48, LIFT.gate); for (const s of [-1, 1]) pane(.014, 3.7, .24, LIFT.x + s * .64, f * FLOOR_H, -4.56); }
-    if (n > 1) { const g = models.gate.clone(); g.position.set(LIFT.x, 2 * FLOOR_H + 2.2, LIFT.gate); shell.add(g); } // nobody needs the second floor
-    put((pads ? models.shaft_top : models.shaft_cap).clone(), (n + 1) * FLOOR_H);
+    const pads = !!sim.stage.pads, add = (o, f) => { o.userData.shown = l => l >= f; shell.add(o); }, put = (o, f) => { o.position.y = f * FLOOR_H; add(o, f); }, pane = (w, h, d, x, y, z, f) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glass); o.position.set(x, f * FLOOR_H + y + h / 2, z); add(o, f); };
+    shell.clear(); models.deck.userData.shown = gates[2].userData.shown = l => pads && l >= n; gates[1].userData.shown = l => n > UNITS && l >= UNITS;
+    for (let f = 0; f < n; f++) { put(models.shaft.clone(), f); pane(1.18, .86, .014, LIFT.x, 2.48, LIFT.gate, f); for (const s of [-1, 1]) pane(.014, 3.7, .24, LIFT.x + s * .64, 0, -4.56, f); }
+    for (let f = 1; f < n; f++) if (f !== UNITS) { const g = models.gate.clone(); g.position.set(LIFT.x, f * FLOOR_H + 2.2, LIFT.gate); add(g, f); } // nobody gets out at these
+    put((pads ? models.shaft_top : models.shaft_cap).clone(), n);
   }
   const free = () => { hoist.by = null; hoist.want = -1; };
   function hoisting(dt) { // moves first, so whoever is inside can follow it exactly
@@ -199,22 +203,80 @@ export function createStage(gfx, sim, sound) {
   function* rise(w, n) { yield* ascend(w, 2); yield* w.follow([{ x: LIFT.x, z: BACK }, { x: beside(n), z: BACK }, { x: beside(n), z: PADS[n - sim.stage.docks].z }]); }
   function* descend(w, n) { yield* w.straight({ x: beside(n), z: w.pos.z }, Math.PI / 2); yield* w.follow([{ x: beside(n), z: BACK }, { x: LIFT.x, z: BACK }]); yield* down(w, 2); }
 
-  // ---------------------------------------------------------------- building
+  // ---------------------------------------------------------------- building. Whatever is above the floor being looked at is left out, so you see straight into it
+  let view = 0; // the floor being looked at, floorsOf(stage) for the roof, or Infinity for the whole building
   function build() {
     upper.clear();
-    const n = sim.s.stage;
-    lanes.forEach((o, i) => { o.visible = i < sim.stage.lanes; });
-    for (let f = 1; f <= n; f++) {
-      const l = models.level.clone(); l.position.y = f * FLOOR_H; upper.add(l);
-      for (let i = 0; i < 3; i++) { const r = models['room_' + (sim.s.rooms[(f - 1) * 3 + i] || 'empty')].clone(); r.position.set((i - 1) * 4.72, f * FLOOR_H, 1.6); upper.add(r); if (i < 2) { const u = models.room_riser.clone(); u.position.copy(r.position); upper.add(u); } }
+    const n = floorsOf(sim.s.stage), put = (name, f, shown, x = 0, y = 0, z = 0) => { const o = models[name].clone(); o.position.set(x, f * FLOOR_H + y, z); o.userData.shown = shown; upper.add(o); };
+    lanes.forEach((o, i) => { o.visible = laneIds().includes(i); }); port.visible = !!sim.stage.store;
+    for (let f = 0; f < n; f++) {
+      const here = l => l >= f; if (f < n - 1) put('lid', f, l => l > f);
+      if (f === 1) { put('hall', f, here); sim.s.racks.forEach((on, i) => { if (on) put('rack_' + i, f, here, RACK_AT[i].x, HALL - FLOOR_H, RACK_AT[i].z); }); }
+      if (f < UNITS) continue;
+      put('level', f, here);
+      for (let i = 0; i < 3; i++) { const { x } = roomAt(i); put('room_' + (sim.s.rooms[(f - UNITS) * 3 + i] || 'empty'), f, here, x, 0, 1.6); if (i < 2) put('room_riser', f, here, x, 0, 1.6); }
     }
+    put('sign', 0, l => l > 0, 0, -.65); put('roof', n, l => l >= n);
     raiseTower(n);
-    const r = models.roof.clone(); r.position.y = (n + 1) * FLOOR_H; upper.add(r);
     for (const k in rigs) rigs[k].model.visible = !!sim.s.equip[k];
+    look(view);
+  }
+  function look(f) { view = f; for (const g of [upper, shell, tower]) for (const o of g.children) if (o.userData.shown) o.visible = o.userData.shown(f); }
+  /** People, boxes and drones on the floors that are left out. */
+  function cutaway() {
+    const y = view >= floorsOf(sim.s.stage) ? Infinity : (view + 1) * FLOOR_H - .3, under = o => o.y < y;
+    for (const w of [...workers.values(), ...desks.values()]) w.model.visible = under(w.pos) && !(w === me && gone);
+    badge.visible = ring.visible = me.model.visible && (view === Infinity || me.pos.y > view * FLOOR_H - .5); cabin.visible = hoist.y < y;
+    for (const b of boxes.values()) b.o.visible = !b.hidden && under(b.pos);
+    docks.forEach((it, n) => { if (it && sim.pad(n)) it.o.visible = y === Infinity; }); for (const it of leaving) if (sim.pad(it.n)) it.o.visible = y === Infinity;
+    craft.o.visible = !!sim.stage.store && under(craft.held ? craft.box.pos : craft.o.position);
+  }
+
+  // ---------------------------------------------------------------- the shuttle that serves the racks. It lifts from above, so nothing it carries touches a shelf
+  const craft = { o: new THREE.Group(), pads: [], job: null, box: null, low: null, from: null, wait: 0, home: 1 }, REST = V(HATCH.x, HALL + 2.3, HATCH.z), HIGH = HALL + 2.85, LOW = 2.62;
+  craft.o.add(models.shuttle); for (const s of [0, 1]) { const c = models.shuttle_clamp.clone(); c.rotation.y = s * Math.PI; craft.o.add(c); craft.pads.push(c); } craft.o.position.copy(REST); scene.add(craft.o);
+  const shelved = new THREE.Group(); scene.add(shelved); gfx.hideInMirror.push(shelved);
+  /** Boxes on the racks cost nothing in the shadow and puddle passes, where nobody would see them. */
+  function stow(b, on) { if (!!b.stowed === on) return; b.stowed = on; (on ? shelved : scene).add(b.o); b.o.traverse(m => { if (m.isMesh) m.castShadow = !on && m.receiveShadow; }); }
+  function shelve(b, p) { stow(b, true); const c = cellAt(p.n); b.pos.set(c.x, c.y, c.z); b.yaw = 0; b.landed = true; b.where = 'store'; b.n = p.n; }
+  /** Along the corners, gently at both ends and with the corners just rounded off. */
+  function along(pts, t) {
+    const len = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y, p.z - pts[i].z)), all = len.reduce((a, b) => a + b, 0), d = ease(clamp(t, 0, 1)) * all, r = Math.min(.22, d, all - d);
+    const at = d => { let i = 0; while (i < len.length - 1 && d > len[i]) d -= len[i++]; const f = len[i] ? clamp(d / len[i], 0, 1) : 1, a = pts[i], b = pts[i + 1]; return V(lerp(a.x, b.x, f), lerp(a.y, b.y, f), lerp(a.z, b.z, f)); };
+    return at(d - r).add(at(d)).add(at(d + r)).divideScalar(3);
+  }
+  /** With nothing in its clamps: over the racks, and down the hatch if that's where it's going. */
+  function hop(a, b) {
+    const up = p => p.y > HALL - .3, above = (p, y) => ({ x: p.x, y, z: p.z }), door = up(a) ? [above(HATCH, HIGH), above(HATCH, LOW)] : [above(HATCH, LOW), above(HATCH, HIGH)];
+    return [a, above(a, up(a) ? HIGH : LOW), ...(up(a) === up(b) ? [] : door), above(b, up(b) ? HIGH : LOW), b];
+  }
+  function ferry(dt) {
+    const j = sim.s.shuttle, o = craft.o, was = craft.job; craft.low = null; sim.hold = false;
+    if (was && was !== j) { const b = craft.box, p = b && sim.find(b.id); craft.job = craft.box = null; craft.held = false; craft.from = o.position.clone(); craft.home = 0; if (b) { b.by = null; if (p?.where === 'store') shelve(b, p); else if (p) { b.where = 'lane'; b.n = p.n; b.col = p.col; } sound?.('drop', b.size); } }
+    for (const p of sim.at('store')) { const b = boxes.get(p.id); if (b && !b.by && (!j || j.id !== p.id) && (b.where !== 'store' || b.n !== p.n)) shelve(b, p); }
+    if (!j) { if (craft.home < 1) { craft.home = Math.min(1, craft.home + dt / 2.2); o.position.copy(along(hop(craft.from, REST), craft.home)); } o.position.y += Math.sin(gfx.time.value * 1.7) * .0006; return; }
+    const b = boxes.get(j.id), p = sim.find(j.id); if (!b || !p) return;
+    const h = b.dims[1] + .012, out = j.lane !== undefined, cell = cellAt(j.cell), way = flight(j.cell), wait = way.at(-2);
+    if (was !== j) { craft.job = j; craft.box = b; craft.from = o.position.clone(); b.by = craft; b.lane = undefined; stow(b, false); if (!out) craft.pick = b.where === 'store' || b.fresh ? laneSpot(b.size, p.col, IN, b.dims[2] / 2 + .03) : { x: b.pos.x, y: b.pos.y, z: b.pos.z }; b.where = 'store'; b.n = j.cell; b.fresh = false; }
+    const spot = out ? laneSpot(b.size, p.job?.col, j.lane) : craft.pick, over = q => ({ x: q.x, y: q.y + h, z: q.z }), t = j.t, near = out ? t > .74 : t > .13 && t < .52; let at;
+    if (near) { craft.low = out ? j.lane : IN; const busy = [...workers.values()].some(w => w.pos.y < 1 && (w.placing?.to === 'lane' && w.placing.n === craft.low || Math.hypot(w.pos.x - spot.x, w.pos.z - spot.z) < .95)) || out && [...boxes.values()].some(q => q !== b && q.where === 'lane' && q.n === j.lane && !q.by && Math.abs(q.pos.x - spot.x) < (q.dims[2] + b.dims[2]) / 2 && Math.abs(q.pos.z - spot.z) < (q.dims[0] + b.dims[0]) / 2); craft.wait = busy ? craft.wait + dt : 0; sim.hold = busy && craft.wait < 6; } // whoever is there finishes first
+    if (!out) {
+      const start = [spot, { x: spot.x, y: 2.3, z: spot.z }, ...way.slice(0, -1)];
+      if (t < .32) { at = along(hop(craft.from, over(spot)), t / .3); b.pos.set(spot.x, spot.y, spot.z); b.yaw = Math.PI / 2; }
+      else if (t < .86) { b.pos.copy(along(start, (t - .34) / .52)); b.yaw = Math.PI / 2 * (1 - smoothstep(t, .5, .8)); at = over(b.pos); }
+      else { b.yaw = 0; const k = ease(smoothstep(t, .87, 1)); b.pos.set(cell.x, lerp(wait.y, cell.y, smoothstep(k, .85, 1)), lerp(wait.z, cell.z, k)); at = over(wait); }
+    } else {
+      const ready = over(wait), path = [...way.slice(0, -1).reverse(), { x: spot.x, y: 2.3, z: spot.z }, spot];
+      if (t < .3) { at = along(hop(craft.from, ready), t / .28); b.pos.set(cell.x, cell.y, cell.z); b.yaw = 0; }
+      else if (t < .42) { const k = ease(smoothstep(t, .3, .41)); b.pos.set(cell.x, lerp(cell.y, wait.y, smoothstep(k, 0, .15)), lerp(cell.z, wait.z, k)); b.yaw = 0; at = ready; }
+      else { b.pos.copy(along(path, (t - .43) / .55)); b.yaw = Math.PI / 2 * smoothstep(t, .5, .75); at = over(b.pos); }
+    }
+    o.position.copy(at); o.rotation.y = b.yaw; craft.held = out ? t > .42 : t > .33 && t < .86; const grip = out ? smoothstep(t, .41, .43) * (1 - smoothstep(t, .985, 1)) : smoothstep(t, .305, .335) * (1 - smoothstep(t, .855, .87)), x = b.dims[0] / 2 + .012 + .09 * (1 - grip); craft.pads.forEach((c, i) => { c.position.x = i ? -x : x; });
+    if (Math.abs(t - (out ? .42 : .33)) < dt / 8) sound?.('grab', b.size);
   }
   build();
   // pick up where a saved game left off
-  for (const p of sim.s.packages) if (p.where !== 'trip') { p.job = null; const b = addBox(p, true); if (p.where !== 'floor') b.fresh = true; }
+  for (const p of sim.s.packages) if (p.where !== 'trip') { p.job = null; const b = addBox(p, true); if (p.where !== 'floor') b.fresh = true; if (p.where === 'store') shelve(b, p); }
   sim.s.docks.forEach((v, n) => { if (v) { docks[n] = makeVehicle({ ...v, n }); docks[n].t = v.state === 'ready' ? 1 : 0; arrivePath(docks[n], docks[n].t); } });
 
   // ---------------------------------------------------------------- each frame
@@ -223,7 +285,7 @@ export function createStage(gfx, sim, sound) {
     arrive: e => { docks[e.n] = makeVehicle({ ...sim.s.docks[e.n], n: e.n }); arrivePath(docks[e.n], 0); sound?.('arrive', e.kind); },
     leave: e => { const it = docks[e.n]; docks[e.n] = null; if (it) leaving.push(Object.assign(it, { t: 0, list: [] })); },
     depart: e => { const it = docks[e.n]; docks[e.n] = null; if (!it) return; it.list = [...boxes.values()].filter(b => b.where === 'dock' && b.n === e.n); it.list.sort((a, b) => (sim.find(a.id)?.seq || 0) - (sim.find(b.id)?.seq || 0)); for (const b of it.list) b.where = 'trip'; if (it.rider) it.rider.visible = true; it.t = 0; leaving.push(it); sound?.('depart', it.kind); },
-    stage: () => { build(); fx.sparks(V(0, FLOOR_H * (sim.s.stage + .4), 1.8), 60, [2.4, 1.4, .5], 4); sound?.('stage'); }, room: () => { build(); sound?.('build'); }, equip: () => { build(); sound?.('build'); },
+    stage: () => { build(); fx.sparks(V(0, FLOOR_H * (floorsOf(sim.s.stage) - .6), 1.8), 60, [2.4, 1.4, .5], 4); sound?.('stage'); }, room: () => { build(); sound?.('build'); }, equip: () => { build(); sound?.('build'); },
     contract: e => { if (e.clean) fx.sparks(me.pos.clone().setY(me.pos.y + 2.1), 22, [2.4, 1.7, .5], 2.2); },
     cheer: () => { for (const [x, rgb] of [[-1.6, [2.4, 1.3, .3]], [-.5, [2.4, 1.9, .6]], [.5, [.4, 2, 1.7]], [1.6, [.6, 1.6, 2.6]]]) fx.sparks(me.pos.clone().add(V(x, 1.3, .3)), 40, rgb, 4.2); },
     job: e => { removeWorker(e.id); }, placed: () => {}, quit: e => removeWorker(e.id), fired: e => removeWorker(e.id),
@@ -231,6 +293,7 @@ export function createStage(gfx, sim, sound) {
   function removeWorker(id) { const gone = workers.get(id); if (gone && hoist.by === gone) free(); const d = desks.get(id); if (d) { scene.remove(d.model); desks.delete(id); } const w = workers.get(id); if (!w) return; if (w.rig) { w.rig.by = null; w.rig.load = false; w.rig.model.position.set(w.rig.home.x, 0, w.rig.home.z); w.rig.model.rotation.y = 0; } if (w.box) { const b = w.box, p = sim.find(b.id); b.by = null; if (p) { const free = sim.freeSlots(); p.where = 'floor'; p.n = free[0] ?? 0; b.where = 'floor'; b.n = p.n; b.landed = true; b.pos.set(SLOTS[p.n].x, 0, SLOTS[p.n].z); } } scene.remove(w.model); workers.delete(id); }
 
   const handy = p => { const b = boxes.get(p.id); return !!b?.landed && (p.where !== 'lane' || b.settled); };
+  sim.handy = handy; // the shuttle waits until a box has rolled to the end
   function begin(w, p) { const b = boxes.get(p.id); b.dest = { ...p.job }; w.target = b; w.start(w.carry(b, b.dest)); }
   function staff(dt) {
     me.walkRate = 1.4 + .1 * sim.up('boots'); me.handRate = 1.7 * (1 + .12 * sim.up('grip'));
@@ -261,8 +324,8 @@ export function createStage(gfx, sim, sound) {
   }
 
   // ---------------------------------------------------------------- you: whatever your job is, down for orders and rush jobs unless you're holding the automation desk
-  const desks = new Map(), top = FLOOR_H; let gone = false;
-  const console = () => { const i = sim.s.rooms.indexOf('dispatch'); return i < 0 ? null : { x: (i % 3 - 1) * 4.72 + CONSOLE.x, z: CONSOLE.z, y: (Math.floor(i / 3) + 1) * FLOOR_H + CONSOLE.y }; };
+  const desks = new Map(), top = UNITS * FLOOR_H; let gone = false;
+  const console = () => { const i = sim.s.rooms.indexOf('dispatch'); const r = roomAt(i); return i < 0 ? null : { x: r.x + CONSOLE.x, z: CONSOLE.z, y: r.y + CONSOLE.y }; };
   /** A loaded vehicle that's yours to drive: be down by the kerb for it. */
   const ride = () => sim.s.docks.some((v, n) => v?.driver === 'you' && sim.at('dock', n).length > 0);
   const rushed = () => sim.s.boss === 'auto' && sim.s.packages.some(p => sim.hurried(p) && (p.where === 'floor' || p.where === 'lane' && sim.s.docks.some(v => v?.lane === 'all' || v?.lane === p.n))); // once it's in a lane there's nothing to do until something is loading
@@ -300,12 +363,12 @@ export function createStage(gfx, sim, sound) {
 
   function update(dt) {
     haulage(dt); office(dt);
-    street.update(dt); holo.update(dt);
-    staff(dt); hoisting(dt); mark();
+    street.update(dt);
+    staff(dt); hoisting(dt); mark(); ferry(dt);
     for (const w of workers.values()) { w.patience = w.speed < .05 && w.busy ? (w.patience || 0) + dt : 0; w.push = w.patience > 2.5 ? 1.5 : (w.push || 0) - dt; w.update(dt); }
     // lanes: rollers carry each box towards the front, never through the one ahead
-    for (let n = 0; n < sim.stage.lanes; n++) {
-      const list = sim.at('lane', n).map(p => boxes.get(p.id)).filter(b => b && !b.by), done = [...boxes.values()].filter(b => b.by && b.pos.y < LANE.y + .5 && b.pos.x > LANE.x0 && b.pos.x < LANE.x1 + .3 && Math.abs(b.pos.z - LANE.z[n]) < .4); // one being lifted still blocks the way
+    for (const n of laneIds()) {
+      const list = sim.at('lane', n).map(p => boxes.get(p.id)).filter(b => b && !b.by), done = [...boxes.values()].filter(b => b.by && b.pos.y < LANE.y + (b.by === craft ? 1 : .5) && b.pos.x > LANE.x0 && b.pos.x < LANE.x1 + .3 && Math.abs(b.pos.z - LANE.z[n]) < .4); // one being lifted still blocks the way
       pack(list.map(b => b.size), .3, 1.2, list.map(b => sim.find(b.id).col)).forEach((q, i) => {
         const b = list[i], x = LANE.x1 - q.s, z = LANE.z[n] + q.off; b.lane = n; b.yaw = Math.PI / 2;
         if (b.fresh) { b.pos.set(x, LANE.y, z); b.fresh = false; }
@@ -340,12 +403,12 @@ export function createStage(gfx, sim, sound) {
     if (sim.s.storm > 0 && Math.random() < dt * .08) { flash.value = 1; setTimeout(() => sound?.('thunder'), 500 + Math.random() * 1400); }
     flash.value = Math.max(0, flash.value - dt * (flash.value > .6 ? 2.2 : 3.4)); fx.drops.material.uniforms.uFlash.value = flash.value;
     gfx.rain.value = damp(gfx.rain.value, sim.wet, .6, dt); gfx.setHour(sim.hour);
-    fx.update(dt, sim.wet, (sim.s.stage + 1) * FLOOR_H, innerHeight * gfx.scale * 1.75);
+    fx.update(dt, sim.wet, view === Infinity ? floorsOf(sim.s.stage) * FLOOR_H : 99, innerHeight * gfx.scale * .5 / Math.tan(gfx.camera.fov * Math.PI / 360)); cutaway();
     shake.v = Math.max(0, shake.v - dt * .5);
   }
 
   return {
-    boxes, workers, docks, me, queue, rigs, world, shake, street, fx, on, build, update, hauler, hauls, hoist, get haul() { return haul; }, get gone() { return gone; }, get working() { return queue.length > 0 || !!(me.busy && me.target); }, desks,
+    look, get view() { return view; }, craft, boxes, workers, docks, me, queue, rigs, world, shake, street, fx, on, build, update, hauler, hauls, hoist, get haul() { return haul; }, get gone() { return gone; }, get working() { return queue.length > 0 || !!(me.busy && me.target); }, desks,
     event(e) { on[e.type]?.(e); },
     enqueue(p, to, n) { const no = sim.claim(p, to, n, 'you'); if (!no) queue.push({ id: p.id }); return no; },
     cancel() { for (const q of queue.splice(0)) { const p = sim.find(q.id); if (p && boxes.get(p.id) !== me.target) p.job = null; } },

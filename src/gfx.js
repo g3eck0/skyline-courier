@@ -39,11 +39,11 @@ const STREET_Y = -.15;
 
 // ---------------------------------------------------------------- the hour: every material reads these. uDay is daylight, uGlow the warmth of dawn and dusk, uSun the colour of the baked sunlight
 export const flash = { value: 0 }; // lightning
-const sky3 = { uFlash: flash, uDay: { value: 0 }, uGlow: { value: 0 }, uSun: { value: new THREE.Color(0, 0, 0) }, uLamp: { value: 1 } };
+const sky3 = { uFlash: flash, uDay: { value: 0 }, uGlow: { value: 0 }, uSun: { value: new THREE.Color(0, 0, 0) }, uLamp: { value: 1 }, uNear: { value: 14 } };
 THREE.Material.prototype.onBeforeCompile = s => { Object.assign(s.uniforms, sky3); };
 // smog: warm one way, teal the other, thicker near the street
 const HAZE = `
-uniform float uFlash, uDay, uGlow;
+uniform float uFlash, uDay, uGlow, uNear;
 vec3 hazeColor(vec3 d) {
   float side = d.x * 0.5 + 0.5, low = exp(-max(d.y, 0.0) * 4.0);
   vec3 c = mix(vec3(0.40, 0.33, 0.30), vec3(0.15, 0.27, 0.42), smoothstep(0.1, 0.9, side));
@@ -53,7 +53,7 @@ vec3 hazeColor(vec3 d) {
   return mix(mix(night, day, uDay), dusk, uGlow * 0.62) + vec3(0.55, 0.62, 0.9) * uFlash * (0.25 + 0.5 * low);
 }
 float hazeAmount(vec3 rel, float camY) {
-  float k = 0.03, dy = k * rel.y, slab = abs(dy) < 1e-3 ? 1.0 : (1.0 - exp(-dy)) / dy, far = max(length(rel) - 14.0, 0.0);
+  float k = 0.03, dy = k * rel.y, slab = abs(dy) < 1e-3 ? 1.0 : (1.0 - exp(-dy)) / dy, far = max(length(rel) - uNear, 0.0);
   return 1.0 - exp(-0.0125 * (1.0 - 0.62 * uDay) * exp(-k * max(camY, 0.0)) * far * slab);
 }`;
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogRel;\n#endif';
@@ -100,7 +100,7 @@ export async function createGfx(canvas) {
   // losing the context means the GPU ran out of room: come back lighter
   canvas.addEventListener('webglcontextlost', () => { if (!document.hidden && level > 0) choose('gfx', level - 1); setTimeout(() => location.reload(), 400); });
 
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 16 / 9, .2, 900);
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 16 / 9, .5, 900);
   scene.fog = new THREE.FogExp2(0, 1); // switches USE_FOG on; the maths is ours
   const names = Object.keys(SETS);
   const [gltf, lmBase, lmUpper, lmDress, sunBase, sunUpper, sunDress, fc, fg, tc, tg, ...packs] = await Promise.all([
@@ -188,7 +188,7 @@ export async function createGfx(canvas) {
   const models = {};
   for (const o of [...gltf.scene.children]) {
     models[o.name] = o;
-    const lit = o.name === 'base' ? lmBase : o.name === 'dress' ? lmDress : /^(room_|level|roof)/.test(o.name) ? lmUpper : null;
+    const lit = o.name === 'base' ? lmBase : o.name === 'dress' ? lmDress : /^(room_|level|roof|lid|sign|hall|rack_)/.test(o.name) ? lmUpper : null;
     o.traverse(c => {
       if (!c.isMesh) return;
       c.material = dress(c.material, lit);
@@ -213,7 +213,7 @@ export async function createGfx(canvas) {
         vec2 e = mat2(0.94, 0.34, -0.34, 0.94) * q; float ring = length(vec2(e.x, e.y * 4.6)), band = smoothstep(1.35, 1.4, ring) * smoothstep(2.25, 2.2, ring) * (0.55 + 0.45 * sin(ring * 34.0));
         vec3 nrm = vec3(q, sqrt(max(1.0 - r * r, 0.0))); float lit = pow(max(dot(nrm, normalize(vec3(-0.75, 0.35, 0.55))), 0.0), 0.8);
         vec3 body = mix(vec3(0.95, 0.52, 0.34), vec3(0.80, 0.74, 0.80), 0.5 + 0.5 * sin(e.y * 9.0 + sin(e.x * 3.0) * 0.5)) * lit * 0.75;
-        c = mix(c, c * mix(0.35, 0.8, uDay) + body * mix(1.0, 0.55, uDay), smoothstep(1.0, 0.985, r) * on); c = mix(c, vec3(0.62, 0.66, 0.85) * 0.75, band * 0.65 * on * (1.0 - step(r, 1.0) * step(0.0, e.y))); + vec3(0.6, 0.7, 1.0) * uFlash * n * n * 1.2; gl_FragColor = vec4(c, 1.0); }`,
+        c = mix(c, c * mix(0.35, 0.8, uDay) + body * mix(1.0, 0.55, uDay), smoothstep(1.0, 0.985, r) * on); c = mix(c, vec3(0.62, 0.66, 0.85) * 0.75, band * 0.65 * on * (1.0 - step(r, 1.0) * step(0.0, e.y))); + vec3(0.6, 0.7, 1.0) * uFlash * n * n * 1.2; c *= mix(0.12, 1.0, smoothstep(-0.42, -0.06, v.y)); /* dark ground beyond the last street */ gl_FragColor = vec4(c, 1.0); }`,
   }));
   sky.frustumCulled = false; sky.renderOrder = -10;
   scene.add(sky);
@@ -341,5 +341,9 @@ export async function createGfx(canvas) {
     scene.environment?.dispose?.(); scene.environment = pm.fromCubemap(cube.texture).texture; scene.environmentIntensity = 1.5;
     scene.remove(cam); cube.dispose(); pm.dispose();
   }
-  return { renderer, scene, camera, models, mats, tex, key, pink, cyan, look: grade.uniforms, setHour, rain: mirror.rain, time: mirror.time, hideInMirror, probe, render, gpu, setLevel, get level() { return level; }, get scale() { return scale; }, fix(s) { auto = false; scale = s; resize(); } };
+  /** How far away a point would be through the ordinary lens, for things that keep their size on screen. */
+  const span = p => camera.position.distanceTo(p) * Math.tan(camera.fov * Math.PI / 360) / Math.tan(16 * Math.PI / 180);
+  /** The shadow lamp hangs over the floor being looked at. */
+  const lampAt = y => { if (key.target.position.y === y) return; key.position.y = 9.5 + y; key.target.position.y = y; pink.position.y = 3.2 + y; cyan.position.y = 3 + y; };
+  return { span, lampAt, near: sky3.uNear, renderer, scene, camera, models, mats, tex, key, pink, cyan, look: grade.uniforms, setHour, rain: mirror.rain, time: mirror.time, hideInMirror, probe, render, gpu, setLevel, get level() { return level; }, get scale() { return scale; }, fix(s) { auto = false; scale = s; resize(); } };
 }
