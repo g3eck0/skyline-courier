@@ -1,5 +1,5 @@
 // A cursor in the world, one pop-up menu, and the ways to drive them: mouse, touch, keys, gamepad.
-import { SIZES, EQUIP, DISTRICTS, CARRIERS, STAGES, ROOMS, UPGRADES, TRAITS, AWARDS, JOBS, GRADES, SHIFT, MIN, OFFICE, SERVICES, RACKS, CELLS, IN, grade, volume, fits } from './sim.js';
+import { SIZES, EQUIP, DISTRICTS, CARRIERS, STAGES, ROOMS, UPGRADES, TRAITS, AWARDS, JOBS, GRADES, SHIFT, MIN, OFFICE, SERVICES, RACKS, CELLS, IN, grade, volume, fits, holds } from './sim.js';
 import { UNITS, floorsOf } from './layout.js';
 import { steer, jump } from './pick.js';
 import { settings, choose } from './settings.js';
@@ -65,7 +65,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
       + `<h2 class="gap">Pay scales</h2><table><tr><th></th>${GRADES.map(g => `<th>${g[0]}</th>`).join('')}</tr>${Object.values(JOBS).map(j => `<tr><th>${j.one}</th>${j.pay.map(p => `<td>${money(p)}</td>`).join('')}</tr>`).join('')}</table>`],
     fleet: ['Fleet', () => s.stage < 1 ? '<h2>Fleet</h2><p class="dim">You hire vehicles by the trip for now. Open the Shopfront to own them.</p>' : `<h2>Fleet</h2><p class="dim">${s.fleet.length} of ${s.docks.length - 1 - !!sim.stage.pads} owned. One dock stays free for hired vehicles</p>` + s.fleet.map(f => {
       const c = CARRIERS[f.kind], m = s.crew.find(m => m.id === f.driver), spare = s.crew.filter(q => q.role === 'driver' && q.id !== f.driver), drives = sim.driverOf(f, f.bay) === 'you';
-      return `<div class="card"><div class="row"><b>${c.own}</b><span class="${f.busy ? 'amber' : 'good'}">${f.busy ? `Back in ${clock(sim.backIn(f))}` : sim.dockName(f.bay)}</span></div><p class="dim">${!c.driver ? 'Drives itself' : m ? `${esc(m.name)}, ${GRADES[grade(m)][0].toLowerCase()}` : f.busy || drives ? '<span class="amber">You drive it yourself</span>' : '<span class="bad">Needs a driver</span>'}. ${Math.round(f.km)} km done</p>${f.busy ? '' : `<div class="row">${c.driver ? spare.slice(0, 2).map(q => btn(`assign:${f.id}:${q.id}`, `Give to ${esc(q.name.split(' ')[0])}`)).join('') : ''}${btn('sell:' + f.id, `Sell for ${money(c.price / 2)}`)}</div>`}</div>`;
+      return `<div class="card"><div class="row"><b>${c.own}</b><span class="${f.busy ? 'amber' : 'good'}">${f.busy ? `Back in ${mins(sim.backIn(f))}` : sim.dockName(f.bay)}</span></div><p class="dim">${!c.driver ? 'Drives itself' : m ? `${esc(m.name)}, ${GRADES[grade(m)][0].toLowerCase()}` : f.busy || drives ? '<span class="amber">You drive it yourself</span>' : '<span class="bad">Needs a driver</span>'}. ${Math.round(f.km)} km done</p>${f.busy ? '' : `<div class="row">${c.driver ? spare.slice(0, 2).map(q => btn(`assign:${f.id}:${q.id}`, `Give to ${esc(q.name.split(' ')[0])}`)).join('') : ''}${btn('sell:' + f.id, `Sell for ${money(c.price / 2)}`)}</div>`}</div>`;
     }).join('') + '<h3>For sale</h3>' + Object.entries(CARRIERS).map(([k, c]) => { const no = sim.cantBuy(k); return `<div class="card ${s.stage < c.stage ? 'off' : ''}"><div class="row"><b>${c.own}</b><b>${money(c.price)}</b></div><p class="dim">Holds ${c.cap}, up to ${SIZES[c.max].name.toLowerCase()} size. ${c.text}</p>${btn('buy:' + k, no || 'Buy', { off: !!no })}</div>`; }).join('')],
     auto: ['Auto', () => '<h2>Automation</h2>' + automation()],
     build: ['Build', () => {
@@ -83,15 +83,16 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   const COMPANY = { crew: () => s.crew.some(m => m.wage < sim.ask(m) * .97), fleet: () => s.fleet.some(f => !f.busy && CARRIERS[f.kind].driver && !sim.driverOf(f, f.bay)), auto: () => hasDesk() && !sim.running, build: () => !sim.cantGrow(), gear: () => Object.keys(EQUIP).some(k => !s.equip[k] && s.cash >= EQUIP[k].cost), awards: () => false };
   let page = s.stage ? 'crew' : 'gear';
   const strip = () => `<div class="tabs">${Object.keys(COMPANY).map(k => `<button data-act="board:${k}" class="${k === tab ? 'on' : ''}" aria-pressed="${k === tab}">${TABS[k][0]}${COMPANY[k]() ? '<i class="todo"></i>' : ''}</button>`).join('')}</div>`;
-  const deck = () => { const n = s.offers.filter(o => !sim.blocked(o)).length, key = a => `<kbd class="onpad">${a}</kbd>`; return `<button data-act="board:jobs" class="jobs">Contracts${n ? ` <b>${n}</b>` : ''}${key('Y')}</button><button data-act="board:company">Company${Object.values(COMPANY).some(f => f()) ? '<i class="todo"></i>' : ''}${key('X')}</button>`; };
+  const deck = () => { const n = s.offers.filter(o => !sim.blocked(o)).length, key = a => `<kbd class="onpad">${a}</kbd>`; return `${sim.shut ? `<button data-act="skip">${sys.hurried ? 'Stop waiting' : 'Wait for 06:00'}${key('Select')}</button>` : ''}<button data-act="board:jobs" class="jobs">Contracts${n ? ` <b>${n}</b>` : ''}${key('Y')}</button><button data-act="board:company">Company${Object.values(COMPANY).some(f => f()) ? '<i class="todo"></i>' : ''}${key('X')}</button>`; };
 
   /** Which floor you're looking at, top to bottom. */
-  const floors = () => { const n = floorsOf(s.stage); return n < 2 ? '' : [...(sim.stage.pads ? [n] : []), ...[...Array(n).keys()].reverse()].map(f => { const name = f === n ? 'Roof' : f >= UNITS ? 'Units ' + (f - UNITS + 1) : ['Garage', 'Racks'][f]; return `<button data-act="floor:${f}" class="${stage.view === f ? 'on' : ''}" aria-pressed="${stage.view === f}">${name}</button>`; }).join(''); };
+  const floorName = f => f === floorsOf(s.stage) ? 'Roof' : f >= UNITS ? 'Units ' + (f - UNITS + 1) : ['Garage', 'Racks'][f];
+  const floors = () => { const n = floorsOf(s.stage), top = sim.stage.pads ? n : n - 1, at = Math.min(stage.view, top); if (n < 2) return ''; const go = (f, way, path) => `<button data-act="floor:${f}" aria-label="${way}${f < 0 || f > top ? '' : `, ${floorName(f)}`}" ${f < 0 || f > top ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="${path}"/></svg></button>`; return `${go(at + 1, 'Up', 'M5 15l7-7 7 7')}<span aria-live="polite">${floorName(at)}</span>${go(at - 1, 'Down', 'M5 9l7 7 7-7')}`; };
 
   // ------------------------------------------------------------ what's selected
   const laneList = n => sim.at('lane', n), split = id => { const [t, n] = (id || '').split(':'); return { t, n: t === 'board' ? n : +n }; };
   const box = () => { const q = split(sel); return q.t === 'box' && sim.find(q.n); }, popup = () => !!tab || open;
-  const mins = secs => `${Math.round(secs * MIN)} min`, dots = list => list.map(p => `<i class="dot" style="--c:${D[p.d].color}" title="${D[p.d].name}"></i>`).join('');
+  const mins = secs => { const m = Math.round(secs * MIN); return m < 95 ? `${m} min` : `${(m / 60).toFixed(1)} h`; }, dots = list => list.map(p => `<i class="dot" style="--c:${D[p.d].color}" title="${D[p.d].name}"></i>`).join('');
   const loose = () => sim.at('floor').filter(p => !p.job && stage.boxes.get(p.id)?.landed);
   const price = w => `${money(w.price)}${w.price < w.full ? ' <span class="amber">overdue</span>' : ''}`;
   const one = p => ({ ...sim.worth(p), full: p.pay });
@@ -110,7 +111,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   /** What's in the racks, by district, each with the lane it would come down to. */
   function storage(cold) {
     const list = sim.stock(cold), room = CELLS.filter(c => s.racks[c.bay] && (cold === undefined || !!RACKS[c.bay].cold === cold)).length, used = sim.at('store').filter(p => cold === undefined || !!RACKS[CELLS[p.n].bay].cold === cold), called = used.filter(p => p.out != null).length;
-    return `<div class="row"><span>${used.length} of ${room} places used</span>${called ? `<b>${called} coming down</b>` : ''}</div><div class="bar good"><i style="width:${room ? used.length / room * 100 : 0}%"></i></div>` + (list.length ? `<div class="acts">${list.map(g => { const n = sim.laneFor(g.d); return `<button class="btn row" data-act="fetch:${g.d}:${cold === undefined ? '' : +cold}" ${n === undefined ? 'disabled' : ''}><span>${dots([g.list[0]])} ${D[g.d].name}<br><small>${g.list.length} box${g.list.length > 1 ? 'es' : ''}, ${left(g.due)}</small></span><span>${n === undefined ? 'No free lane' : `To lane ${n + 1}`}</span></button>`; }).join('')}</div>` : '<p class="dim">Next-day boxes wait here, and come down in time by themselves.</p>');
+    return `<div class="row"><span>${used.length} of ${room} places used</span>${called ? `<b>${called} coming down</b>` : ''}</div><div class="bar good"><i style="width:${room ? used.length / room * 100 : 0}%"></i></div>` + (list.length ? `<div class="acts">${list.map(g => { const n = sim.laneFor(g.d); return `<button class="btn row" data-act="fetch:${g.d}:${cold === undefined ? '' : +cold}" ${n === undefined ? 'disabled' : ''}><span>${dots([g.list[0]])} ${D[g.d].name}<br><small>${g.list.length} box${g.list.length > 1 ? 'es' : ''}, ${left(g.due)}</small></span><span>${n === undefined ? 'No free lane' : `To lane ${n + 1}`}</span></button>`; }).join('')}</div>` : '<p class="dim">Next-day and heavy boxes wait here, and come down in time by themselves.</p>');
   }
   const short = v => kinds(v).replace(/^Your /, '').toLowerCase();
   const kinds = v => (v.owned ? CARRIERS[v.kind].own : CARRIERS[v.kind].name.replace(' courier', ''));
@@ -141,7 +142,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     if (t === 'lane' && n === IN) return `<b>Storage</b> ${sim.at('store').length} boxes in the racks`;
     if (t === 'rack') return `<b>${RACKS[n].name}</b> ${s.racks[n] ? `${sim.at('store').filter(p => CELLS[p.n].bay === n).length} of ${RACKS[n].n * RACKS[n].h} full` : `not built, ${money(RACKS[n].cost)}`}`;
     if (t === 'lane') return `<b>Lane ${n + 1}</b> ${dots(laneList(n)) || 'empty'}`;
-    if (t === 'dock') return v ? `<b>${CARRIERS[v.kind].name}</b> ${v.state === 'ready' ? `${volume(sim.at('dock', n))} of ${CARRIERS[v.kind].cap} full` : 'arriving'}` : `<b>${sim.dockName(n)}</b> ${sim.home(n)?.busy ? `back in ${clock(sim.backIn(sim.home(n)))}` : 'empty'}`;
+    if (t === 'dock') return v ? `<b>${CARRIERS[v.kind].name}</b> ${v.state === 'ready' ? `${volume(sim.at('dock', n))} of ${CARRIERS[v.kind].cap} full` : 'arriving'}` : `<b>${sim.dockName(n)}</b> ${sim.home(n)?.busy ? `back in ${mins(sim.backIn(sim.home(n)))}` : 'empty'}`;
     if (t === 'bay') return `<b>${s.rooms[n] ? ROOMS[s.rooms[n]].name : 'Empty unit'}</b>`;
     if (t === 'board') return `<b>${n === 'jobs' ? 'Contracts' : 'Company'}</b>`;
     return '';
@@ -154,28 +155,28 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     dispatch: n => automation() + `<h3>Speed</h3>${stat('Server room next door', sim.beside(n).some(i => s.rooms[i] === 'server') ? 'Yes, twice as quick' : 'No')}`,
     server: () => `<p class="dim">${ROOMS.server.text}</p>${stat('Trips on the road', s.trips.length)}${stat('Boxes on the road', sim.at('trip').length)}`,
     lounge: () => { const fair = s.crew.reduce((a, m) => a + sim.ask(m), 0), full = s.crew.reduce((a, m) => a + JOBS[m.role].pay[grade(m)], 0); return `<p class="dim">${ROOMS.lounge.text}</p>${stat('Staff', `${s.crew.length} of ${sim.places}`)}${s.crew.length ? stat('Average mood', `${Math.round(s.crew.reduce((a, m) => a + m.mood, 0) / s.crew.length)}%`) + stat('Fair pay for everyone', `${money(fair)} a shift`) + stat('Without the lounge', `${money(full)} a shift`) : ''}<div class="acts">${btn('board:crew', 'See the crew', { go: true })}</div>`; },
-    workshop: () => `<p class="dim">${ROOMS.workshop.text}</p>${s.fleet.map(f => stat(`${CARRIERS[f.kind].own}, ${Math.round(f.km)} km`, f.busy ? `Back in ${clock(sim.backIn(f))}` : sim.dockName(f.bay))).join('') || '<p>You don’t own any vehicles yet.</p>'}<div class="acts">${btn('board:fleet', s.fleet.length ? 'Manage vehicles' : 'Buy a vehicle', { go: true })}</div>`,
+    workshop: () => `<p class="dim">${ROOMS.workshop.text}</p>${s.fleet.map(f => stat(`${CARRIERS[f.kind].own}, ${Math.round(f.km)} km`, f.busy ? `Back in ${mins(sim.backIn(f))}` : sim.dockName(f.bay))).join('') || '<p>You don’t own any vehicles yet.</p>'}<div class="acts">${btn('board:fleet', s.fleet.length ? 'Manage vehicles' : 'Buy a vehicle', { go: true })}</div>`,
   };
   function menuFor() {
     const { t, n } = split(sel);
     if (t === 'bay') { const k = s.rooms[n]; return k ? `<h2>${ROOMS[k].name}</h2>${UNIT[k](n)}` : `<h2>Empty unit</h2><p class="dim">Nothing here yet.</p><div class="acts">${btn('fit:' + n, 'Open the build menu', { go: true })}</div>`; }
     if (t === 'box') {
       const p = box(), lanes = [...lanesNow(), ...(sim.stage.store ? [IN] : [])], ok = lanes.filter(i => !sim.cant(p, 'lane', i));
-      const good = (p.svc === 'next' || p.cold && s.racks[5]) && ok.includes(IN) ? IN : ok.find(i => laneList(i).length && laneList(i).every(q => q.d === p.d)) ?? ok.find(i => !laneList(i).length) ?? ok[0];
+      const good = sim.keep(p) && ok.includes(IN) ? IN : ok.find(i => laneList(i).length && laneList(i).every(q => q.d === p.d)) ?? ok.find(i => !laneList(i).length) ?? ok[0];
       return `<h2>${SIZES[p.size].name}</h2><p>${dots([p])} ${D[p.d].name}, <b>${price(one(p))}</b></p><p>${svc(p)} ${left(p.due)}</p><div class="acts two">${lanes.map(i => { const no = sim.cant(p, 'lane', i); return btn(`to:lane:${i}`, i === IN ? 'Storage' : `Lane ${i + 1} ${dots(laneList(i))}`, { off: !!no, go: i === good, why: no || '' }); }).join('')}${s.docks.map((v, i) => { if (!v) return ''; const no = sim.cant(p, 'dock', i); return btn(`to:dock:${i}`, `${kinds(v)}, ${sim.dockName(i).toLowerCase()}`, { off: !!no, why: no || '' }); }).join('')}</div>`;
     }
     if (t === 'dock') {
       const v = s.docks[n], mine = sim.home(n);
-      if (!v && mine) return `<h2>${sim.dockName(n)}</h2><p>Home of your ${CARRIERS[mine.kind].own.replace(/^Your /, '').toLowerCase()}. ${mine.busy ? `Back in <b>${clock(sim.backIn(mine))}</b>.` : 'On its way in.'}</p>${dockAuto(n)}`;
+      if (!v && mine) return `<h2>${sim.dockName(n)}</h2><p>Home of your ${CARRIERS[mine.kind].own.replace(/^Your /, '').toLowerCase()}. ${mine.busy ? `Back in <b>${mins(sim.backIn(mine))}</b>.` : 'On its way in.'}</p>${dockAuto(n)}`;
       if (!v) { // quotes for the fullest lane, so the right vehicle can be picked before it's called
         const lanes = lanesNow().filter(i => laneList(i).length).sort((a, b) => volume(laneList(b)) - volume(laneList(a))), l = quote !== undefined && laneList(quote).length ? quote : lanes[0], list = l === undefined ? [] : laneList(l), best = list.length && sim.advise(list, o => sim.berths(o.kind).includes(n));
         return `<h2>${sim.dockName(n)}</h2><p class="dim">${list.length ? `Hire for lane ${l + 1}, ${list.length} box${list.length > 1 ? 'es' : ''}` : 'Fill a lane first to compare prices'}</p>${lanes.length > 1 ? `<div class="row">${lanes.map(i => btn('quote:' + i, 'Lane ' + (i + 1), { go: i === l })).join('')}</div>` : ''}<div class="quote">${sim.options().filter(o => sim.berths(o.kind).includes(n)).map(o => {
-          const c = CARRIERS[o.kind], no = sim.cantCall(o.kind), load = []; for (const p of list) { if (!fits(o.kind, p.size) || volume(load) + SIZES[p.size].vol > c.cap) break; load.push(p); }
+          const c = CARRIERS[o.kind], no = sim.cantCall(o.kind), load = []; for (const p of list) { if (!fits(o.kind, p.size) || !holds(o.kind, [...load, p])) break; load.push(p); }
           const r = load.length && sim.route(o.kind, load, o), extra = r && sim.extra(load, r.stops, 15);
           return `<button data-act="call:${o.kind}:${n}:${l ?? ''}" class="${best && best.kind === o.kind ? 'best' : ''}" ${no ? 'disabled' : ''}><b>${c.name}</b>${no ? `<span class="bad">${no}</span>` : r ? `${money(r.cost)}, takes ${load.length} of ${list.length}<br><span class="dim">${mins(r.secs)}</span>, <span class="${extra > 0 ? 'good' : extra < 0 ? 'amber' : 'dim'}">${extra > 0 ? 'early' : extra < 0 ? `late, -${money(-extra)}` : 'on time'}</span>` : list.length ? '<span class="bad">First box is too big</span>' : `<span class="dim">Holds ${c.cap}, ${money(c.fee)}</span>`}</button>`;
         }).join('')}</div>${dockAuto(n)}`;
       }
-      const c = CARRIERS[v.kind], list = sim.at('dock', n), used = volume(list), no = sim.cantSend(n), r = list.length && sim.route(v.kind, list, v), best = r && sim.best(v.kind, list, v), coming = s.packages.filter(p => p.job?.to === 'dock' && p.job.n === n).length;
+      const c = CARRIERS[v.kind], list = sim.drops(n), used = volume(list), no = sim.cantSend(n), r = list.length && sim.route(v.kind, list, v), best = r && sim.best(v.kind, list, v), coming = s.packages.filter(p => p.job?.to === 'dock' && p.job.n === n).length;
       const drv = v.driver === 'you' ? 'You drive' : s.crew.find(m => m.id === v.driver)?.name, stuck = v.state === 'ready' && !list.length && !coming && sim.full(n);
       return `<h2>${v.owned ? c.own : c.name}</h2><div class="row"><span>${drv ? esc(drv) : sim.dockName(n)}</span><b>${used} of ${c.cap} full${coming ? `, ${coming} coming` : ''}</b></div><div class="bar good"><i style="width:${used / c.cap * 100}%"></i></div>
         ${r ? `<p>${dots(list)} ${r.km.toFixed(1)} km, ${mins(r.secs)}, costs <b>${money(r.cost)}</b>${r.cost > best.cost ? ` <span class="amber">(best order ${money(best.cost)})</span>` : ''}</p>` : `<p class="${stuck ? 'bad' : 'dim'}">${stuck ? 'The next box is too big for it.' : v.state === 'ready' ? c.text : 'On its way.'}</p>`}
@@ -191,6 +192,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   // ------------------------------------------------------------ actions
   function act(a) {
     let [k, x, y, z] = a.split(':'); const n = +x;
+    if (k === 'skip') { sys.hurry(!sys.hurried); sound('tap'); return refresh(); } sys.hurry(false);
     const ok = r => { sound(r ? 'pick' : 'bad'); return r; };
     if (k === 'take') { ok(sim.accept(n)); } // the window stays up, so you can take several
     else if (k === 'sign') { if (ok(sim.sign(n))) toast('Signed. The first boxes are on their way', 'good'); }
@@ -244,7 +246,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     m.onclick = e => { const b = e.target.closest('[data-i]'); if (b) choose(+b.dataset.i); else if (e.target === m) leave?.(); };
     m.querySelectorAll('button')[at].focus({ preventScroll: true });
   }
-  const help = () => ask('How it works', `<dl><dt>Accept</dt><dd>Contracts are dropped on your floor. A 2-hour rush pays most, same day is due by midnight, next day by the midnight after.</dd><dt>Sort</dt><dd>Carry boxes to lanes, one district to a lane. Boxes leave in the order they went in.</dd><dt>Store</dt><dd>From the Shopfront on, put next-day boxes on the storage lane. The shuttle racks them, and brings them back down four hours before they’re due or when you ask. Cold boxes keep their tips in the cold store.</dd><dt>Ship</dt><dd>Hire a vehicle and choose what it loads. A rush box skips the lanes. Press Send now when you’re happy.</dd><dt>Get paid</dt><dd>Early boxes bring tips. A late rush pays half, anything else loses $1 a minute. Finishing on time in a row raises tips, up to double.</dd><dt>Crew</dt><dd>You fill whatever job nobody has. With a sorter and a loader you move up to your office.</dd><dt>Automate</dt><dd>Someone at an automation desk can load, hire and send for you. Set it up in Company, Auto.</dd><dt>Gamepad</dt><dd>Stick: along a row, up and down between rows and floors. A opens, B closes, Y Contracts, X Company, Select sends. L1 and R1 jump. Triggers zoom, right stick turns, left stick press for the cinema view.</dd><dt>Touch</dt><dd>Tap to open. For small things hold, slide and let go. Pinch to zoom, two fingers to turn.</dd><dt>Keys</dt><dd>Arrows, Enter, Escape. 1 Contracts, 2 Company, X send, F fullscreen, C cinema.</dd></dl>`, [['Back to work', () => {}]], 0);
+  const help = () => ask('How it works', `<dl><dt>Accept</dt><dd>Contracts are dropped on your floor. A 2-hour rush pays most, same day is due by 22:00, next day by 22:00 tomorrow.</dd><dt>Sort</dt><dd>Carry boxes to lanes, one district to a lane. Boxes leave in the order they went in.</dd><dt>Store</dt><dd>From the Shopfront on, put next-day and heavy boxes on the storage lane. The shuttle racks them, and brings them back down on the day they’re due or when you ask. Cold boxes keep their tips in the cold store.</dd><dt>Ship</dt><dd>Hire a vehicle and choose what it loads. A rush box skips the lanes and is dropped off first. A round in one district takes two to four hours, each extra district at least one more.</dd><dt>Night</dt><dd>Nothing is delivered from 22:00 to 06:00. Sort, load, sign contracts and build. Loaded vehicles can leave at 06:00.</dd><dt>Get paid</dt><dd>Early boxes bring tips. A late rush pays half, anything else loses $1 a minute. Finishing on time in a row raises tips, up to double.</dd><dt>Crew</dt><dd>You fill whatever job nobody has. With a sorter and a loader you move up to your office.</dd><dt>Automate</dt><dd>Someone at an automation desk can load, hire and send for you. Set it up in Company, Auto.</dd><dt>Gamepad</dt><dd>Stick: along a row, up and down between rows and floors. A opens, B closes, Y Contracts, X Company, Select sends. L1 and R1 jump. Triggers zoom, right stick turns, left stick press for the cinema view.</dd><dt>Touch</dt><dd>Tap to open. For small things hold, slide and let go. Pinch to zoom, two fingers to turn.</dd><dt>Keys</dt><dd>Arrows, Enter, Escape. 1 Contracts, 2 Company, X send, F fullscreen, C cinema.</dd></dl>`, [['Back to work', () => {}]], 0);
   function menu() {
     const go = (k, name) => [name, () => { sys.pause(false); act('board:' + k); }];
     ask('Paused', `<p>Day ${sim.day}, ${time()}. ${s.delivered} delivered. Police trace ${Math.round(s.trace)}%.</p>`, [['Back to work', () => sys.pause(false)], go('jobs', 'Contracts'), go('company', 'Company'), [sys.isFull() ? 'Leave fullscreen' : 'Fullscreen', () => { sys.pause(false); sys.full(); }], ['Cinema view', () => { sys.pause(false); sys.cinema(true); }], ['How it works', () => { sys.pause(false); help(); }], ['Graphics and sound', () => options()], ['Player and saves', () => player()], ['Start again from nothing', () => ask('Erase everything?', 'Your company, crew and money will be gone, here and in the cloud.', [['Keep playing', () => sys.pause(false)], ['Erase and restart', () => sys.reset()]], 0)]], 0); sys.pause(true);
@@ -269,7 +271,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     items = pick.list();
     const it = items.find(i => i.id === sel); if (sel && !it) { sel = null; open = false; }
     if (it) { view.focus = it.c; if (it.f !== stage.view) stage.look(it.f); }
-    put($('money'), `<b class="${s.cash < 0 ? 'bad' : ''}">${money(s.cash)}</b><span>Day ${sim.day}, ${time()}${s.storm ? ' <span class="amber">Storm</span>' : ''}</span>`);
+    put($('money'), `<b class="${s.cash < 0 ? 'bad' : ''}">${money(s.cash)}</b><span>Day ${sim.day}, ${time()}${sim.shut ? ', roads closed' : ''}${s.storm ? ' <span class="amber">Storm</span>' : ''}</span>`);
     put($('jobs'), jobList());
     const w = waitList(); if (w && !html.waits) sound('ready'); put($('waits'), w);
     if (!popup() && $('panel').contains(document.activeElement)) document.activeElement.blur(); if (popup() && ($('panel').hidden || beside !== sel)) $('panel').classList.toggle('left', (open || slot >= 0) && !!it && view.across(it.c) > 1 - 350 / innerWidth); beside = sel; $('panel').hidden = !popup(); if (tab) put($('panel'), (tab in COMPANY && slot < 0 ? strip() : '') + TABS[tab][1]()); else if (open) put($('panel'), menuFor());
@@ -281,7 +283,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   document.addEventListener('pointerdown', e => { pressed = e.target; }, true);
   for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { const p = pressed; setTimeout(() => { if (pressed === p) pressed = null; }, type === 'pointerup' ? 80 : 0); }, true);
   document.addEventListener('click', () => { pressed = null; }, true);
-  document.addEventListener('click', e => { if (pad && e.detail) setPad(false); if (e.target.closest('#hud > .icons, #deck')) document.activeElement.blur(); const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act); });
+  document.addEventListener('click', e => { if (pad && e.detail) setPad(false); if (e.target.closest('#hud > .icons, #deck, #floors')) document.activeElement.blur(); const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act); });
 
   // ------------------------------------------------------------ gamepad and keys
   function setPad(v) { pad = v; document.body.classList.toggle('pad', v); }
@@ -303,7 +305,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   function back() { if (!$('modal').hidden) return leave?.(); if (sys.inCinema()) return sys.cinema(false); if (close()) return; if (sel) { sel = null; view.skip(); sound('tap'); refresh(); } }
   const press = () => { if (inWorld()) act(sel || start(pick.list()).id); else { const a = document.activeElement; if (a?.tagName === 'INPUT') a.select(); else if (a?.tagName === 'BUTTON' && focusable().includes(a)) a.click(); else go(0, 1); } };
   /** Whoever is waiting for a word first, then anything loaded by hand. */
-  const quickSend = () => { const n = waits()[0]?.n ?? s.docks.findIndex((v, i) => v && v.lane == null && !sim.cantSend(i)); if (n >= 0) act('send:' + n); };
+  const quickSend = () => { const n = waits()[0]?.n ?? s.docks.findIndex((v, i) => v && v.lane == null && !sim.cantSend(i)); if (n >= 0) act('send:' + n); else if (sim.shut && !popup()) act('skip'); };
   const order = Object.keys(COMPANY), was = {}; let held = 0;
   function gamepad(dt) {
     const g = [...(navigator.getGamepads?.() || [])].find(g => g?.connected); if (!g) return;

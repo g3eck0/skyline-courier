@@ -66,12 +66,12 @@ export function createStage(gfx, sim, sound) {
       for (const w of workers.values()) if (w !== me && w.placing?.to === to && w.placing.n === n && !(bed.off >= .29 && w.target && half(b) && half(w.target) && !w.rig && !me.rig && col(b) !== col(w.target))) return false;
       if (to === 'lane' && craft.low === n) return false; // the shuttle is reaching down there
       const at = this.spot({ to, n }, b);
-      return ![...boxes.values()].some(o => o !== b && o.where === to && o.n === n && !o.by && Math.abs(o.pos.x - at.x) < (o.dims[2] + b.dims[2]) / 2 && Math.abs(o.pos.z - at.z) < (o.dims[0] + b.dims[0]) / 2);
+      return ![...boxes.values()].some(o => o !== b && o.where === to && o.n === n && !o.by && Math.abs(o.pos.x - at.x) < (o.dims[2] + b.dims[2]) / 2 && Math.abs(o.pos.z - at.z) < (o.dims[0] + b.dims[0]) / 2 && o.pos.y < at.y + b.dims[1] + .05); // one on the upper deck is out of the way
     },
     layby: me => ({ x: me.rank < 5 ? 3.7 + me.rank * .6 : -.6 * (me.rank - 4), z: 3.25 }), // along the front, clear of the lifters' way to the docks
     take(b, by) { b.by = by; b.lane = undefined; sound?.('grab', b.size); if (SIZES[b.size].need) fx.sparks(b.pos.clone().setY(b.pos.y + .3), 10, [.6, 1.8, 2.6], 1.6); },
     drop(b) { b.by = null; b.where = b.dest.to; b.n = b.dest.n; const p = sim.find(b.id); if (p?.job) sim.move(p); b.col = p?.col; sound?.('drop', b.size); },
-    spot({ to, n }, b) { const d = b.dims[2] / 2 + .02; if (to === 'lane') { return V(LANE.x0 + d, LANE.y, LANE.z[n] + (b.dims[0] > .6 ? 0 : sim.find(b.id).job.col ? .3 : -.3)); } const bed = BEDS[docks[n].kind], on = sim.at('dock', n), q = pack([...on.map(p => p.size), b.size], bed.off, bed.wide, [...on.map(p => p.col), sim.find(b.id).job.col]).at(-1); const o = berth(sim, n); return V(o.x + Math.min(d, Math.max(d - .075, bed.len - q.s)), o.y + bed.y, o.z + q.off); },
+    spot({ to, n }, b) { const d = b.dims[2] / 2 + .02; if (to === 'lane') { return V(LANE.x0 + d, LANE.y, LANE.z[n] + (b.dims[0] > .6 ? 0 : sim.find(b.id).job.col ? .3 : -.3)); } const bed = BEDS[docks[n].kind], on = sim.at('dock', n), q = pack([...on.map(p => p.size), b.size], bed.off, bed.wide, [...on.map(p => p.col), sim.find(b.id).job.col], bed.top).at(-1); const o = berth(sim, n); return V(o.x + Math.min(d, Math.max(d - .075, bed.len - q.s)), o.y + bed.y, o.z + q.off); },
     aloft: d => d.to === 'dock' && sim.pad(d.n), rise, descend,
   };
 
@@ -98,9 +98,12 @@ export function createStage(gfx, sim, sound) {
   const dropBox = id => { const b = boxes.get(id); if (b) { b.o.removeFromParent(); boxes.delete(id); } };
 
   // ---------------------------------------------------------------- vehicles
+  // the van's upper deck: two rails of light its boxes float between
+  const rails = new THREE.Group(), railGeo = new THREE.BoxGeometry(3.3, .03, .025), railMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(.5, 1.5, 1.9) }); for (const s of [-1, 1]) { const r = new THREE.Mesh(railGeo, railMat); r.position.set(1.75, BEDS.van.y + BEDS.van.up - .03, s * .895); rails.add(r); }
   function makeVehicle(v) {
     const o = new THREE.Group(), hull = models[v.kind === 'android' ? 'sled' : v.kind].clone(); o.add(hull); scene.add(o);
     const it = { ...v, o, t: 0, boxes: [], fans: [], seed: Math.random() * 9 };
+    if (v.kind === 'van') o.add(rails.clone());
     if (v.kind === 'drone') for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const f = models.fan.clone(); f.position.set(.85 + sx * .85, 1.43, sz * 1.0); o.add(f); it.fans.push(f); }
     if (v.kind === 'bike') { // rider, seated by the same solver
       const p = v.driver === 'you' ? dressUp('person', 0, 'helmet') : dressUp('person', v.owned ? 1 + (v.driver || 0) % 5 : 3 + Math.floor(Math.random() * 3), 'helmet'), b = new Body(p);
@@ -134,12 +137,12 @@ export function createStage(gfx, sim, sound) {
   const local = V();
   function carry(it, list, dt, snap) { // boxes ride with the vehicle, sliding to their place in the bed
     const bed = BEDS[it.kind];
-    pack(list.map(b => b.size), bed.off, bed.wide, list.map(b => b.col)).forEach((q, i) => {
-      const b = list[i], goal = { x: Math.max(b.dims[2] / 2 - .055, bed.len - q.s), z: q.off };
-      b.bed ||= { x: snap ? 0 : b.pos.x - berth(sim, it.n).x, z: b.pos.z - berth(sim, it.n).z };
-      const blocked = list.some((c, j) => j < i && c.bed && Math.abs(c.bed.z - b.bed.z) < (c.dims[0] + b.dims[0]) / 2 && c.bed.x > b.bed.x && c.bed.x - b.bed.x < (c.dims[2] + b.dims[2]) / 2 + .03);
-      if (snap || b.fresh) { Object.assign(b.bed, goal); b.fresh = false; } else { if (!blocked) b.bed.x += clamp(goal.x - b.bed.x, -1.7 * dt, 1.7 * dt); b.bed.z += clamp(goal.z - b.bed.z, -.5 * dt, .5 * dt); }
-      it.o.updateMatrixWorld(); local.set(b.bed.x, bed.y, b.bed.z).applyMatrix4(it.o.matrixWorld); b.pos.copy(local); b.tilt = it.o.quaternion; b.yaw = Math.PI / 2;
+    pack(list.map(b => b.size), bed.off, bed.wide, list.map(b => b.col), bed.top).forEach((q, i) => {
+      const b = list[i], goal = { x: Math.max(b.dims[2] / 2 - .055, bed.len - q.s), z: q.off, y: q.up ? bed.up : 0 };
+      b.bed ||= { x: snap ? 0 : b.pos.x - berth(sim, it.n).x, z: b.pos.z - berth(sim, it.n).z, y: 0 };
+      const blocked = list.some((c, j) => j < i && c.bed && Math.abs(c.bed.y - b.bed.y) < .9 && Math.abs(c.bed.z - b.bed.z) < (c.dims[0] + b.dims[0]) / 2 && c.bed.x > b.bed.x && c.bed.x - b.bed.x < (c.dims[2] + b.dims[2]) / 2 + .03);
+      if (snap || b.fresh) { Object.assign(b.bed, goal); b.fresh = false; } else { b.bed.y += clamp(goal.y - b.bed.y, -1.1 * dt, 1.1 * dt); if (!blocked && b.bed.y === goal.y) b.bed.x += clamp(goal.x - b.bed.x, -1.7 * dt, 1.7 * dt); b.bed.z += clamp(goal.z - b.bed.z, -.5 * dt, .5 * dt); }
+      it.o.updateMatrixWorld(); local.set(b.bed.x, bed.y + b.bed.y, b.bed.z).applyMatrix4(it.o.matrixWorld); b.pos.copy(local); b.tilt = it.o.quaternion; b.yaw = Math.PI / 2;
     });
   }
 

@@ -1,5 +1,5 @@
 // Where things are, in metres. three.js axes: x right, y up, z towards the camera. Must match tools/build_assets.py.
-import { SIZES, CELLS, IN } from './sim.js';
+import { SIZES, CARRIERS, CELLS, IN, decks } from './sim.js';
 
 export const FLOOR_H = 3.7;
 /** Garage on the ground, racks on the first floor, units from the second up. The garage alone has neither. */
@@ -30,18 +30,17 @@ export const HOME = { x: -.8, z: 2.2 };
 export const OFFICE = { boss: { x: 4.82, z: -3.45, y: .16 }, sales: [{ x: 3.27, z: -2.05, y: .06 }, { x: 3.27, z: -.30, y: .06 }], manager: [{ x: 5.07, z: -.95, y: .06 }], desk: 1.03 };
 // the automation desk, measured from the middle of whichever room it's in
 export const CONSOLE = { x: -1.2, z: -1.10, y: .06, top: .84 };
-// bed height, usable depth, sideways offset of the two columns of small boxes. Mirrors CARRIERS in sim.js
-export const BEDS = { bike: { y: .785, len: 1.0, off: .205, wide: .8 }, van: { y: .625, len: 3.4, off: .4, wide: 1.4 }, drone: { y: .505, len: 1.0, off: .185, wide: .74 }, android: { y: .455, len: 2.75, off: .3, wide: 1.2 } };
+// top and up: length and height of the upper deck. bed height, usable depth, sideways offset of the two columns of small boxes. Mirrors CARRIERS in sim.js
+export const BEDS = { bike: { y: .785, len: 1.0, off: .205, wide: .8 }, van: { y: .625, len: 3.4, off: .4, wide: 1.4, top: CARRIERS.van.top, up: .92 }, drone: { y: .505, len: 1.0, off: .185, wide: .74 }, android: { y: .455, len: 2.75, off: .3, wide: 1.2 } };
 
 /** Centres of boxes packed two abreast from one end: [{ s, off }], s metres from that end. */
-export function pack(sizes, off, wide = 1.2, cols = []) {
-  let a = 0, b = 0;
+export function pack(sizes, off, wide = 1.2, cols = [], top = 0) {
+  const load = decks(wide, top);
   return sizes.map((k, i) => {
-    const [w, , d] = SIZES[k].dims;
-    if (w * 2 + .05 > wide) { const s = Math.max(a, b); a = b = s + d + .06; return { s: s + d / 2 + .03, off: 0 }; }
+    const [w, , d] = SIZES[k].dims, { up, was: [a, b] } = load.add(k, cols[i]);
+    if (w * 2 + .05 > wide) return { s: Math.max(a, b) + d / 2 + .03, off: 0, up };
     const left = cols[i] === undefined ? a <= b : cols[i] === 0, s = left ? a : b;
-    if (left) a += d + .06; else b += d + .06;
-    return { s: s + d / 2 + .03, off: left ? -off : off };
+    return { s: s + d / 2 + .03, off: left ? -off : off, up };
   });
 }
 

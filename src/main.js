@@ -8,7 +8,7 @@ import { createStage } from './stage.js';
 import { createCamera } from './camera.js';
 import { createPick, touched } from './pick.js';
 import { createUI, money } from './ui.js';
-import { Sim, newSave, STAGES } from './sim.js';
+import { Sim, newSave, STAGES, START } from './sim.js';
 import { sound, startAudio, weather } from './audio.js';
 import { createCloud, usable } from './cloud.js';
 import { settings, adopt, choose } from './settings.js';
@@ -24,15 +24,15 @@ if (!args.has('fresh')) {
   const got = await Promise.race([cloud.pull().catch(() => null), new Promise(r => setTimeout(r, 4000))]); // the newer copy wins; a slow connection doesn't hold up the game
   if (got && usable(got.save) && got.save.seen > (save?.seen || 0)) { save = read(got.save); useSettings(got.settings); }
 }
-const played = save?.time > 0, sim = new Sim(save || newSave());
+const played = !!save && save.time !== START, sim = new Sim(save || newSave());
 for (const v of sim.s.docks) if (v?.state === 'arriving') v.t = Math.max(v.t, 0);
 
 let gfx;
 try { gfx = await createGfx($('view')); } catch (e) { $('title').innerHTML = `<h1>NIGHT SHIFT</h1><p>This browser couldn’t start 3D graphics. Try an up-to-date Chrome or Edge.</p><p class="dim">${String(e.message || e).slice(0, 160)}</p>`; throw e; }
 const stage = createStage(gfx, sim, sound), view = createCamera(gfx, stage, sim), pick = createPick(gfx, stage, sim);
-let paused = true, erased = false;
+let paused = true, erased = false, hurry = false;
 const store = () => { if (erased || args.has('fresh')) return; sim.s.seen = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(sim.s)); } catch { /* storage full or private */ } };
-const upload = leaving => erased || args.has('fresh') || !(sim.s.time > 0) ? false : cloud.push(sim.s, settings, leaving);
+const upload = leaving => erased || args.has('fresh') || sim.s.time === START ? false : cloud.push(sim.s, settings, leaving);
 const root = document.documentElement;
 async function enterFull() { await root.requestFullscreen({ navigationUI: 'hide' }); screen.orientation?.lock?.('landscape').catch(() => {}); navigator.keyboard?.lock?.(['Escape']).catch(() => {}); } // Escape then closes menus; hold it to leave
 const sys = {
@@ -42,7 +42,7 @@ const sys = {
     if (!document.fullscreenEnabled) return ui.toast('This browser has no fullscreen. Add the page to your home screen instead', 'amber');
     enterFull().catch(() => { ui.toast('Tap the screen once to go fullscreen'); addEventListener('pointerup', () => enterFull().catch(() => {}), { once: true }); });
   },
-  pause: v => { paused = v; }, quality: () => QUALITY[gfx.level].name, nextQuality: () => gfx.setLevel((gfx.level + 1) % 3),
+  pause: v => { paused = v; }, hurry: v => { hurry = v; }, get hurried() { return hurry; }, quality: () => QUALITY[gfx.level].name, nextQuality: () => gfx.setLevel((gfx.level + 1) % 3),
   cloud, save() { store(); return upload(); },
   async useCode(code) { // null when it worked; the page then reloads into that game
     let got; try { got = await cloud.use(code); } catch { return 'No connection. Try again in a moment.'; }
@@ -60,6 +60,7 @@ const NEWS = {
   payday: e => { if (e.bill) ui.toast(`Payday: ${money(e.bill)} in wages`, 'amber'); }, quota: e => { ui.toast(`${e.client}: today’s boxes all delivered, ${money(e.bonus)} bonus`, 'good'); sound('bonus'); }, day: e => { if (!e.met) ui.toast(`${e.client}: ${e.got} of ${e.perDay} boxes on day ${e.day}. No bonus`, 'amber'); },
   term: e => ui.toast(e.all ? `${e.client}: contract complete, ${money(e.prize)} on top` : `${e.client}: contract over`, e.all ? 'good' : 'cyan'), signed: e => ui.toast(`Your manager signed ${e.client}`), raised: e => ui.toast(`${e.name} now earns ${money(e.wage)} a shift`),
   grade: e => ui.toast(`${e.name} is now ${/^[AE]/.test(e.grade) ? 'an' : 'a'} ${e.grade.toLowerCase()}${sim.crew('manager').length ? '' : '. A raise is due'}`, 'good'), trained: e => ui.toast(`${e.name} has learned the new job`, 'good'), quit: e => { ui.toast(`${e.name} quit over pay`, 'bad'); sound('bad'); }, hired: () => ui.toast('Hired. Starts right away', 'good'),
+  night: e => { hurry = false; ui.toast(e.on ? 'Deliveries stop until 06:00' : '06:00. The roads are open', e.on ? 'cyan' : 'good'); },
   weather: e => { ui.toast(e.storm ? 'Storm rolling in. Drones are grounded' : 'The storm has passed', e.storm ? 'amber' : 'cyan'); }, event: () => { if (sim.crew('manager').length) ui.toast('Trouble on the road. Your manager is on it', 'amber'); else ui.trouble(); }, answer: e => { ui.closeEvent(); ui.toast(e.text); },
   auto: e => { ui.toast(e.on ? 'Automation is running' : 'Automation has stopped. Nobody is at the desk', e.on ? 'good' : 'bad'); if (!e.on) sound('bad'); }, depart: e => { const t = sim.s.trips.find(t => t.id === e.id); if (t?.driver === 'you') ui.toast(`You’re driving this one. Back in ${Math.round(t.secs)} seconds`); },
   stage: e => { ui.toast(`Welcome to the ${STAGES[e.stage].name}`, 'good'); },
@@ -107,9 +108,12 @@ addEventListener('pagehide', store); document.addEventListener('visibilitychange
 // ---------------------------------------------------------------- loop
 let last = performance.now(), tick = 0, saved = 0, sent = 0, wet = 0;
 function frame(dt) {
-  if (!paused) sim.tick(dt); if (sim.wet !== wet) weather(wet = sim.wet);
-  for (const e of sim.log.splice(0)) { stage.event(e); NEWS[e.type]?.(e); }
-  stage.update(dt);
+  for (let i = hurry && !paused && !sim.s.event ? 10 : 1; i--;) { // the night can be sat through at ten times the pace
+    if (!paused) sim.tick(dt);
+    for (const e of sim.log.splice(0)) { stage.event(e); NEWS[e.type]?.(e); }
+    stage.update(dt); if (!hurry) break;
+  }
+  if (sim.wet !== wet) weather(wet = sim.wet);
   view.update(dt);
   ui.gamepad(dt);
   pick.mark(view.cinema || paused ? null : hover ? pick.list().find(i => i.id === hover) : ui.marked, dt);
