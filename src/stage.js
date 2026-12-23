@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { Worker } from './worker.js';
-import { Body, SIDES, handTurn, wristFor, rot, step } from './body.js';
+import { Body, SIDES, handTurn, wristFor, rot, gait, step, hips, armSwing } from './body.js';
 import { standable } from './nav.js';
 import { createFx } from './fx.js';
 import { createStreet } from './street.js';
@@ -110,9 +110,9 @@ export function createStage(gfx, sim, sound) {
     return it;
   }
   function botPose(it, v, dt) {
-    const b = it.bot, stride = .5 + .42 * v, g = clamp(v, 0, 1); it.walk += dt * v / stride;
-    for (const [k, x] of SIDES) { const s = step(it.walk + (x > 0 ? 0 : .5), stride), sw = -x * Math.sin(it.walk * 6.283 + .6) * .12 * g; b.feet[k] = { p: V(x * .1, .085 + s.y * g, s.s * g), yaw: x * .06, pitch: s.pitch * g }; b.hands[k].p.set(x * .27, .88, .05 + sw); b.hands[k].q = handTurn(k, V(0, -1, .2 + sw).normalize(), V(-x, 0, .1).normalize()); b.hands[k].curl = .3; }
-    b.drop = .03 + .02 * g; b.lean = .05 * g; b.look = rot(.05, Math.sin(gfx.time.value * .5) * .2 * (1 - g)); b.solve();
+    const b = it.bot, pace = gait(v), g = clamp(v, 0, 1); it.walk += dt * v / pace.stride;
+    for (const [k, x] of SIDES) { const s = step(it.walk + (x > 0 ? 0 : .5), pace), arm = armSwing(it.walk, pace, x, g); b.feet[k] = { p: V(x * .1, .085 + s.y * g, s.s * g), yaw: x * .06, pitch: s.pitch * g }; b.hands[k].hang = arm.p; b.hands[k].q = handTurn(k, arm.f, V(-x, 0, .1).normalize()); b.hands[k].curl = .3; }
+    b.drop = lerp(.012, hips(it.walk, pace), g); b.lean = .05 * g; b.look = rot(.05, Math.sin(gfx.time.value * .5) * .2 * (1 - g)); b.solve();
   }
   /** Over the street from the left, down beside the dock, then back in to the kerb. */
   function arrivePath(it, k) {

@@ -69,7 +69,7 @@ export class Body {
   }
   solve() {
     // squat only as far as the hands need: least bend that brings both shoulders within reach
-    const s = V(), far = b => { this.trunk(b); return Math.max(...SIDES.map(([k]) => this.shoulder(k, s).distanceTo(this.hands[k].p))); };
+    const s = V(), far = b => { this.trunk(b); return Math.max(...SIDES.map(([k]) => this.hands[k].hang ? 0 : this.shoulder(k, s).distanceTo(this.hands[k].p))); };
     let b = 0;
     if (!this.sit && far(0) > .515) { let lo = 0, hi = 1; for (let i = 0; i < 9; i++) { b = (lo + hi) / 2; if (far(b) > .515) lo = b; else hi = b; } b = hi; }
     this.bend = b;
@@ -90,7 +90,8 @@ export class Body {
       this.set('leg_' + k, frame(leg.u, leg.side).multiply(REST_LIMB));
       this.set('shin_' + k, frame(leg.w, leg.side).multiply(REST_LIMB));
       this.set('foot_' + k, rot(f.pitch, f.yaw));
-      const h = this.hands[k], before = this.armShort || 0, arm = this.limb('arm_' + k, 'fore_' + k, 'hand_' + k, h.p, V(x * h.out, -.35, -1).normalize());
+      const h = this.hands[k]; if (h.hang) this.shoulder(k, h.p).add(h.hang); // hangs free, wherever the shoulder is
+      const before = this.armShort || 0, arm = this.limb('arm_' + k, 'fore_' + k, 'hand_' + k, h.p, V(x * h.out, -.35, -1).normalize());
       this.armShort = k === 'l' ? this.stretch : Math.max(before, this.stretch);
       const back = arm.side.clone().negate(); // elbows point behind, so the arm's front is the other way
       this.set('arm_' + k, frame(arm.u, back).multiply(REST_LIMB));
@@ -113,10 +114,24 @@ export class Body {
   }
 }
 
-/** Walk cycle for one foot: ground offset along the direction of travel in strides, height and pitch. */
-export function step(phase, stride) {
-  const p = ((phase % 1) + 1) % 1, stance = .60;
-  if (p < stance) { const t = p / stance; return { s: stride * stance * (.5 - t), y: .045 * smoothstep(t, .72, 1), pitch: lerp(-.22, 0, smoothstep(t, 0, .18)) + .5 * smoothstep(t, .7, 1) }; }
-  const t = (p - stance) / (1 - stance), e = t * t * (3 - 2 * t);
-  return { s: stride * stance * (e - .5), y: .045 * (1 - t) + .085 * Math.sin(Math.PI * t), pitch: lerp(.5, -.22, e) };
+const BALL = .12, HEEL = .08, ANKLE = .085;
+/** How someone moves at a speed: metres per cycle, share of it each foot is down, and how much of a jog it is. */
+export function gait(v) { const run = smoothstep(v, 2.4, 3.2); return { v, run, stride: .42 + .52 * v, stance: lerp(.61, .40, run) }; }
+/** Walk cycle for one foot, 0 as the heel lands: ankle offset along the direction of travel, height and pitch. The foot rolls over its heel, then its ball. */
+export function step(phase, g) {
+  const p = ((phase % 1) + 1) % 1, reach = g.stride * g.stance, off = lerp(.80, .95, g.run), on = lerp(-.30, -.10, g.run);
+  const roll = a => a > 0 ? [ANKLE * (Math.cos(a) - 1) + BALL * Math.sin(a), BALL * (1 - Math.cos(a)) + ANKLE * Math.sin(a)] : [ANKLE * (Math.cos(a) - 1) - HEEL * Math.sin(a), -HEEL * (1 - Math.cos(a)) + ANKLE * Math.sin(a)];
+  if (p < g.stance) { const t = p / g.stance, u = Math.max(0, (t - .64) / .36), pitch = on * (1 - smoothstep(t, 0, .2)) + off * u * u, [y, z] = roll(pitch); return { s: reach * (.5 - t) + z, y, pitch }; }
+  const t = (p - g.stance) / (1 - g.stance), [y0, z0] = roll(off), [y1, z1] = roll(on), t2 = t * t, t3 = t2 * t, m = -g.stride * (1 - g.stance); // leaves and meets the ground at the ground's own speed
+  return {
+    s: (2 * t3 - 3 * t2 + 1) * (z0 - reach / 2) + (t3 - 2 * t2 + t) * m + (3 * t2 - 2 * t3) * (reach / 2 + z1) + (t3 - t2) * m,
+    y: lerp(y0, y1, smoothstep(t, 0, .85)) + lerp(.06, .16, g.run) * Math.sin(Math.PI * t) * (1 - .45 * t), pitch: lerp(off, on, smoothstep(t, .05, .8)),
+  };
+}
+/** How far the hips sit below standing height: over a straight leg at mid-stance when walking, sprung when jogging. */
+export function hips(phase, g) { const m = Math.cos(4 * Math.PI * (phase - g.stance / 2)), r = g.stride * g.stance * .46; return lerp(.010 + (.845 - Math.sqrt(.845 ** 2 - Math.min(r, .4) ** 2)) * .36 * (1 - m), .055 + .025 * m, g.run); }
+/** A free hand, from its shoulder: arms swing against the legs, and fold for a jog. x is 1 for the left. */
+export function armSwing(phase, g, x, k = 1) {
+  const c = -x * Math.cos(2 * Math.PI * (phase - .04)) * k, a = .06 + c * lerp(.14 + .13 * Math.min(1.6, g.v), .5, g.run) - .35 * g.run * k, fold = lerp(.10 + .16 * Math.max(0, c), 1.75, g.run * k), e = a + fold; // upper arm, then forearm
+  return { p: new Vector3(x * lerp(.055, .02, g.run * k), -.28 * Math.cos(a) - .26 * Math.cos(e), .28 * Math.sin(a) + .26 * Math.sin(e)), f: new Vector3(0, -Math.cos(e), Math.sin(e)).normalize() };
 }

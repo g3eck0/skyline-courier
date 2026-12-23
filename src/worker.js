@@ -1,6 +1,6 @@
 // Someone who walks the garage floor and carries boxes. Choreography is a generator, one yield per frame.
 import { Vector3, Quaternion, MathUtils } from 'three';
-import { Body, SIDES, rot, handTurn, wristFor, step } from './body.js';
+import { Body, SIDES, rot, handTurn, wristFor, gait, step, hips, armSwing } from './body.js';
 import { findPath, planRig, rigClear, rigHits, RIG } from './nav.js';
 import { SIZES } from './sim.js';
 import { LANE } from './layout.js';
@@ -10,6 +10,7 @@ const ease = t => t * t * (3 - 2 * t), wrap = a => Math.atan2(Math.sin(a), Math.
 const HOLD_Z = .215, HOLD_Y = 1.06;       // carried box: gap to the chest, centre height
 const REACH = .33;                         // body centre to the near face of a box being lifted
 const GRIP = .42, FACE = .637, HIGH = RIG.carry; // rig: body to handle, handle to load, travelling height
+const STROLL = 1.75;                       // a brisk walk in m/s, before walkRate; anything much faster has to be a jog
 const F_DOWN = V(0, -1, 0);
 
 export class Worker {
@@ -48,10 +49,10 @@ export class Worker {
       if (!path) { path = findPath(this.pos, to, this.world.solids(this), .29); tight = !!path; } // squeezing through: short steps
       if (!path) { if ((stuck += yield) > 3) path = [to]; }
     }
-    yield* this.follow(path, face, tight ? 1.5 : 2.7);
+    yield* this.follow(path, face, tight ? 1.4 : STROLL);
   }
   /** Walk through a list of points, slowing for sharp corners. */
-  *follow(path, face = null, pace = 2.7) {
+  *follow(path, face = null, pace = STROLL) {
     const top = pace * this.walkRate * (this.rig?.load ? .72 : this.box ? .86 : 1);
     for (let i = 0; i < path.length; i++) {
       const p = path[i], last = i === path.length - 1, from = i ? path[i - 1] : this.pos.clone(), next = path[i + 1];
@@ -130,7 +131,7 @@ export class Worker {
       if (!path || tries > 8) { if ((stuck += yield) > 4 || tries > 8) { yield* this.straight(to, to.yaw); return; } for (let t = 0; t < .5;) { const dt = yield; t += dt; stuck += dt; } continue; } // shortcut: after 4 s walled in it goes straight there, better than standing still for good
       let blocked = false;
       for (let i = 0; i < path.length && !blocked; i++) {
-        const p = path[i], from = { x: this.pos.x, z: this.pos.z, yaw: this.yaw }, dx = p.x - from.x, dz = p.z - from.z, d = Math.hypot(dx, dz), turn = wrap(p.yaw - from.yaw), L = Math.max(d, Math.abs(turn) * .62), last = i === path.length - 1, top = (this.box ? 1.75 : 2.3) * this.walkRate; if (L < .004) continue;
+        const p = path[i], from = { x: this.pos.x, z: this.pos.z, yaw: this.yaw }, dx = p.x - from.x, dz = p.z - from.z, d = Math.hypot(dx, dz), turn = wrap(p.yaw - from.yaw), L = Math.max(d, Math.abs(turn) * .62), last = i === path.length - 1, top = (this.box ? 1.5 : STROLL) * this.walkRate; if (L < .004) continue;
         if (i && !rigClear(from, p, this.world.solids(this), this.shape)) { blocked = true; tries++; break; } // something landed or pulled in since
         let v = Math.min(this.speed || 0, top);
         for (let s = 0; s < L;) {
@@ -230,16 +231,16 @@ export class Worker {
   // ------------------------------------------------------------ body
   pose(dt) {
     const b = this.body, v = this.speed, k = clamp(v / 1.3, 0, 1), local = this.vel.clone().applyAxisAngle(V(0, 1, 0), -this.yaw), dir = v > .05 ? local.clone().normalize() : V(0, 0, 1), ahead = dir.z;
-    const stride = .5 + .42 * v;
-    this.phase += dt * v / stride;
+    const pace = gait(v);
+    this.phase += dt * v / pace.stride;
     this.gait = damp(this.gait || 0, v > .12 ? 1 : 0, 16, dt);
     // feet: planted in the world, stepping only when they must
     let stepping = SIDES.some(([s]) => this.feet[s].t < 1);
     for (const [s, x] of SIDES) {
       const f = this.feet[s], cross = Math.abs(dir.x) * .5;
       if (v > .12) {
-        const g = step(this.phase + (x > 0 ? 0 : .5), stride), goal = this.out(V(x * (.085 + cross * .05) + dir.x * g.s, .085, dir.z * g.s));
-        f.p.lerp(goal, 1 - Math.exp(-(12 + 30 * k) * dt)); f.yaw += wrap(this.yaw + x * .07 - f.yaw) * (1 - Math.exp(-18 * dt)); f.y = g.y * k; f.pitch = g.pitch * k * ahead; f.t = 1;
+        const g = step(this.phase + (x > 0 ? 0 : .5), pace), goal = this.out(V(x * (.085 + cross * .05) + dir.x * g.s, .085, dir.z * g.s));
+        f.p.lerp(goal, 1 - Math.exp(-(14 + 110 * this.gait ** 2) * dt)); f.yaw += wrap(this.yaw + x * .07 - f.yaw) * (1 - Math.exp(-18 * dt)); f.y = g.y * k * (ahead < 0 ? .6 : 1); f.pitch = g.pitch * k * ahead * (ahead < 0 ? .4 : 1); f.t = 1;
         continue;
       }
       const goal = this.out(V(x * this.spread, .085, x > 0 ? .03 : -.05)), turned = Math.abs(wrap(this.yaw + x * .14 - f.yaw));
@@ -253,13 +254,13 @@ export class Worker {
     }
     for (const [s] of SIDES) { const f = this.feet[s], g = b.feet[s]; g.p.copy(this.in(f.p.clone())); g.p.y = .085 + f.y; g.yaw = wrap(f.yaw - this.yaw); g.pitch = f.pitch; }
 
-    const c2 = Math.cos(this.phase * 4 * Math.PI), s1 = Math.sin(this.phase * 2 * Math.PI + .6), load = this.box || this.rig ? 1 : 0, breath = Math.sin(this.t * 1.6);
-    b.drop = .028 + this.gait * (.018 + .016 * c2) + .004 * breath * (1 - this.gait);
+    const s1 = Math.cos(this.phase * 2 * Math.PI), load = this.box || this.rig ? 1 : 0, breath = Math.sin(this.t * 1.6);
+    b.drop = lerp(.012 + .003 * breath, hips(this.phase, pace), this.gait);
     // keep the weight between the feet when standing
     const mid = b.feet.l.p.clone().add(b.feet.r.p).multiplyScalar(.5 * (1 - this.gait));
-    b.shift.set(mid.x + .018 * Math.sin(this.phase * 2 * Math.PI) * this.gait, 0, mid.z * .8);
-    b.lean = damp(b.lean, (load && this.box && !this.rig ? -.07 : .015) + .055 * k * ahead, 9, dt);
-    b.twist = .16 * s1 * this.gait * (1 - .75 * load); b.roll = .03 * Math.sin(this.phase * 2 * Math.PI) * this.gait;
+    b.shift.set(mid.x + .022 * Math.sin(this.phase * 2 * Math.PI) * this.gait, 0, mid.z * .8);
+    b.lean = damp(b.lean, (load && this.box && !this.rig ? -.07 : .015) + (.03 * k + .09 * pace.run) * ahead, 9, dt);
+    b.twist = -.22 * s1 * this.gait * ahead * (1 - .75 * load); b.roll = .045 * Math.sin(this.phase * 2 * Math.PI) * this.gait;
     b.kneeOut = damp(b.kneeOut, b.kneeWant || 0, 12, dt);
     let gp = .05 * breath * .3 + .04, gy = this.busy ? 0 : .35 * Math.sin(this.t * .37) * Math.sin(this.t * .23);
     if (this.gazeAt) { gp = clamp(Math.atan2(1.55 - b.bend * .6 - this.gazeAt.y, this.gazeAt.z + .25), 0, .95) - b.bend * .4; gy = 0; }
@@ -268,15 +269,15 @@ export class Worker {
 
     if (this.box && !this.rig) this.palms(this.boxAt, this.box.dims);
     if (this.rig) this.onBar();
-    const bob = (.016 * c2 * this.gait) - .0;
     for (const [s, x] of SIDES) {
-      const swing = -x * s1 * this.gait * (.10 + .10 * k), f = V(0, -1, .22 + swing * 1.4).normalize(), n = V(-x, 0, .15).normalize();
-      const p = V(x * (.262 + .012 * k), .885 + Math.abs(swing) * .25 + bob, .055 + swing * 1.5), q = handTurn(s, f, n), h = b.hands[s], w = this.want[s];
+      const swing = armSwing(this.phase, pace, x, this.gait * ahead), f = swing.f, n = V(-x, 0, .15).normalize();
+      const p = b.shoulder(s, V()).add(swing.p), q = handTurn(s, f, n), h = b.hands[s], w = this.want[s];
       if (w && this.grip > 0) {
         // swing the hand round the outside of the thigh on its way
         const g = this.grip, wide = Math.sin(Math.PI * g) * .07;
         h.p.lerpVectors(p, w.p, g); h.p.x += x * wide; h.q.copy(q).slerp(w.q, g); h.curl = lerp(.4, w.curl, g); h.out = lerp(.18, w.out, g);
-      } else { h.p.copy(p); h.q.copy(q); h.curl = .4; h.out = .18; }
+      h.hang = null;
+      } else { h.hang = swing.p; h.q.copy(q); h.curl = .4; h.out = .18; }
     }
     b.solve();
     this.model.position.copy(this.pos); this.model.rotation.y = this.yaw;

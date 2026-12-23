@@ -1,6 +1,6 @@
 // People and cars that only pass by. Nothing here touches the game's rules.
 import * as THREE from 'three';
-import { Body, SIDES, handTurn, wristFor, rot, step } from './body.js';
+import { Body, SIDES, handTurn, wristFor, rot, gait, step, hips, armSwing } from './body.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), WALK_Z = 4.05, SPAN = 46, STOOLS = [14.9, 17.1, 18.2];
 const PAINT = [[.70, .74, .80], [.04, .16, .28], [.80, .28, .04], [.55, .60, .68]];
@@ -38,14 +38,14 @@ export function createStreet(gfx, dressUp) {
       for (const w of walkers) {
         w.x += 1.15 * dt; if (w.x > SPAN / 2 + 2) w.x -= SPAN;
         w.b.root.position.set(w.x, -.04, WALK_Z); w.b.root.visible = gfx.camera.position.distanceTo(w.b.root.position) > 4.5; // never in front of a close-up
-        const v = 1.15 / w.small, stride = .5 + .42 * v, b = w.b; w.walk += dt * v / stride;
+        const v = 1.15 / w.small, pace = gait(v), b = w.b; w.walk += dt * v / pace.stride;
         for (const [k, s] of SIDES) {
-          const g = step(w.walk + (s > 0 ? 0 : .5), stride), sw = -s * Math.sin(w.walk * 6.283 + .6) * .12, h = b.hands[k];
+          const g = step(w.walk + (s > 0 ? 0 : .5), pace), arm = armSwing(w.walk, pace, s), h = b.hands[k];
           b.feet[k] = { p: V(s * .1, .085 + g.y, g.s), yaw: s * .06, pitch: g.pitch };
           if (w.brolly && k === 'r') { const f = V(.15, .1, 1).normalize(), n = V(1, 0, -.15).normalize(); h.p = wristFor(V(-.259, 1.14, .25), f, n); h.q = handTurn(k, f, n); h.curl = .95; h.out = .35; }
-          else { h.p.set(s * .27, .88, .05 + sw); h.q = handTurn(k, V(0, -1, .2 + sw).normalize(), V(-s, 0, .1).normalize()); h.curl = .3; }
+          else { h.hang = arm.p; h.q = handTurn(k, arm.f, V(-s, 0, .1).normalize()); h.curl = .3; }
         }
-        b.drop = .05; b.lean = .05; b.look = rot(.10, Math.sin(T * .4 + w.small * 90) * .25); b.solve();
+        b.drop = hips(w.walk, pace); b.twist = -.2 * Math.cos(w.walk * 6.283); b.roll = .045 * Math.sin(w.walk * 6.283); b.shift.x = .02 * Math.sin(w.walk * 6.283); b.lean = .04; b.look = rot(.10, Math.sin(T * .4 + w.small * 90) * .25); b.solve();
       }
       for (const d of diners) { d.b.look = rot(.12 + Math.max(0, Math.sin(T * .7 + d.seed)) * .22, Math.sin(T * .31 + d.seed) * .45); d.b.solve(); }
       tx += dt * 13; if (tx > 190) tx = -150; train.position.set(tx, 11, -13.2);
