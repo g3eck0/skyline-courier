@@ -5,7 +5,7 @@ const { damp, clamp, lerp } = MathUtils, V = (x, y, z) => new Vector3(x, y, z);
 
 export function createCamera(gfx, stage, sim) {
   const cam = gfx.camera, at = V(1.5, 2, -1), now = { yaw: .0, pitch: .24, dist: 30 }, goal = { yaw: 0, pitch: .24, zoom: 0 }, user = { yaw: 0, pitch: 0 }, look = V(0, 0, 0);
-  let t = 0, shot = null, cut = null, touched = 99, cinema = false, next = 0;
+  let spot = null, near = 1, side = 0, sideNow = 0, t = 0, shot = null, cut = null, touched = 99, cinema = false, next = 0;
   const wide = () => { const s = sim.s.stage; return { at: V(2.1, 1.7 + s * 1.7, -.6), dist: 20.5 + s * 5.2 }; };
   /** Hold on a point for a few seconds, then go back. */
   const take = (p, dist, secs, yaw = 0, pitch = .2, hard = false) => { shot = { p, dist, left: secs, yaw, pitch }; if (hard) cut = true; };
@@ -16,7 +16,9 @@ export function createCamera(gfx, stage, sim) {
   return {
     goal, user, take, get cinema() { return cinema; }, set cinema(v) { cinema = v; next = 0; shot = null; },
     drag(dx, dy) { user.yaw = clamp(user.yaw - dx * .0032, -.85, .85); user.pitch = clamp(user.pitch + dy * .0026, -.2, .5); touched = 0; },
-    zoom(d) { goal.zoom = clamp(goal.zoom + d, 0, 1); touched = 0; if (shot) shot = null; },
+    /** Settle on something until told otherwise; null goes back to the whole building. */
+    visit(v) { if (v?.key !== spot?.key) { near = 1; user.yaw = user.pitch = 0; } spot = v; }, skip() { shot = null; }, set side(v) { side = v; },
+    zoom(d) { if (spot) { near = clamp(near - d, .6, 2); shot = null; return; } goal.zoom = clamp(goal.zoom + d, 0, 1); touched = 0; if (shot) shot = null; },
     focus(p) { goal.focus = p; },
     update(dt) {
       t += dt; touched += dt;
@@ -25,15 +27,18 @@ export function createCamera(gfx, stage, sim) {
       let p, dist, yaw, pitch;
       if (shot) {
         p = shot.follow ? V(you.x, 1.0, you.z) : shot.p; dist = shot.dist; yaw = shot.yaw + Math.sin(t * .22) * .10; pitch = shot.pitch; if ((shot.left -= dt) <= 0) shot = null;
+      } else if (spot) {
+        p = spot.follow ? V(you.x, 1.0, you.z) : spot.p; dist = spot.dist * near; yaw = spot.yaw + user.yaw + Math.sin(t * .13) * .03; pitch = spot.pitch + user.pitch;
       } else {
         const f = goal.focus || V(you.x, 1.0, you.z);
         p = w.at.clone().lerp(f, z * .92); p.x += Math.sin(t * .11) * .25 * (1 - z); dist = lerp(w.dist, 6.5, z ** .8); yaw = user.yaw + .06 + Math.sin(t * .09) * .075; pitch = .205 + user.pitch + Math.sin(t * .13) * .012;
       }
-      const k = cut ? 1 : 1 - Math.exp(-(shot ? 1.7 : 3.2) * dt); cut = null;
+      const k = cut ? 1 : 1 - Math.exp(-(shot ? 1.7 : spot ? 4.5 : 3.2) * dt); cut = null;
       at.lerp(p, k); now.dist += (dist - now.dist) * k; now.yaw += (yaw - now.yaw) * k; now.pitch += (pitch - now.pitch) * k;
       const wideFix = Math.max(1, 1.72 / cam.aspect), d = now.dist * wideFix, c = Math.cos(now.pitch);
       cam.position.set(at.x + Math.sin(now.yaw) * c * d, Math.max(.35, at.y + Math.sin(now.pitch) * d), at.z + Math.cos(now.yaw) * c * d);
       const s = stage.shake.v; look.copy(at).add(V(Math.sin(t * 71) * s, Math.sin(t * 83) * s, 0)); cam.lookAt(look);
+      sideNow += (side - sideNow) * (1 - Math.exp(-6 * dt)); cam.translateX(sideNow * d * .13 * Math.min(1, cam.aspect / 1.4)); // make room for the menu
       cam.position.x += Math.sin(t * .8) * .012; cam.position.y += Math.sin(t * 1.1) * .010;
     },
   };
