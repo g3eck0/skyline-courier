@@ -95,13 +95,11 @@ test('tips cheer the driver, streaks grow and only halve, awards pay once', () =
   assert.equal(sim.log.filter(e => e.type === 'award').length, Object.keys(AWARDS).filter(k => s.awards[k]).length);
 });
 
-test('hot rooms hurt neighbours until cooled', () => {
-  const sim = make(1, { stage: 2, cash: 1e5 });
-  sim.setRoom(0, 'generator'); sim.setRoom(1, 'server');
-  assert.equal(sim.setRoom(2, 'lounge'), false); // the office stays an office
-  assert.equal(sim.room('server'), .5);
-  sim.setRoom(4, 'cooler');
-  assert.equal(sim.room('server'), 1);
+test('one of each unit, the office stays, and units that no longer exist are paid back', () => {
+  const sim = make(1, { stage: 2, cash: 1000, rooms: ['generator', 'server', 'office', 'cooler'] });
+  assert.equal(sim.s.cash, 1850); assert.deepEqual(sim.s.rooms, [null, 'server', 'office', null]);
+  assert.equal(sim.setRoom(2, 'lounge'), false); assert.equal(sim.setRoom(0, 'server'), false);
+  assert.ok(sim.setRoom(0, 'lounge')); assert.equal(sim.s.cash, 1400);
 });
 
 test('pay follows the scale and stops at the cap; a new trade starts lower', () => {

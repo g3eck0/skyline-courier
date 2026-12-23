@@ -28,25 +28,23 @@ export const DISTRICTS = [
 export const CARRIERS = {
   bike: { name: 'Bike courier', own: 'Hoverbike', cap: 4, max: 'M', speed: .16, fee: 9, km: 2.1, sec: .2, wide: .8, run: .5, price: 520, stage: 1, driver: true, text: 'Cheap and quick. Four small parcels.' },
   van: { name: 'Van courier', own: 'Hover-van', cap: 16, max: 'XL', speed: .125, fee: 26, km: 3.3, sec: .32, wide: 1.4, run: 1.1, price: 2100, stage: 1, driver: true, text: 'Carries anything, but only pays off when full.' },
-  drone: { name: 'Drone', own: 'Cargo drone', cap: 4, max: 'M', speed: .3, fee: 12, km: 1.3, sec: .2, wide: .7, run: .35, price: 1500, stage: 2, power: 1, air: true, text: 'Flies from the roof, straight and fast. Grounded in storms.' },
-  android: { name: 'Android', own: 'Porter android', cap: 8, max: 'L', speed: .085, fee: 15, km: 1.2, sec: .18, wide: 1.2, run: .3, price: 1700, stage: 2, power: 1, text: 'Slow, strong and cheap. Slow means smaller tips.' },
+  drone: { name: 'Drone', own: 'Cargo drone', cap: 4, max: 'M', speed: .3, fee: 12, km: 1.3, sec: .2, wide: .7, run: .35, price: 1500, stage: 2, air: true, text: 'Flies from the roof, straight and fast. Grounded in storms.' },
+  android: { name: 'Android', own: 'Porter android', cap: 8, max: 'L', speed: .085, fee: 15, km: 1.2, sec: .18, wide: 1.2, run: .3, price: 1700, stage: 2, text: 'Slow, strong and cheap. Slow means smaller tips.' },
 };
 export const STAGES = [
   { name: 'Garage', lanes: 2, docks: 1, slots: 8, cost: 0, need: 0, text: 'One room, one dock, one of you.', terms: 1 },
-  { name: 'Shopfront', lanes: 3, docks: 2, slots: 12, cost: 650, need: 20, power: 4, rooms: 3, terms: 2, text: 'Your own office, two rooms to fit out, a second dock, staff and your own vehicles.' },
-  { name: 'Depot', lanes: 4, docks: 3, slots: 16, cost: 5000, need: 90, power: 6, rooms: 6, terms: 3, pads: 2, text: 'Another floor, a third dock, androids, and a lift to two drone pads on the roof.' },
+  { name: 'Shopfront', lanes: 3, docks: 2, slots: 12, cost: 650, need: 20, rooms: 3, terms: 2, text: 'Your own office, two units to fit out, a second dock, staff and your own vehicles.' },
+  { name: 'Depot', lanes: 4, docks: 3, slots: 16, cost: 5000, need: 90, rooms: 6, terms: 3, pads: 2, text: 'Another floor, a third dock, androids, and a lift to two drone pads on the roof.' },
 ];
 export const OFFICE = 2; // the room that comes with the Shopfront and can't be swapped
-// hot rooms cripple a server or lounge next door, unless a cooler touches the hot room or its victim
 export const ROOMS = {
-  office: { name: 'Your office', cost: 0, power: 0, text: 'Where you, sales and management work.' },
-  generator: { name: 'Generator', cost: 500, power: 8, hot: true, text: '+8 power. Runs hot: halves a server or lounge next door.' },
-  cooler: { name: 'Coolant plant', cost: 350, power: -1, text: 'Cancels heat for the rooms on either side, above and below.' },
-  server: { name: 'Server room', cost: 900, power: -3, frail: true, text: 'Route software. Trips are driven 20% shorter.' },
-  lounge: { name: 'Crew lounge', cost: 450, power: -1, frail: true, text: 'Staff ask for 15% less pay and cheer up faster.' },
-  workshop: { name: 'Workshop', cost: 800, power: -2, text: 'Your own vehicles run 30% cheaper and 10% faster.' },
-  dispatch: { name: 'Automation desk', cost: 1500, power: -2, text: 'Unlocks automation: set what each dock loads, what it calls and when it sends. Only runs with an operator at it. Quicker beside a server.' },
+  office: { name: 'Your office', cost: 0, text: 'Where you, sales and management work.' },
+  server: { name: 'Server room', cost: 900, text: 'Route software. Trips are driven 20% shorter.' },
+  lounge: { name: 'Crew lounge', cost: 450, text: 'Staff ask for 15% less pay and cheer up faster.' },
+  workshop: { name: 'Workshop', cost: 800, text: 'Your own vehicles run 30% cheaper and 10% faster.' },
+  dispatch: { name: 'Automation desk', cost: 1500, text: 'Sets what each dock loads, hires and sends by itself. Only runs with someone at it. Twice as quick beside a server room.' },
 };
+const GONE = { generator: 500, cooler: 350 }; // units that no longer exist, paid back in full to old saves
 export const UPGRADES = {
   grip: { name: 'Grip gloves', cost: 60, max: 6, text: 'Pick up and put down 12% faster.' },
   boots: { name: 'Mag boots', cost: 70, max: 6, text: 'Walk 10% faster.' },
@@ -119,6 +117,7 @@ export class Sim {
     let n = 0;
     for (const m of [...s.crew, ...s.applicants]) { if (m.role === 'handler') m.role = n++ % 2 ? 'sorter' : 'loader'; m.knack ||= m.role; }
     for (const m of s.crew) m.wage = Math.min(m.wage, JOBS[m.role].pay.at(-1));
+    for (const [i, k] of s.rooms.entries()) if (k && !ROOMS[k]) { s.cash += GONE[k] || 0; s.rooms[i] = null; }
     if (s.stage && s.rooms[OFFICE] !== 'office') { const old = s.rooms[OFFICE], free = [0, 1, 3, 4, 5].find(i => i < STAGES[s.stage].rooms && !s.rooms[i]); if (old) { if (free === undefined) s.cash += ROOMS[old].cost; else s.rooms[free] = old; } s.rooms[OFFICE] = 'office'; }
     for (const f of [...s.fleet]) if (f.bay === undefined) { // vehicles used to have no home. Any there's no bay for are sold back at full price, unless they're out
       const bay = this.berths(f.kind).slice(1).find(n => !s.fleet.some(o => o.bay === n)); f.bay = bay ?? null; f.busy = s.trips.some(t => t.fleet === f.id);
@@ -158,7 +157,7 @@ export class Sim {
     const s = this.s; if (this.away) return 'driver'; if (s.boss !== 'auto' && (s.boss !== 'operator' || (s.rooms.includes('dispatch') && !this.crew('operator').length))) return s.boss;
     return !this.staffed ? 'floor' : s.rooms.includes('dispatch') && !this.crew('operator').length ? 'operator' : !this.crew('sales').length ? 'sales' : !this.crew('manager').length ? 'manager' : 'lead';
   }
-  /** Someone is at the automation desk and it has power. atDesk is false while you're still on your way to it. */
+  /** Someone is at the automation desk. atDesk is false while you're still on your way to it. */
   get running() { return this.room('dispatch') > 0 && (this.crew('operator').length > 0 || (this.duty === 'operator' && this.s.atDesk !== false)); }
   /** One dock's automation: lane (number, 'all' or null), call (null, 'best' or a kind to hire), send ('ask', 'full' or 'empty'). */
   rule(n) { return this.s.rules[n] ||= { lane: null, call: null, send: 'ask' }; }
@@ -386,7 +385,6 @@ export class Sim {
     if (!load.length) return 'Nothing loaded';
     if (this.s.packages.some(p => p.job?.to === 'dock' && p.job.n === n)) return 'Still loading';
     if (v.owned && CARRIERS[v.kind].driver && !v.driver) return 'Needs a driver';
-    if (v.owned && CARRIERS[v.kind].power && this.power().free < 0) return 'Not enough power';
     if (v.driver === 'you' && this.s.hands) return 'You’re driving this one, and you’re on your way';
     return CARRIERS[v.kind].air && this.s.storm > 0 ? 'Grounded by the storm' : null;
   }
@@ -464,7 +462,7 @@ export class Sim {
   buyUp(k) { if (this.up(k) >= UPGRADES[k].max || this.s.cash < this.upCost(k)) return false; this.pay(-this.upCost(k), 'upgrade'); this.s.up[k] = this.up(k) + 1; this.refill(); return true; }
   setRoom(i, k) {
     const s = this.s, had = s.rooms[i];
-    if (i === OFFICE || k === 'office' || i >= (this.stage.rooms || 0) || (k && (s.rooms.includes(k) && k !== 'generator' && k !== 'cooler' || s.cash < ROOMS[k].cost))) return false;
+    if (i === OFFICE || k === 'office' || i >= (this.stage.rooms || 0) || (k && (s.rooms.includes(k) || s.cash < ROOMS[k].cost))) return false;
     if (had) this.pay(Math.round(ROOMS[had].cost * .5), 'sold');
     if (k) this.pay(-ROOMS[k].cost, 'room');
     s.rooms[i] = k || null;
@@ -472,22 +470,8 @@ export class Sim {
     return true;
   }
   beside(i) { return [i % 3 > 0 ? i - 1 : -1, i % 3 < 2 ? i + 1 : -1, i - 3, i + 3].filter(j => j >= 0 && this.s.rooms[j]); }
-  overheated(i) {
-    const r = this.s.rooms, cooled = j => this.beside(j).some(q => r[q] === 'cooler');
-    return !!ROOMS[r[i]]?.frail && !cooled(i) && this.beside(i).some(j => ROOMS[r[j]].hot && !cooled(j));
-  }
-  /** 0 to 1: how well a room is working */
-  room(k) {
-    const i = this.s.rooms.indexOf(k);
-    if (i < 0) return 0;
-    return (this.power().free < 0 ? .5 : 1) * (this.overheated(i) ? .5 : 1);
-  }
-  power() {
-    let made = this.stage.power || 0, used = 0;
-    for (const k of this.s.rooms) if (k) { const w = ROOMS[k].power; if (w > 0) made += w; else used -= w; }
-    for (const f of this.s.fleet) used += CARRIERS[f.kind].power || 0;
-    return { made, used, free: made - used };
-  }
+  /** 1 if you have this unit, else 0. */
+  room(k) { return this.s.rooms.includes(k) ? 1 : 0; }
 
   // ------------------------------------------------------------ people and fleet
   recruit() {
