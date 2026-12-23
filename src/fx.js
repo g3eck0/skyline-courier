@@ -75,7 +75,7 @@ export function createFx(gfx) {
     dust(p, n = 7, size = .5) { for (let i = 0; i < n; i++) { const a = rnd(0, 6.28); smoke.add({ x: p.x + Math.cos(a) * .2, y: .08, z: p.z + Math.sin(a) * .2, vx: Math.cos(a) * rnd(.4, 1), vy: rnd(.05, .3), vz: Math.sin(a) * rnd(.4, 1), drag: 2.4, size: size * .4, grow: size, life: rnd(.6, 1.2), rgb: [.30, .28, .30], a: .16 }); } },
     wash(p, n = 3) { for (let i = 0; i < n; i++) { const a = rnd(0, 6.28); smoke.add({ x: p.x + rnd(-1, 1), y: -.05, z: p.z + rnd(-.8, .8), vx: Math.cos(a) * 2.4, vy: .2, vz: Math.sin(a) * 2.4, drag: 1.8, size: .3, grow: 1.4, life: .9, rgb: [.24, .30, .42], a: .13 }); } },
     update(dt, storm, top, h) {
-      const u = drops.material.uniforms; u.t.value += dt; u.amount.value += ((storm ? 1 : 0) - u.amount.value) * Math.min(1, dt * .5); u.top.value = top; smoke.m.uniforms.h.value = spark.m.uniforms.h.value = h;
+      const u = drops.material.uniforms; u.t.value += dt; u.amount.value += (storm - u.amount.value) * Math.min(1, dt * .5); u.top.value = top; smoke.m.uniforms.h.value = spark.m.uniforms.h.value = h;
       if ((steam -= dt) < 0) { steam = .16; const [x, y, z, rgb] = vents[Math.floor(Math.random() * vents.length)]; smoke.add({ x: x + rnd(-.2, .2), y, z: z + rnd(-.2, .2), vx: rnd(-.1, .3), vy: rnd(.5, 1), vz: rnd(-.1, .1), drag: .25, size: .5, grow: 2.6, life: rnd(2.5, 4), rgb, a: .15 }); }
       if ((mote -= dt) < 0) { mote = .12; spark.add({ x: rnd(-6.5, 6.5), y: rnd(.4, 2.8), z: rnd(-4.5, 2.5), vx: rnd(-.06, .06), vy: rnd(-.03, .03), vz: rnd(-.06, .06), size: .018, life: rnd(3, 6), rgb: [.9, .8, .65], a: .35 }); }
       if ((neon -= dt) < 0) { neon = rnd(5, 13); this.sparks({ x: 17.6, y: 3.3, z: -5.3 }, 12, [.8, 1.8, 2.6], 1.6); }

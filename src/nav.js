@@ -3,7 +3,7 @@ const X0 = -6.8, Z0 = -4.8, W = 82, H = 39, C = .2;
 const cx = x => Math.round((x - X0) / C), cz = z => Math.round((z - Z0) / C);
 
 const near2 = (o, x, z) => { const c = Math.cos(o.yaw || 0), s = Math.sin(o.yaw || 0), dx = x - o.x, dz = z - o.z; return Math.hypot(Math.max(0, Math.abs(c * dx - s * dz) - o.hx), Math.max(0, Math.abs(s * dx + c * dz) - o.hz)); };
-export const standable = (p, solids, r = .27) => p.z > -4.75 && p.x > -6.8 && !solids.some(o => near2(o, p.x, p.z) < r);
+export const standable = (p, solids, r = .27) => !solids.some(o => near2(o, p.x, p.z) < r);
 
 /** solids: [{ x, z, hx, hz, yaw }]. Returns waypoints after `from`, ending exactly at `to`, or null. */
 export function findPath(from, to, solids, r) {
@@ -38,6 +38,52 @@ export function findPath(from, to, solids, r) {
       const c = cost[me] + Math.hypot(i, j);
       if (c < cost[n]) { cost[n] = c; prev[n] = me; open.push([c + Math.hypot(nx - g[0], nz - g[1]), nx, nz]); }
     }
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ with a lifter: a long shape that turns, so position and heading are planned together
+/** Shape ahead of the person: the machine from its handle to the clamp, then the load, which travels at head height and passes over low things. */
+export const RIG = { near: .40, far: 1.065, low: .70, carry: 1.42, half: { dolly: .31, grav: .40 } };
+const N = 16, TURN = 2 * Math.PI / N, GAP = .03, Z1 = -4.7, H2 = 44, bend = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** Does a rectangle (centre x z, half width, half length, heading) touch a solid? Separating axes. */
+function touches(x, z, hx, hz, yaw, o) {
+  const dx = o.x - x, dz = o.z - z, b = o.yaw || 0; if (Math.hypot(dx, dz) > Math.hypot(hx, hz) + Math.hypot(o.hx, o.hz)) return false;
+  const s = Math.sin(yaw), c = Math.cos(yaw), t = Math.sin(b), d = Math.cos(b), same = Math.abs(c * d + s * t), cross = Math.abs(s * d - c * t);
+  return Math.abs(dx * c - dz * s) < hx + o.hx * same + o.hz * cross && Math.abs(dx * s + dz * c) < hz + o.hx * cross + o.hz * same
+    && Math.abs(dx * d - dz * t) < o.hx + hx * same + hz * cross && Math.abs(dx * t + dz * d) < o.hz + hx * cross + hz * same;
+}
+/** rig: { half, load: [width, depth] or null, low: the clamp is down, so it can't pass over anything } */
+export function rigHits(p, solids, rig, gap = GAP) {
+  const s = Math.sin(p.yaw), c = Math.cos(p.yaw), mid = (RIG.near + RIG.far) / 2, at = f => [p.x + s * f, p.z + c * f];
+  return solids.some(o => (!o.over && near2(o, p.x, p.z) < .25 + gap) || ((o.top ?? 9) > (rig.low ? .02 : RIG.low) && touches(...at(mid), rig.half + gap, (RIG.far - RIG.near) / 2 + (rig.low ? 0 : gap), p.yaw, o))
+    || (rig.load && (o.top ?? 9) > RIG.carry && touches(...at(RIG.far + rig.load[1] / 2), rig.load[0] / 2 + gap, rig.load[1] / 2 + gap, p.yaw, o)));
+}
+// walking forwards is easiest, then sideways, then backwards
+const effort = (a, b) => { const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), turn = bend(b.yaw - a.yaw); return d * (1 + .6 * (1 - Math.cos(d < 1e-6 ? 0 : bend(Math.atan2(dx, dz) - a.yaw - turn / 2)))) + .45 * Math.abs(turn); };
+export function rigClear(a, b, solids, rig) { const turn = bend(b.yaw - a.yaw), n = Math.ceil(Math.max(Math.hypot(b.x - a.x, b.z - a.z) / .07, Math.abs(turn) / .07)); for (let i = 1; i <= n; i++) if (rigHits({ x: a.x + (b.x - a.x) * i / n, z: a.z + (b.z - a.z) * i / n, yaw: a.yaw + turn * i / n }, solids, rig)) return false; return true; }
+/** Poses { x, z, yaw } from one to the other, or null. A generator, so a long search is spread over several frames. */
+export function* planRig(from, to, solids, rig) {
+  if (rigClear(from, to, solids, rig) && effort(from, to) < Math.hypot(to.x - from.x, to.z - from.z) * 1.15 + .8) return [to];
+  const pose = n => ({ x: X0 + n % W * C, z: Z1 + Math.floor(n / W) % H2 * C, yaw: Math.floor(n / W / H2) * TURN }), id = (x, z, a) => (a * H2 + z) * W + x, ok = new Map();
+  const free = n => { let f = ok.get(n); if (f === undefined) ok.set(n, f = !rigHits(pose(n), solids, rig)); return f; };
+  const near = p => { let best = -1, bd = 1e9; const cx = Math.round((p.x - X0) / C), cz = Math.round((p.z - Z1) / C), ca = Math.round(p.yaw / TURN); for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (let k = -1; k <= 1; k++) { const x = cx + i, z = cz + j; if (x < 0 || z < 0 || x >= W || z >= H2) continue; const n = id(x, z, ((ca + k) % N + N) % N), q = pose(n), d = Math.hypot(q.x - p.x, q.z - p.z) + Math.abs(bend(q.yaw - p.yaw)) * .5; if (d < bd && free(n)) { bd = d; best = n; } } return best; };
+  const s = near(from), g = near(to); if (s < 0 || g < 0) return null;
+  const end = pose(g), guess = p => Math.hypot(p.x - end.x, p.z - end.z) + .45 * Math.abs(bend(p.yaw - end.yaw)), cost = new Map([[s, 0]]), prev = new Map(), done = new Set(), heap = [[guess(pose(s)), s]];
+  const push = e => { let i = heap.push(e) - 1; while (i) { const u = (i - 1) >> 1; if (heap[u][0] <= e[0]) break; heap[i] = heap[u]; i = u; } heap[i] = e; };
+  const pop = () => { const top = heap[0], e = heap.pop(); if (heap.length) { let i = 0; for (;;) { let k = i * 2 + 1; if (k >= heap.length) break; if (k + 1 < heap.length && heap[k + 1][0] < heap[k][0]) k++; if (heap[k][0] >= e[0]) break; heap[i] = heap[k]; i = k; } heap[i] = e; } return top; };
+  while (heap.length) {
+    const n = pop()[1]; if (done.has(n)) continue; done.add(n); if (done.size % 250 === 0) yield;
+    if (n === g) {
+      const pts = [to]; for (let q = g; q !== undefined; q = prev.get(q)) pts.push(pose(q)); pts.push(from); pts.reverse();
+      const out = [], sum = [0]; for (let i = 1; i < pts.length; i++) sum.push(sum[i - 1] + effort(pts[i - 1], pts[i]));
+      for (let i = 0; i < pts.length - 1;) { let j = pts.length - 1; while (j > i + 1 && !(effort(pts[i], pts[j]) <= (sum[j] - sum[i]) * 1.05 + .02 && rigClear(pts[i], pts[j], solids, rig))) j--; out.push(pts[j]); i = j; yield; }
+      return out;
+    }
+    const x = n % W, z = Math.floor(n / W) % H2, a = Math.floor(n / W / H2), p = pose(n), step = m => { if (done.has(m) || !free(m)) return; const c = cost.get(n) + effort(p, pose(m)); if (c < (cost.get(m) ?? 1e9)) { cost.set(m, c); prev.set(m, n); push([c + guess(pose(m)), m]); } };
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i || j) && x + i >= 0 && x + i < W && z + j >= 0 && z + j < H2) step(id(x + i, z + j, a));
+    step(id(x, z, (a + 1) % N)); step(id(x, z, (a + N - 1) % N));
   }
   return null;
 }

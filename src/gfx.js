@@ -10,6 +10,10 @@ import worldGlb from '../assets/world.glb';
 import lightBase from '../assets/light_base.webp';
 import lightUpper from '../assets/light_upper.webp';
 import lightDress from '../assets/light_dress.webp';
+import dayBase from '../assets/light_base_day.webp';
+import dayUpper from '../assets/light_upper_day.webp';
+import dayDress from '../assets/light_dress_day.webp';
+import { settings, choose } from './settings.js';
 import { decalSheet, screenSheet } from './decals.js';
 import { panelTextures } from './panels.js';
 import c0 from '../assets/asphalt_color.webp'; import n0 from '../assets/asphalt_normal.webp'; import r0 from '../assets/asphalt_rough.webp';
@@ -33,20 +37,25 @@ const WEARS = [[/^(paint_glass|tag|decal)$/, null], [/^(paint_steel|cloth_hair|p
 const REPEAT = { paint: 2, steel: 2, plastic: 4, cloth: 2, leather: 2 }, BUMP = { paint: .3, steel: .7, plastic: .8, leather: .9, cloth: 1.2 };
 const STREET_Y = -.15;
 
-// ---------------------------------------------------------------- smog: magenta one way, teal the other, thicker near the street
+// ---------------------------------------------------------------- the hour: every material reads these. uDay is daylight, uGlow the warmth of dawn and dusk, uSun the colour of the baked sunlight
 export const flash = { value: 0 }; // lightning
+const sky3 = { uFlash: flash, uDay: { value: 0 }, uGlow: { value: 0 }, uSun: { value: new THREE.Color(0, 0, 0) }, uLamp: { value: 1 } };
+THREE.Material.prototype.onBeforeCompile = s => { Object.assign(s.uniforms, sky3); };
+// smog: warm one way, teal the other, thicker near the street
 const HAZE = `
-uniform float uFlash;
+uniform float uFlash, uDay, uGlow;
 vec3 hazeColor(vec3 d) {
   float side = d.x * 0.5 + 0.5, low = exp(-max(d.y, 0.0) * 4.0);
   vec3 c = mix(vec3(0.40, 0.33, 0.30), vec3(0.15, 0.27, 0.42), smoothstep(0.1, 0.9, side));
-  return mix(mix(vec3(0.016, 0.040, 0.120), vec3(0.085, 0.115, 0.290), smoothstep(0.62, 0.16, d.y)), c, low * low) * 0.62 + vec3(0.55, 0.62, 0.9) * uFlash * (0.25 + 0.5 * low);
+  vec3 night = mix(mix(vec3(0.016, 0.040, 0.120), vec3(0.085, 0.115, 0.290), smoothstep(0.62, 0.16, d.y)), c, low * low) * 0.62;
+  vec3 day = mix(vec3(0.10, 0.24, 0.52), vec3(0.50, 0.62, 0.74), pow(clamp(1.0 - d.y, 0.0, 1.0), 3.0)) * 0.95;
+  vec3 dusk = mix(vec3(0.05, 0.07, 0.24), mix(vec3(0.95, 0.36, 0.14), vec3(0.62, 0.22, 0.34), side), low) * (0.35 + 0.55 * low);
+  return mix(mix(night, day, uDay), dusk, uGlow * 0.62) + vec3(0.55, 0.62, 0.9) * uFlash * (0.25 + 0.5 * low);
 }
 float hazeAmount(vec3 rel, float camY) {
   float k = 0.03, dy = k * rel.y, slab = abs(dy) < 1e-3 ? 1.0 : (1.0 - exp(-dy)) / dy, far = max(length(rel) - 14.0, 0.0);
-  return 1.0 - exp(-0.0125 * exp(-k * max(camY, 0.0)) * far * slab);
+  return 1.0 - exp(-0.0125 * (1.0 - 0.62 * uDay) * exp(-k * max(camY, 0.0)) * far * slab);
 }`;
-THREE.UniformsLib.fog.uFlash = flash;
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogRel;\n#endif';
 THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogRel = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;\n#endif';
 THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG\n varying vec3 vFogRel;\n${HAZE}\n#endif`;
@@ -72,7 +81,6 @@ function mean(tex, srgb = true) {
   return m;
 }
 
-const KEY = 'night-shift-gfx-2';
 // scale and max are shares of the screen's real pixels, px caps the total for very dense screens
 export const QUALITY = [
   { name: 'Low', scale: .7, max: .85, px: 1.6e6, msaa: 0, mirror: 0, shadow: 1024 },
@@ -87,24 +95,24 @@ export async function createGfx(canvas) {
   renderer.toneMapping = THREE.NoToneMapping;
   const gl = renderer.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info'), gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown';
   const asked = new URLSearchParams(location.search).get('gfx');
-  let level = asked !== null ? +asked : Number(localStorage.getItem(KEY) ?? (/nvidia|geforce|rtx|radeon rx|apple m/i.test(gpu) ? 2 : 1));
+  let level = asked !== null ? +asked : Number(settings.gfx ?? (/nvidia|geforce|rtx|radeon rx|apple m/i.test(gpu) ? 2 : 1));
   if (!(level >= 0 && level <= 2)) level = 1;
   // losing the context means the GPU ran out of room: come back lighter
-  canvas.addEventListener('webglcontextlost', () => { if (!document.hidden && level > 0) try { localStorage.setItem(KEY, level - 1); } catch { /* private mode */ } setTimeout(() => location.reload(), 400); });
+  canvas.addEventListener('webglcontextlost', () => { if (!document.hidden && level > 0) choose('gfx', level - 1); setTimeout(() => location.reload(), 400); });
 
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 16 / 9, .2, 900);
   scene.fog = new THREE.FogExp2(0, 1); // switches USE_FOG on; the maths is ours
   const names = Object.keys(SETS);
-  const [gltf, lmBase, lmUpper, lmDress, fc, fg, tc, tg, ...packs] = await Promise.all([
+  const [gltf, lmBase, lmUpper, lmDress, sunBase, sunUpper, sunDress, fc, fg, tc, tg, ...packs] = await Promise.all([
     new GLTFLoader().parseAsync(worldGlb.buffer.slice(worldGlb.byteOffset, worldGlb.byteOffset + worldGlb.byteLength), ''),
-    loadTex(lightBase, true, false), loadTex(lightUpper, true, false), loadTex(lightDress, true, false), loadTex(flatsC, true), loadTex(flatsG, true), loadTex(towerC, true), loadTex(towerG, true),
+    loadTex(lightBase, true, false), loadTex(lightUpper, true, false), loadTex(lightDress, true, false), loadTex(dayBase, true, false), loadTex(dayUpper, true, false), loadTex(dayDress, true, false), loadTex(flatsC, true), loadTex(flatsG, true), loadTex(towerC, true), loadTex(towerG, true),
     ...names.map(n => Promise.all(SETS[n].map((u, i) => loadTex(u, i === 0)))),
   ]);
   const tex = Object.fromEntries(names.map((n, i) => [n, packs[i]]));
   Object.assign(tex, panelTextures(tex));
   const avg = Object.fromEntries(names.map(n => [n, [mean(tex[n][0])[1], mean(tex[n][2], false)[1]]]));
   for (const n in REPEAT) for (const t of tex[n]) t.repeat.setScalar(REPEAT[n]);
-  lmBase.channel = lmUpper.channel = lmDress.channel = 1;
+  lmBase.channel = lmUpper.channel = lmDress.channel = 1; lmBase.day = sunBase; lmUpper.day = sunUpper; lmDress.day = sunDress;
 
   // ---------------------------------------------------------------- street mirror
   const mirror = { target: new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), cam: new THREE.PerspectiveCamera(), matrix: { value: new THREE.Matrix4() }, on: { value: 0 }, time: { value: 0 }, rain: { value: .5 }, map: { value: null } };
@@ -147,9 +155,11 @@ export async function createGfx(canvas) {
     if (lit && m.isMeshStandardMaterial) {
       m.lightMap = lit; m.lightMapIntensity = 3 * Math.PI; // RANGE in build_assets.py
       m.onBeforeCompile = s => {
+        Object.assign(s.uniforms, sky3, { uDayMap: { value: lit.day } });
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uDayMap; uniform vec3 uSun; uniform float uLamp;');
         // the bake already holds all the bounced light, so use it alone for diffuse and let it dim reflections in dark corners
         s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-          vec3 baked = texture2D(lightMap, vLightMapUv).rgb; 
+          vec3 baked = texture2D(lightMap, vLightMapUv).rgb * uLamp + texture2D(uDayMap, vLightMapUv).rgb * uSun;
           // baked light has no direction, so bumps are shaded as if it came from up and in front
           vec3 from = normalize((viewMatrix * vec4(0.45, 0.70, 0.55, 0.0)).xyz);
           irradiance = baked * lightMapIntensity * clamp(1.0 + 1.7 * (dot(normal, from) - dot(nonPerturbedNormal, from)), 0.25, 1.9);
@@ -191,19 +201,19 @@ export async function createGfx(canvas) {
 
   // ---------------------------------------------------------------- sky and light
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { uFlash: flash, uTime: mirror.time },
+    side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { ...sky3, uTime: mirror.time },
     vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.0); gl_Position.z = gl_Position.w; }',
     fragmentShader: `varying vec3 d; uniform float uTime; ${HAZE} ${WET}
       void main() { vec3 v = normalize(d); vec2 p = v.xz / max(v.y + 0.18, 0.08); float n = vn(p * 1.3 + uTime * 0.01) * 0.55 + vn(p * 3.1 - uTime * 0.014) * 0.3 + vn(p * 7.0) * 0.15;
         float cloud = smoothstep(0.50, 0.68, vn(vec2(v.x / (abs(v.z) + 0.2) * 1.6, v.y * 15.0) + uTime * 0.004) * 0.7 + n * 0.3) * smoothstep(0.02, 0.14, v.y) * smoothstep(0.75, 0.3, v.y); // airbrushed bands of evening cloud
-        vec3 c = mix(hazeColor(v), vec3(0.34, 0.42, 0.52) * 0.7, cloud * 0.35);
-        vec2 st = floor(v.xy / max(-v.z, 0.05) * 260.0); c += vec3(0.8, 0.9, 1.0) * step(0.9965, h21(st)) * step(v.z, 0.0) * smoothstep(0.10, 0.4, v.y) * h21(st + 3.0) * 0.8;
+        vec3 c = mix(hazeColor(v), mix(vec3(0.24, 0.29, 0.36), vec3(0.95, 0.97, 1.0), uDay) + vec3(0.55, 0.12, -0.08) * uGlow, cloud * mix(0.35, 0.6, uDay));
+        vec2 st = floor(v.xy / max(-v.z, 0.05) * 260.0); c += vec3(0.8, 0.9, 1.0) * step(0.9965, h21(st)) * step(v.z, 0.0) * smoothstep(0.10, 0.4, v.y) * h21(st + 3.0) * 0.8 * (1.0 - uDay);
         // a ringed planet, lit from the left
         vec2 q = (v.xy / max(-v.z, 0.05) - vec2(0.27, 0.26)) / 0.115; float r = length(q), on = step(v.z, 0.0);
         vec2 e = mat2(0.94, 0.34, -0.34, 0.94) * q; float ring = length(vec2(e.x, e.y * 4.6)), band = smoothstep(1.35, 1.4, ring) * smoothstep(2.25, 2.2, ring) * (0.55 + 0.45 * sin(ring * 34.0));
         vec3 nrm = vec3(q, sqrt(max(1.0 - r * r, 0.0))); float lit = pow(max(dot(nrm, normalize(vec3(-0.75, 0.35, 0.55))), 0.0), 0.8);
         vec3 body = mix(vec3(0.95, 0.52, 0.34), vec3(0.80, 0.74, 0.80), 0.5 + 0.5 * sin(e.y * 9.0 + sin(e.x * 3.0) * 0.5)) * lit * 0.75;
-        c = mix(c, c * 0.35 + body, smoothstep(1.0, 0.985, r) * on); c = mix(c, vec3(0.62, 0.66, 0.85) * 0.75, band * 0.65 * on * (1.0 - step(r, 1.0) * step(0.0, e.y))); + vec3(0.6, 0.7, 1.0) * uFlash * n * n * 1.2; gl_FragColor = vec4(c, 1.0); }`,
+        c = mix(c, c * mix(0.35, 0.8, uDay) + body * mix(1.0, 0.55, uDay), smoothstep(1.0, 0.985, r) * on); c = mix(c, vec3(0.62, 0.66, 0.85) * 0.75, band * 0.65 * on * (1.0 - step(r, 1.0) * step(0.0, e.y))); + vec3(0.6, 0.7, 1.0) * uFlash * n * n * 1.2; gl_FragColor = vec4(c, 1.0); }`,
   }));
   sky.frustumCulled = false; sky.renderOrder = -10;
   scene.add(sky);
@@ -213,7 +223,18 @@ export async function createGfx(canvas) {
   key.shadow.mapSize.setScalar(QUALITY[level].shadow); key.shadow.bias = -.0006; key.shadow.normalBias = .025; key.shadow.camera.near = 3; key.shadow.camera.far = 20;
   const pink = new THREE.PointLight(0xffc08a, 11, 15, 1.8), cyan = new THREE.PointLight(0x58c8ff, 24, 15, 1.8);
   pink.position.set(9.5, 3.2, 5.5); cyan.position.set(-6.5, 3.0, 5.5);
-  scene.add(key, key.target, pink, cyan);
+  const sun = new THREE.DirectionalLight(0xffffff, 0); sun.position.set(-3, 5, 8);
+  scene.add(key, key.target, pink, cyan, sun);
+  const WARM = new THREE.Color(1, .42, .16), NOON = new THREE.Color(1, .97, .92), { smoothstep: ss, lerp } = THREE.MathUtils;
+  /** Move the sun, the sky and the lamps to an hour of the day, 0 to 24. */
+  function setHour(h) {
+    const up = Math.sin((h - 6) / 12 * Math.PI), day = ss(up, -.12, .42), glow = Math.exp(-(((up - .04) / .20) ** 2));
+    sky3.uDay.value = day; sky3.uGlow.value = glow; sky3.uLamp.value = lerp(.56, .34, day);
+    sky3.uSun.value.copy(WARM).lerp(NOON, ss(up, .02, .5)).multiplyScalar(day * .50 + glow * .24); sky3.uSun.value.r += .007 * (1 - day); sky3.uSun.value.g += .013 * (1 - day); sky3.uSun.value.b += .030 * (1 - day); // moonlight
+    sun.color.copy(WARM).lerp(NOON, ss(up, .02, .5)); sun.intensity = day * 2 + glow; key.intensity = lerp(70, 40, day);
+    for (const k in mats) if (/^(flats|tower)/.test(k)) mats[k].emissiveIntensity = lerp(.8, .10, day);
+    grade.uniforms.exposure.value = lerp(1.45, 1.10, day); bloom.threshold = lerp(1.0, 2.2, Math.max(day, glow * .7));
+  }
 
   // ---------------------------------------------------------------- post
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: QUALITY[level].msaa });
@@ -269,7 +290,7 @@ export async function createGfx(canvas) {
   }
   function setLevel(n, save = true) {
     level = n; const q = QUALITY[n];
-    if (save) try { localStorage.setItem(KEY, n); } catch { /* private mode */ }
+    if (save) choose('gfx', n);
     for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = q.msaa; t.dispose(); }
     key.shadow.mapSize.setScalar(q.shadow); key.shadow.map?.dispose(); key.shadow.map = null;
     mirror.on.value = q.mirror ? 1 : 0; smooth.enabled = !q.msaa;
@@ -311,13 +332,14 @@ export async function createGfx(canvas) {
     sky.position.copy(camera.position);
     composer.render(dt);
   }
-  /** Capture the garage itself as the light that falls on people, boxes and vehicles. */
+  /** Capture the garage itself, as lit at night, as the light that falls on people, boxes and vehicles. */
   function probe() {
+    setHour(0);
     const cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(.2, 200, cube), pm = new THREE.PMREMGenerator(renderer);
     cam.position.set(1.5, 1.7, 2.6); scene.add(cam); sky.position.copy(cam.position);
     key.visible = false; cam.update(renderer, scene); key.visible = true;
     scene.environment?.dispose?.(); scene.environment = pm.fromCubemap(cube.texture).texture; scene.environmentIntensity = 1.5;
     scene.remove(cam); cube.dispose(); pm.dispose();
   }
-  return { renderer, scene, camera, models, mats, tex, key, pink, cyan, look: grade.uniforms, rain: mirror.rain, time: mirror.time, hideInMirror, probe, render, gpu, setLevel, get level() { return level; }, get scale() { return scale; }, fix(s) { auto = false; scale = s; resize(); } };
+  return { renderer, scene, camera, models, mats, tex, key, pink, cyan, look: grade.uniforms, setHour, rain: mirror.rain, time: mirror.time, hideInMirror, probe, render, gpu, setLevel, get level() { return level; }, get scale() { return scale; }, fix(s) { auto = false; scale = s; resize(); } };
 }

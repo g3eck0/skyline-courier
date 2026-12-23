@@ -1,20 +1,22 @@
 // Someone who walks the garage floor and carries boxes. Choreography is a generator, one yield per frame.
 import { Vector3, Quaternion, MathUtils } from 'three';
 import { Body, SIDES, rot, handTurn, wristFor, step } from './body.js';
-import { findPath } from './nav.js';
+import { findPath, planRig, rigClear, rigHits, RIG } from './nav.js';
 import { SIZES } from './sim.js';
+import { LANE } from './layout.js';
 
 const V = (x, y, z) => new Vector3(x, y, z), { damp, clamp, lerp } = MathUtils;
 const ease = t => t * t * (3 - 2 * t), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const HOLD_Z = .215, HOLD_Y = 1.06;       // carried box: gap to the chest, centre height
 const REACH = .33;                         // body centre to the near face of a box being lifted
-const GRIP = .42, FACE = .637, HIGH = 1.4; // rig: body to handle, handle to load, travelling height
+const GRIP = .42, FACE = .637, HIGH = RIG.carry; // rig: body to handle, handle to load, travelling height
 const F_DOWN = V(0, -1, 0);
 
 export class Worker {
   constructor(id, model, world, at) {
-    this.id = id; this.world = world; this.body = new Body(model); this.model = model;
-    this.pos = V(at.x, 0, at.z); this.yaw = at.yaw || 0; this.vel = V(); this.speed = 0; this.phase = 0; this.t = Math.random() * 9;
+    this.id = id; this.world = world; this.base = at.y || 0; // height of the floor underfoot
+    this.body = new Body(model); this.model = model;
+    this.pos = V(at.x, this.base, at.z); this.yaw = at.yaw || 0; this.vel = V(); this.speed = 0; this.phase = 0; this.t = Math.random() * 9;
     this.walkRate = 1; this.handRate = 1.2;
     this.box = null; this.rig = null; this.busy = null;
     this.boxAt = V();                      // held box centre, body space
@@ -37,6 +39,7 @@ export class Worker {
     for (let t = 0; t < T;) { t += yield; this.yaw = from + d * ease(Math.min(1, t / T)); }
     this.yaw = wrap(yaw);
   }
+  /** Walk to a point on this floor, round whatever is in the way. */
   *walk(to, face = null) {
     let path = null, stuck = 0, tight = false;
     const wide = this.box && !this.rig ? .43 : .37;
@@ -45,7 +48,11 @@ export class Worker {
       if (!path) { path = findPath(this.pos, to, this.world.solids(this), .29); tight = !!path; } // squeezing through: short steps
       if (!path) { if ((stuck += yield) > 3) path = [to]; }
     }
-    const top = (tight ? 1.5 : 2.7) * this.walkRate * (this.rig?.load ? .72 : this.box ? .86 : 1);
+    yield* this.follow(path, face, tight ? 1.5 : 2.7);
+  }
+  /** Walk through a list of points, slowing for sharp corners. */
+  *follow(path, face = null, pace = 2.7) {
+    const top = pace * this.walkRate * (this.rig?.load ? .72 : this.box ? .86 : 1);
     for (let i = 0; i < path.length; i++) {
       const p = path[i], last = i === path.length - 1, from = i ? path[i - 1] : this.pos.clone(), next = path[i + 1];
       const sharp = next && Math.abs(wrap(Math.atan2(next.x - p.x, next.z - p.z) - Math.atan2(p.x - from.x, p.z - from.z))) > .5; // slow for corners, or the leading foot clips them
@@ -61,7 +68,7 @@ export class Worker {
         if (!near) this.yaw += wrap(want - this.yaw) * (1 - Math.exp(-(this.rig ? 5 : 11) * dt));
       }
     }
-    this.pos.set(to.x, 0, to.z);
+    this.pos.set(path.at(-1).x, this.pos.y, path.at(-1).z);
     this.speed = 0; this.vel.set(0, 0, 0);
   }
   *wait(T, f) { for (let t = 0; t < T;) { t += yield; f?.(Math.min(1, t / T)); } }
@@ -107,14 +114,33 @@ export class Worker {
     yield* this.walk({ x: p.x, z: p.z - GRIP }); yield* this.turn(0);
     yield* this.wait(.35, t => { this.onBar(); this.grip = ease(t); });
     this.rig = rig; rig.by = this; this.rigY = rig.y;
-    yield* this.back(.55);
+    yield* this.back(.12);
   }
   *park() {
     const rig = this.rig, p = rig.home;
-    yield* this.walk({ x: p.x, z: p.z - GRIP - .55 }, 0); yield* this.turn(0);
-    yield* this.walk({ x: p.x, z: p.z - GRIP }, 0);
+    yield* this.raise(1.0); yield* this.drive({ x: p.x, z: p.z - GRIP - .12, yaw: 0 }); yield* this.straight({ x: p.x, z: p.z - GRIP }, 0);
     this.rig = null; rig.by = null;
     yield* this.wait(.3, t => { this.grip = 1 - ease(t); });
+  }
+  get shape() { const k = Object.keys(this.world.rigs).find(k => this.world.rigs[k] === this.rig), d = this.box?.dims; return { half: RIG.half[k], load: d ? [d[0], d[2]] : null }; }
+  /** Steer the lifter to a pose without any part of it, or its load, touching anything. */
+  *drive(to) {
+    for (let stuck = 0, tries = 0; ;) {
+      const at = { x: this.pos.x, z: this.pos.z, yaw: this.yaw }, path = yield* planRig(at, to, this.world.solids(this), this.shape);
+      if (!path || tries > 8) { if ((stuck += yield) > 4 || tries > 8) { yield* this.straight(to, to.yaw); return; } for (let t = 0; t < .5;) { const dt = yield; t += dt; stuck += dt; } continue; } // shortcut: after 4 s walled in it goes straight there, better than standing still for good
+      let blocked = false;
+      for (let i = 0; i < path.length && !blocked; i++) {
+        const p = path[i], from = { x: this.pos.x, z: this.pos.z, yaw: this.yaw }, dx = p.x - from.x, dz = p.z - from.z, d = Math.hypot(dx, dz), turn = wrap(p.yaw - from.yaw), L = Math.max(d, Math.abs(turn) * .62), last = i === path.length - 1, top = (this.box ? 1.75 : 2.3) * this.walkRate; if (L < .004) continue;
+        if (i && !rigClear(from, p, this.world.solids(this), this.shape)) { blocked = true; tries++; break; } // something landed or pulled in since
+        let v = Math.min(this.speed || 0, top);
+        for (let s = 0; s < L;) {
+          const dt = yield, goal = this.world.yields(this) ? 0 : last ? Math.min(top, .08 + (L - s) * 2.6) : Math.min(top, .55 + (L - s) * 2.6);
+          v = damp(v, goal, goal < v ? 18 : 6, dt); s = Math.min(L, s + v * dt); const k = s / L;
+          this.pos.x = from.x + dx * k; this.pos.z = from.z + dz * k; this.yaw = wrap(from.yaw + turn * k); this.speed = v * d / L; this.vel.set(dx / L * v, 0, dz / L * v);
+        }
+      }
+      if (!blocked) { this.speed = 0; this.vel.set(0, 0, 0); return; }
+    }
   }
   *back(m) { const a = this.yaw, to = { x: this.pos.x - Math.sin(a) * m, z: this.pos.z - Math.cos(a) * m }; yield* this.straight(to, a, 1.0); }
   *straight(to, face, top = 1.2) {
@@ -125,9 +151,27 @@ export class Worker {
       const go = Math.min(d, this.speed * dt);
       this.vel.set(dx / d, 0, dz / d).multiplyScalar(this.speed); this.pos.x += dx / d * go; this.pos.z += dz / d * go; this.yaw += wrap(face - this.yaw) * (1 - Math.exp(-10 * dt));
     }
-    this.pos.set(to.x, 0, to.z); this.speed = 0; this.vel.set(0, 0, 0);
+    this.pos.set(to.x, this.pos.y, to.z); this.speed = 0; this.vel.set(0, 0, 0);
   }
   *raise(y) { const a = this.rigY, T = Math.abs(y - a) / (1.5 * this.handRate); if (T > .02) yield* this.wait(T, t => { this.rigY = lerp(a, y, ease(t)); }); }
+
+  // ------------------------------------------------------------ upstairs
+  /** Carried up or down with the feet still. */
+  raiseTo(y) { const d = y - this.pos.y; this.base = this.pos.y = y; for (const k in this.feet) { this.feet[k].p.y += d; this.feet[k].from.y += d; } }
+  /** Work at a standing desk, top is its height, until stop() says so: typing, reading, a word on the phone. */
+  *desk(top, stop) {
+    const still = V(0, top + .035, .40), end = () => stop?.();
+    while (!end()) {
+      this.gazeAt = V(0, top + .16, .62);
+      for (let t = 0, T = 5 + Math.random() * 9; t < T && !end();) {
+        const dt = yield; t += dt; this.grip = damp(this.grip, 1, 7, dt);
+        for (const [k, s] of SIDES) { const tap = Math.max(0, Math.sin(this.t * 11 + s * 1.7)) * .012 * (Math.sin(this.t * 1.3 + s) > -.4 ? 1 : 0), f = V(-s * .22, -.06, 1).normalize(), n = V(0, -1, -.05).normalize(); this.want[k] = { p: wristFor(V(s * .13 + Math.sin(this.t * .9 + s) * .03, still.y + tap, still.z), f, n), q: handTurn(k, f, n), curl: .3, out: .35 }; }
+      }
+      this.gazeAt = null;
+      for (let t = 0, T = 1.5 + Math.random() * 3; t < T && !end();) { const dt = yield; t += dt; this.grip = damp(this.grip, 0, 5, dt); }
+    }
+    this.gazeAt = null; while (this.grip > .02) this.grip = damp(this.grip, 0, 9, yield); this.grip = 0;
+  }
 
   // ------------------------------------------------------------ whole jobs
   /** Fetch a box and put it where the rules said. Returns when the box is down. */
@@ -143,37 +187,41 @@ export class Worker {
     for (const yaw of sides) {
       const at = { x: c.x - Math.sin(yaw) * off, z: c.z - Math.cos(yaw) * off };
       if (!w.standable(at, box, this)) continue;
+      if (need && box.lane === undefined) { const all = w.solids(this).filter(o => Math.hypot(o.x - c.x, o.z - c.z) > .05 || o.top !== d[1]); if (rigHits({ ...at, yaw }, all, { ...this.shape, low: true }, .01)) continue; }
       const len = Math.hypot(at.x - this.pos.x, at.z - this.pos.z);
       if (!best || len < best.len) best = { at, yaw, len };
     }
     best ||= { at: { x: c.x - Math.sin(sides[0]) * off, z: c.z - Math.cos(sides[0]) * off }, yaw: sides[0] };
+    const racked = box.lane !== undefined; // taking it clears the mark
     if (need) { // come in from behind the stand point with the clamp already facing the load
+      const fx = Math.sin(best.yaw), fz = Math.cos(best.yaw), away = m => ({ x: best.at.x - fx * m, z: best.at.z - fz * m, yaw: best.yaw });
       yield* this.raise(1.0);
-      yield* this.walk(best.at); yield* this.turn(best.yaw);
+      yield* this.drive(away(.12)); yield* this.straight(best.at, best.yaw);
       yield* this.raise(c.y);
       w.take(box, this); this.box = box; this.rig.load = true;
       yield* this.wait(.18);
+      if (racked) { yield* this.raise(c.y + .08); const aside = c.z < LANE.z[0] + .1 ? .32 : 0, out = away(d[2] + .34); if (aside) yield* this.straight({ x: best.at.x, z: best.at.z + aside }, best.yaw); yield* this.straight({ x: out.x, z: out.z + aside }, best.yaw); } // off the lane first: the shelf above the back one is low, and the lift stands beside it
       yield* this.raise(HIGH);
-      yield* this.turn(Math.PI / 2, Math.cos(best.yaw) < -.5 ? 1 : Math.sin(best.yaw) < -.5 ? 1 : 0);
     } else {
       yield* this.walk(best.at); yield* this.turn(best.yaw);
       yield* this.pickUp(box, V(0, c.y + d[1] / 2, REACH + d[2] / 2));
       if (box.lane !== undefined) yield* this.back(.25);
     }
     if (w.clear) { for (let t = 0; t < 8 && !w.clear(dest, box, this);) t += yield; this.placing = dest; }
-    let spot = w.spot(dest, box);
+    const roof = !need && w.aloft?.(dest); if (roof) yield* w.rise(this, dest.n);
+    const spot = w.spot(dest, box);
     const stand = { x: spot.x - off, z: spot.z };
-    yield* this.walk(stand, need ? Math.PI / 2 : null); yield* this.turn(Math.PI / 2);
-    if (need) {
+    if (need) { // line up outside, bring the load down to the height of the bed, then push it straight in
+      yield* this.drive({ x: stand.x - d[2] - (dest.to === 'dock' ? .40 : .12), z: stand.z, yaw: Math.PI / 2 }); yield* this.raise(spot.y + .08); yield* this.straight(stand, Math.PI / 2, 1.5);
       yield* this.raise(spot.y + .004);
       this.box = null; this.rig.load = false; w.drop(box, this);
-      yield* this.back(.35); yield* this.raise(1.0);
-    } else yield* this.putDown(V(0, spot.y + d[1] / 2, REACH + d[2] / 2));
-    this.placing = null;
+      yield* this.back(.45); yield* this.raise(1.0);
+    } else { yield* (roof ? this.follow([stand], null, 1.6) : this.walk(stand)); yield* this.turn(Math.PI / 2); yield* this.putDown(V(0, spot.y - this.base + d[1] / 2, REACH + d[2] / 2)); }
+    this.placing = null; if (roof) yield* w.descend(this, dest.n);
   }
   start(gen) { this.busy = gen; gen.next(); }
   update(dt) {
-    this.t += dt;
+    this.t += dt; this.pos.y += clamp(this.base - this.pos.y, -3 * dt, 3 * dt);
     if (this.busy && this.busy.next(dt).done) this.busy = null;
     if (!this.busy) { this.speed = 0; this.vel.set(0, 0, 0); }
     this.pose(dt);

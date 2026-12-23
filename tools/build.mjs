@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const { outputFiles } = await build({
   entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, outdir: 'out', legalComments: 'none',
-  loader: { '.glb': 'binary', '.webp': 'dataurl', '.woff2': 'binary' },
+  loader: { '.glb': 'binary', '.webp': 'dataurl', '.woff2': 'binary', '.mp3': 'binary' },
 });
 const pick = ext => outputFiles.find(f => f.path.endsWith(ext)).text;
 const html = readFileSync('src/index.html', 'utf8')

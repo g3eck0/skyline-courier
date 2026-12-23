@@ -9,21 +9,30 @@ import { createCamera } from './camera.js';
 import { createPick } from './pick.js';
 import { createUI, money } from './ui.js';
 import { Sim, newSave, STAGES } from './sim.js';
-import { sound, startAudio, mute, weather } from './audio.js';
+import { sound, startAudio, weather } from './audio.js';
+import { createCloud, usable } from './cloud.js';
+import { settings, adopt, choose } from './settings.js';
 
 for (const [w, b] of [[500, f500], [700, f700]]) document.fonts.add(await new FontFace('Saira', b, { weight: w }).load());
 document.fonts.add(await new FontFace('Michroma', fHead).load());
 const $ = id => document.getElementById(id), KEY = 'night-shift-scifi-save', args = new URLSearchParams(location.search);
-let save = null, gone = 0;
-if (!args.has('fresh')) try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.packages) { save = { ...newSave(), ...s, event: null }; gone = (Date.now() - s.seen) / 1000; for (const o of save.offers) if (o.ttl === null) o.ttl = Infinity; } } catch { /* start fresh */ }
-const played = !!save, sim = new Sim(save || newSave());
+const cloud = createCloud(), read = s => { const save = { ...newSave(), ...s, event: null }; for (const o of save.offers) if (o.ttl === null) o.ttl = Infinity; return save; };
+const useSettings = o => { adopt(o); choose('gfx', settings.gfx); };
+let save = null;
+if (!args.has('fresh')) {
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.packages) save = read(s); } catch { /* start fresh */ }
+  const got = await Promise.race([cloud.pull().catch(() => null), new Promise(r => setTimeout(r, 4000))]); // the newer copy wins; a slow connection doesn't hold up the game
+  if (got && usable(got.save) && got.save.seen > (save?.seen || 0)) { save = read(got.save); useSettings(got.settings); }
+}
+const played = save?.time > 0, sim = new Sim(save || newSave());
 for (const v of sim.s.docks) if (v?.state === 'arriving') v.t = Math.max(v.t, 0);
 
 let gfx;
 try { gfx = await createGfx($('view')); } catch (e) { $('title').innerHTML = `<h1>NIGHT SHIFT</h1><p>This browser couldn’t start 3D graphics. Try an up-to-date Chrome or Edge.</p><p class="dim">${String(e.message || e).slice(0, 160)}</p>`; throw e; }
 const stage = createStage(gfx, sim, sound), view = createCamera(gfx, stage, sim), pick = createPick(gfx, stage, sim);
-let paused = true, muted = false, erased = false;
+let paused = true, erased = false;
 const store = () => { if (erased || args.has('fresh')) return; sim.s.seen = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(sim.s)); } catch { /* storage full or private */ } };
+const upload = leaving => erased || args.has('fresh') || !(sim.s.time > 0) ? false : cloud.push(sim.s, settings, leaving);
 const root = document.documentElement;
 async function enterFull() { await root.requestFullscreen({ navigationUI: 'hide' }); screen.orientation?.lock?.('landscape').catch(() => {}); navigator.keyboard?.lock?.(['Escape']).catch(() => {}); } // Escape then closes menus; hold it to leave
 const sys = {
@@ -33,18 +42,27 @@ const sys = {
     if (!document.fullscreenEnabled) return ui.toast('This browser has no fullscreen. Add the page to your home screen instead', 'amber');
     enterFull().catch(() => { ui.toast('Tap the screen once to go fullscreen'); addEventListener('pointerup', () => enterFull().catch(() => {}), { once: true }); });
   },
-  pause: v => { paused = v; }, quality: () => QUALITY[gfx.level].name, nextQuality: () => gfx.setLevel((gfx.level + 1) % 3), muted: () => muted, mute: () => mute(muted = !muted),
-  reset: () => { erased = true; localStorage.removeItem(KEY); location.reload(); }, inCinema: () => view.cinema, cinema: v => { view.cinema = v; document.body.classList.toggle('cinema', v); gfx.look.bars.value = v ? .09 : 0; if (v) ui.toast('Tap, press a key or a button to go back'); },
+  pause: v => { paused = v; }, quality: () => QUALITY[gfx.level].name, nextQuality: () => gfx.setLevel((gfx.level + 1) % 3),
+  cloud, save() { store(); return upload(); },
+  async useCode(code) { // null when it worked; the page then reloads into that game
+    let got; try { got = await cloud.use(code); } catch { return 'No connection. Try again in a moment.'; }
+    if (!got || !usable(got.save)) return 'That code doesn’t match a saved game.';
+    erased = true; localStorage.setItem(KEY, JSON.stringify(got.save)); useSettings(got.settings); location.reload(); return 'Loading that game…';
+  },
+  reset: async () => { erased = true; const s = { ...newSave(), seen: Date.now() }; localStorage.setItem(KEY, JSON.stringify(s)); await cloud.push(s, settings); location.reload(); }, inCinema: () => view.cinema, cinema: v => { view.cinema = v; document.body.classList.toggle('cinema', v); gfx.look.bars.value = v ? .09 : 0; if (v) ui.toast('Tap, press a key or a button to go back'); },
 };
 const ui = createUI(sim, stage, view, sound, sys, pick);
 
 // ---------------------------------------------------------------- news from the rules
 const NEWS = {
-  dump: () => { view.take({ x: -5.2, y: 1.1, z: -.4, isVector3: true }, 13, 4.2, -.16, .2); }, delivered: e => { ui.gain(e); sound(e.tip ? 'tip' : 'cash', sim.s.streak); }, award: e => ui.award(e.k),
+  delivered: e => { ui.gain(e); sound(e.tip ? 'tip' : 'cash', sim.s.streak); }, award: e => ui.award(e.k),
   contract: e => { ui.toast(`${e.client}: ${money(e.got)} earned${e.clean && e.streak > 1 ? `. ${e.streak} on time in a row` : ''}`, e.clean ? 'good' : 'cyan'); if (e.clean) sound('bonus'); }, lost: () => ui.toast('A box was lost', 'bad'),
-  payday: e => { if (e.bill) ui.toast(`Payday: ${money(e.bill)} in wages`, 'amber'); }, quit: e => { ui.toast(`${e.name} quit over pay`, 'bad'); sound('bad'); }, hired: () => ui.toast('Hired. Starts right away', 'good'),
-  weather: e => { weather(e.storm); ui.toast(e.storm ? 'Storm rolling in. Drones are grounded' : 'The storm has passed', e.storm ? 'amber' : 'cyan'); }, event: () => ui.trouble(), answer: e => { ui.closeEvent(); ui.toast(e.text); },
-  stage: e => { ui.toast(`Welcome to the ${STAGES[e.stage].name}`, 'good'); view.take({ x: 0, y: 3.7 * e.stage + 1.5, z: 0 }, 15, 6, .35, .1, true); },
+  payday: e => { if (e.bill) ui.toast(`Payday: ${money(e.bill)} in wages`, 'amber'); }, quota: e => { ui.toast(`${e.client}: today’s boxes all delivered, ${money(e.bonus)} bonus`, 'good'); sound('bonus'); }, day: e => { if (!e.met) ui.toast(`${e.client}: ${e.got} of ${e.perDay} boxes on day ${e.day}. No bonus`, 'amber'); },
+  term: e => ui.toast(e.all ? `${e.client}: contract complete, ${money(e.prize)} on top` : `${e.client}: contract over`, e.all ? 'good' : 'cyan'), signed: e => ui.toast(`Your manager signed ${e.client}`), raised: e => ui.toast(`${e.name} now earns ${money(e.wage)} a shift`),
+  grade: e => ui.toast(`${e.name} is now ${/^[AE]/.test(e.grade) ? 'an' : 'a'} ${e.grade.toLowerCase()}${sim.crew('manager').length ? '' : '. A raise is due'}`, 'good'), trained: e => ui.toast(`${e.name} has learned the new job`, 'good'), quit: e => { ui.toast(`${e.name} quit over pay`, 'bad'); sound('bad'); }, hired: () => ui.toast('Hired. Starts right away', 'good'),
+  weather: e => { ui.toast(e.storm ? 'Storm rolling in. Drones are grounded' : 'The storm has passed', e.storm ? 'amber' : 'cyan'); }, event: () => { if (sim.crew('manager').length) ui.toast('Trouble on the road. Your manager is on it', 'amber'); else ui.trouble(); }, answer: e => { ui.closeEvent(); ui.toast(e.text); },
+  auto: e => { ui.toast(e.on ? 'Automation is running' : 'Automation has stopped. Nobody is at the desk', e.on ? 'good' : 'bad'); if (!e.on) sound('bad'); }, depart: e => { const t = sim.s.trips.find(t => t.id === e.id); if (t?.driver === 'you') ui.toast(`You’re driving this one. Back in ${Math.round(t.secs)} seconds`); },
+  stage: e => { ui.toast(`Welcome to the ${STAGES[e.stage].name}`, 'good'); },
 };
 
 // ---------------------------------------------------------------- pointer: click or tap opens, mouse drag looks, swipe moves the cursor, two fingers look and zoom
@@ -73,16 +91,14 @@ T.innerHTML = `<h1>NIGHT<br>SHIFT</h1><p>A garage, a drop zone and a city that n
 $('how').onclick = () => ui.help();
 $('play').onclick = () => {
   if (matchMedia('(pointer: coarse)').matches && document.fullscreenEnabled && !document.fullscreenElement) enterFull().catch(() => {}); // handhelds and phones start fullscreen
-  startAudio(); weather(sim.s.storm); T.classList.add('out'); $('hud').hidden = false; paused = false; view.cinema = false; gfx.look.bars.value = 0; ui.refresh();
-  const cash = played && gone > 90 ? sim.away(gone) : 0;
-  if (cash) { sim.pay(cash, 'away'); ui.ask('While you were out', `Your staff kept working and made ${money(cash)}.`, [['Collect', () => {}]], 0); }
+  startAudio(); T.classList.add('out'); $('hud').hidden = false; paused = false; view.cinema = false; gfx.look.bars.value = 0; ui.refresh();
 };
-addEventListener('pagehide', store); document.addEventListener('visibilitychange', () => { if (document.hidden) store(); });
+addEventListener('pagehide', store); document.addEventListener('visibilitychange', () => { if (document.hidden) { store(); upload(true); } });
 
 // ---------------------------------------------------------------- loop
-let last = performance.now(), tick = 0, saved = 0;
+let last = performance.now(), tick = 0, saved = 0, sent = 0, wet = 0;
 function frame(dt) {
-  if (!paused) { sim.tick(dt); }
+  if (!paused) sim.tick(dt); if (sim.wet !== wet) weather(wet = sim.wet);
   for (const e of sim.log.splice(0)) { stage.event(e); NEWS[e.type]?.(e); }
   stage.update(dt);
   view.update(dt);
@@ -92,6 +108,7 @@ function frame(dt) {
   gfx.look.fade.value = Math.min(1, gfx.look.fade.value + dt * .9);
   gfx.render(dt);
   if ((saved += dt) > 5 && !paused) { saved = 0; store(); }
+  if ((sent += dt) > 60 && !paused) { sent = 0; upload(); }
 }
 stage.update(.016); view.update(.016); gfx.probe();
 if (!args.has('still')) { view.cinema = true; (function loop() { requestAnimationFrame(loop); const n = performance.now(), dt = Math.min(.1, (n - last) / 1000); last = n; frame(dt); })(); }

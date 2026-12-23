@@ -1,7 +1,7 @@
 // What the cursor can land on in the world: boxes, lanes, docks, wall screens and rooms. Each has a volume to click and a camera view.
 import * as THREE from 'three';
 import { SIZES } from './sim.js';
-import { LANE, DOCK, FLOOR_H } from './layout.js';
+import { LANE, berth, FLOOR_H } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), GROUPS = ['board', 'box', 'lane', 'dock', 'bay'];
 const LONG = { bike: 3, van: 5.7, drone: 2.4, android: 4 };
@@ -9,10 +9,10 @@ const LONG = { bike: 3, van: 5.7, drone: 2.4, android: 4 };
 export function listItems(sim, boxes) {
   const out = [], n = sim.s.stage;
   const add = (id, a, b, cam) => { const box = new THREE.Box3(V(...a), V(...b)), c = box.getCenter(V()); out.push({ id, box, c, cam: { p: c, yaw: .1, pitch: .16, ...cam } }); };
-  add('board:company', [-6.12, 1.33, -4.98], [-3.58, 2.27, -4.70], { dist: 6.5 }); add('board:jobs', [5.3, 0, -5], [6.75, 1.95, -4.3], { dist: 6 });
+  add('board:company', [-6.12, 1.33, -4.98], [-3.58, 2.27, -4.70], { dist: 6.5 }); add('board:jobs', [-3.56, 1.33, -4.98], [-2.24, 2.27, -4.70], { dist: 6.5 });
   for (const b of boxes.values()) { const q = sim.find(b.id); if (!q || q.where !== 'floor' || q.job || !b.landed || b.by) continue; const [w, h, d] = b.dims, r = Math.max(w, d) / 2 + .05; add('box:' + b.id, [b.pos.x - r, 0, b.pos.z - r], [b.pos.x + r, h + .06, b.pos.z + r], { dist: SIZES[b.size].need ? 6.5 : 5.2, pitch: .30 }); }
   for (let i = 0; i < sim.stage.lanes; i++) add('lane:' + i, [LANE.x0 - .1, .05, LANE.z[i] - .64], [LANE.x1 + .1, 1.0, LANE.z[i] + .64], { dist: 7.5, pitch: .36 });
-  sim.s.docks.forEach((v, i) => add('dock:' + i, [DOCK.x - .1, 0, DOCK.z[i] - 1.12], [DOCK.x + (v ? LONG[v.kind] : 4.6), v ? (v.kind === 'van' ? 2.65 : 1.9) : .12, DOCK.z[i] + 1.12], { p: V(DOCK.x + 2.1, 1.1, DOCK.z[i]), dist: 9, yaw: -.1, pitch: .24 }));
+  sim.s.docks.forEach((v, i) => { const { x, y, z } = berth(sim, i), roof = sim.pad(i); add('dock:' + i, [x - .1, y, z - 1.12], [x + (v ? LONG[v.kind] : roof ? 2 : 4.6), y + (v ? (v.kind === 'van' ? 2.65 : 1.9) : .12), z + 1.12], { p: V(x + (roof ? 1.2 : 2.1), y + 1.1, z), dist: roof ? 11 : 9, yaw: -.1, pitch: .24 }); });
   if (n) for (let i = 0; i < sim.stage.rooms; i++) { const x = (i % 3 - 1) * 4.72, y = (Math.floor(i / 3) + 1) * FLOOR_H; add('bay:' + i, [x - 2.25, y + .08, 1.35], [x + 2.25, y + 3.3, 1.6], { p: V(x, y + 1.6, -.6), dist: 9.5, pitch: .06 }); }
   return out;
 }

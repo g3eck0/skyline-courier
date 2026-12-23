@@ -9,7 +9,7 @@ export const ROOM = { key: 'room', p: V(2.1, 1.4, -.6), dist: 17, yaw: .06, pitc
 export function createCamera(gfx, stage, sim) {
   const cam = gfx.camera, at = V(1.5, 2, -1), now = { yaw: .0, pitch: .24, dist: 30 }, goal = { yaw: 0, pitch: .24, zoom: 0 }, user = { yaw: 0, pitch: 0 }, look = V(0, 0, 0);
   let spot = null, near = 1, side = 0, sideNow = 0, t = 0, shot = null, cut = null, touched = 99, cinema = false, next = 0;
-  const wide = () => { const s = sim.s.stage; return { at: V(2.1, 1.7 + s * 1.7, -.6), dist: 20.5 + s * 5.2 }; };
+  const wide = () => { const s = sim.s.stage; return { at: V(2.1 + (s > 1 ? .8 : 0), 1.7 + s * 1.7 + (s > 1 ? 1.1 : 0), -.6), dist: 20.5 + s * 5.2 + (s > 1 ? 3 : 0) }; };
   /** Hold on a point for a few seconds, then go back. */
   const take = (p, dist, secs, yaw = 0, pitch = .2, hard = false) => { shot = { p, dist, left: secs, yaw, pitch }; if (hard) cut = true; };
   const list = [ // cinema mode rotates through these

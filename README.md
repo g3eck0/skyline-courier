@@ -2,9 +2,9 @@
 
 **[Play it in your browser](https://g3eck0.github.io/skyline-courier/)**
 
-An incremental delivery-company game in a clean sci-fi port city. **This is a test build: lighting is still a draft**. You start alone in a garage: accept a contract, watch it get dumped on your floor, carry the boxes to the sorting lanes and load a courier. Later come lifting gear, staff, your own vehicles and two more floors.
+An incremental delivery-company game in a clean sci-fi port city. **This is a test build**. You start alone in a garage: accept a contract, watch it get dumped on your floor, carry the boxes to the sorting lanes and load a courier. Later come lifting gear, staff, your own vehicles and two more floors.
 
-Everything is in one self-contained file, `index.html`, which also opens straight from disk. It needs WebGL 2. Designed for a 1080p landscape screen with mouse, keyboard, gamepad or touch. "How it works" in the menu covers the rules and controls. Progress is kept in the browser's local storage.
+Everything is in one self-contained file, `index.html`, which also opens straight from disk. It needs WebGL 2. Designed for a 1080p landscape screen with mouse, keyboard, gamepad or touch. "How it works" in the menu covers the rules and controls. Progress is kept in the browser's local storage, and in Supabase once that is set up.
 
 ## Working on it
 
@@ -17,9 +17,13 @@ Everything is in one self-contained file, `index.html`, which also opens straigh
 - `src/body.js`, `src/worker.js`: how people stand, walk, lift and carry
 - `src/stage.js`, `src/street.js`: everything on screen, kept in step with the rules
 - `src/gfx.js`, `src/fx.js`, `src/decals.js`, `src/camera.js`: rendering, particles, signs, camera
-- `src/ui.js`, `src/main.js`, `src/audio.js`: panels, input, synthesised sound
+- `src/ui.js`, `src/main.js`, `src/audio.js`: panels, input, sound (rain and thunder are recordings, see `assets/CREDITS.md`)
 
 URL parameters: `?gfx=0` to `?gfx=2` force a quality level, `?fresh` ignores the saved game.
+
+## Cloud saves
+
+Run `supabase/schema.sql` in the Supabase SQL editor, then put the project URL and the publishable (anon) key in `src/config.js` and build. Never put the service_role or secret key there. With both left empty the game saves on the device only.
 
 ## Art
 
