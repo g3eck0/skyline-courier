@@ -31,6 +31,17 @@ export function jump(items, id, d) {
   return items.find(q => q.id.startsWith(g[(i + d + g.length) % g.length]));
 }
 
+/** What a fingertip at x, y means: rects are { id, x, y, w, h } on screen, x and y their middles. Small things get a fingertip's worth of room and the nearest wins; exact is what's right under the finger, keep what it was on a moment ago. */
+export const FINGER = 44;
+export function touched(rects, x, y, exact, keep) {
+  let best = 1, id = null;
+  for (const r of rects) {
+    const off = Math.max(Math.abs(x - r.x) / Math.max(FINGER, r.w), Math.abs(y - r.y) / Math.max(FINGER, r.h)) * 2; if (off > 1) continue;
+    const score = off * (r.id === exact && r.w >= FINGER && r.h >= FINGER ? .5 : 1) * (r.id === keep ? .8 : 1); if (score < best) { best = score; id = r.id; }
+  }
+  return id;
+}
+
 export function createPick(gfx, stage, sim) {
   // corner brackets round whatever is selected
   const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, .72, .12), transparent: true, depthTest: false, fog: false }), frame = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, 24), m = new THREE.Matrix4(), size = V(), at = V(), c = V(), hit = V();
@@ -39,6 +50,14 @@ export function createPick(gfx, stage, sim) {
   return {
     list: () => listItems(sim, stage.boxes),
     at(ray) { let best = 1e9, id = null; for (const it of this.list()) { const h = ray.intersectBox(it.box, hit), d = h ? h.distanceTo(ray.origin) : 1e9; if (d < best) { best = d; id = it.id; } } return id; },
+    /** Where everything is on a screen of w by h. */
+    rects(w, h) {
+      return this.list().map(({ id, box: { min, max } }) => {
+        let l = 1e9, r = -1e9, t = 1e9, b = -1e9;
+        for (let i = 0; i < 8; i++) { at.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).project(gfx.camera); const x = (at.x + 1) / 2 * w, y = (1 - at.y) / 2 * h; l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
+        return { id, x: (l + r) / 2, y: (t + b) / 2, w: r - l, h: b - t };
+      });
+    },
     mark(it, dt) {
       frame.visible = !!it; if (!it) return;
       t += dt; it.box.getSize(size).addScalar(.03 * Math.sin(t * 4)); it.box.getCenter(c);

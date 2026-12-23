@@ -22,11 +22,12 @@ kbd { font: inherit; font-weight: 700; margin-left: 12px; padding: 2px 9px; bord
 .bar { height: 5px; background: rgba(20, 80, 140, .14); margin: 5px 0; border-radius: 3px; overflow: hidden; } .bar i { display: block; height: 100%; background: currentColor; }
 
 .btn { border: 1px solid var(--edge); border-radius: 8px; padding: 9px 14px; min-height: 44px; font-weight: 700; }
-.btn { background: rgba(20, 80, 140, .10); } .btn:hover:not(:disabled) { background: rgba(20, 80, 140, .20); }
-.btn.go { background: var(--cyan); border-color: var(--cyan); color: #ffffff; } .btn.go:hover:not(:disabled) { background: #1b8ae0; }
+.btn { background: rgba(20, 80, 140, .10); } @media (hover: hover) { .btn:hover:not(:disabled) { background: rgba(20, 80, 140, .20); } }
+button:active:not(:disabled) { filter: brightness(.84); }
+.btn.go { background: var(--cyan); border-color: var(--cyan); color: #ffffff; } @media (hover: hover) { .btn.go:hover:not(:disabled) { background: #1b8ae0; } }
 .btn:disabled { opacity: .5; }
 
-#panel { right: 20px; top: 50%; transform: translateY(-50%); max-height: calc(100vh - 40px); width: min(390px, calc(100vw - 40px)); padding: 14px 14px 18px; overflow-y: auto; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+#panel { right: 20px; top: 50%; transform: translateY(-50%); max-height: calc(100vh - 40px); width: min(390px, calc(100vw - 96px)); padding: 14px 14px 18px; overflow-y: auto; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 #panel h2 { font-size: 22px; line-height: 1.1; margin-bottom: 3px; } #panel h3 { font-size: 16px; margin: 16px 0 6px; } #panel p { font-size: 15px; }
 .card { border: 1px solid var(--edge); border-radius: 4px; padding: 9px 11px; margin-top: 8px; background: rgba(20, 80, 140, .06); width: 100%; display: block; }
 .card .btn { margin-top: 8px; width: 100%; text-align: center; } .card p { margin-top: 3px; line-height: 1.22; } .card .row .btn { width: auto; flex: 1; }
@@ -86,3 +87,8 @@ body.cinema #hud { display: none; }
 #modal label { display: block; margin-top: 8px; font-weight: 700; } #modal input { width: 100%; min-height: 44px; margin: 4px 0; padding: 8px 12px; font: inherit; color: var(--ink); background: #fff; border: 1px solid #6d7f95; border-radius: 8px; user-select: text; -webkit-user-select: text; }
 @media (max-width: 1080px) { #waits { bottom: 68px; } } /* above the caption */
 .card.boss { border: 2px solid #c98a12; background: rgba(242, 184, 74, .20); } .tag { padding: 2px 10px; border-radius: 5px; background: #141a24; color: #ffd06a; font-weight: 700; }
+/* closes a menu by touch or mouse, just outside its corner */
+#shut { display: none; top: 50%; transform: translateY(-50%); right: calc(28px + min(390px, 100vw - 96px)); width: 48px; height: 48px; padding: 11px; border-radius: 10px; background: rgba(8, 16, 32, .82); color: #fff; } #shut svg { display: block; width: 100%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+#hud:has(#panel:not([hidden])) #shut { display: block; } #hud:has(#panel.left:not([hidden])) #shut { right: auto; left: calc(28px + min(390px, 100vw - 96px)); } body.pad #hud #shut { display: none; } @media (max-height: 560px) { #shut { top: 10px; transform: none; } } #modal { touch-action: pan-y; }
+@media (max-height: 560px) { #deck { bottom: 10px; gap: 6px; } #deck .jobs { min-height: 48px; } } /* clear of the docks */
+#hud:has(#panel:not([hidden]):not(.left)) .icons { visibility: hidden; } /* they'd be behind the menu */

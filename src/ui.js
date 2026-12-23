@@ -13,11 +13,11 @@ const btn = (act, label, { go, off, why } = {}) => `<button class="btn ${go ? 'g
 export function createUI(sim, stage, view, sound, sys, pick) {
   const s = sim.s, html = {};
   // sel: id of the item under the cursor. open: its menu is up. tab: a management page is up. column: where across the building the cursor last was, so going up and down doesn't drift. beside: the item the menu last chose its side for
-  let tab = null, sel = null, open = false, slot = -1, pad = false, quote, column = 0, beside = null, items = [], leave = null;
+  let tab = null, sel = null, open = false, slot = -1, pad = false, quote, column = 0, beside = null, items = [], leave = null, pressed = null;
   const put = (el, h) => { // only touch the page when something changed, and keep focus where it was
-    if (html[el.id] === h) return;
+    if (html[el.id] === h || pressed && el.contains(pressed)) return; // a button redrawn under a finger would lose the tap
     const a = document.activeElement, act = el.contains(a) && a.dataset.act, top = el.scrollTop;
-    html[el.id] = el.innerHTML = h; el.scrollTop = top;
+    html[el.id] = el.innerHTML = h; if (el.scrollTop !== top) el.scrollTop = top;
     if (act) { const b = el.querySelector(`[data-act="${CSS.escape(act)}"]:not(:disabled)`); if (b) b.focus({ preventScroll: true }); else first(); if (pad) document.activeElement?.scrollIntoView({ block: 'nearest' }); }
   };
   const toast = (text, tone = 'cyan') => { const e = document.createElement('div'); e.className = 'toast'; e.style.setProperty('--t', `var(--${tone})`); e.textContent = text; $('toasts').append(e); while ($('toasts').children.length > 2) $('toasts').firstChild.remove(); setTimeout(() => e.remove(), 3400); };
@@ -28,8 +28,8 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   const bossCard = () => `<div class="card boss"><div class="row"><b>You</b><span class="tag">The boss</span></div><p>${sim.away ? 'Out on a delivery' : DUTY[sim.duty]}.</p>${s.stage ? btn('boss', `Your job: ${ownJob().toLowerCase()}`) : ''}</div>`;
   // the automation desk unlocks these, you set them up, and they only run while someone is at the desk
   const lanesNow = () => [...Array(sim.stage.lanes).keys()], hasDesk = () => s.rooms.includes('dispatch');
-  const LOADS = l => l === null ? 'nothing' : l === 'all' ? 'all lanes' : `lane ${l + 1}`, CALLS = c => !c ? 'nothing' : c === 'best' ? 'best value' : CARRIERS[c].name.toLowerCase(), SENDS = { ask: 'when I say so', full: 'when full', empty: 'when full or out of boxes' };
-  const autoRow = n => { const r = sim.rule(n); return `<div class="acts">${btn('auto:lane:' + n, `Auto-load: ${LOADS(r.lane)}`)}${r.lane === null ? '' : (sim.home(n) ? '' : btn('auto:call:' + n, `Auto-hire: ${CALLS(r.call)}`)) + btn('auto:send:' + n, `Auto-send: ${SENDS[r.send]}`)}</div>`; };
+  const LOADS = { best: 'the fullest lane', all: 'all lanes' }, CALLS = c => !c ? 'nothing' : c === 'best' ? 'best value' : CARRIERS[c].name.toLowerCase(), SENDS = { ask: 'when I say so', full: 'when full', empty: 'when full or out of boxes' };
+  const autoRow = n => { const r = sim.rule(n); return `<div class="acts">${btn('auto:load:' + n, `Auto-load: ${LOADS[r.load] || 'off'}`)}${!r.load || sim.home(n) ? '' : btn('auto:call:' + n, `Auto-hire: ${CALLS(r.call)}`)}${btn('auto:send:' + n, `Auto-send: ${SENDS[r.send]}`)}</div>`; };
   const stat = (name, v) => `<div class="row line"><span>${name}</span><b>${v}</b></div>`;
   const deskState = () => { const op = sim.crew('operator')[0]; return sim.running ? `<span class="good">Running.</span> ${op ? `${esc(op.name)} is` : 'You are'} at the desk.` : `<span class="bad">Stopped.</span> ${sim.duty === 'operator' ? 'You’re on your way to the desk.' : 'Nobody is at the automation desk.'}`; };
   const dockAuto = n => !s.stage ? '' : '<h3>Automation</h3>' + (hasDesk() ? `<p>${deskState()}</p>${autoRow(n)}` : '<p class="dim">Build an automation desk to have this dock load, hire and send by itself.</p>');
@@ -104,7 +104,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   const kinds = v => (v.owned ? CARRIERS[v.kind].own : CARRIERS[v.kind].name.replace(' courier', ''));
   /** Vehicles that loaded what they could and are waiting for a word from you. */
   const waits = () => s.docks.map((v, n) => ({ v, n, why: sim.waiting(n) })).filter(w => w.why && !sim.handled(w.n, w.why));
-  const waitList = () => waits().map(({ v, n, why }, i) => `<button data-act="send:${n}"><span><b>${kinds(v)}, ${sim.dockName(n).toLowerCase()}</b>${why === 'full' ? 'Full' : `${typeof (v.lane ?? v.from) === 'number' ? `Lane ${(v.lane ?? v.from) + 1} is` : 'Lanes are'} empty, ${volume(sim.at('dock', n))} of ${CARRIERS[v.kind].cap} full`}</span><em>Send now</em>${i ? '' : '<kbd class="onpad">Select</kbd><kbd class="onkeys">X</kbd>'}</button>`).join('');
+  const waitList = () => waits().map(({ v, n, why }, i) => `<button data-act="send:${n}"><span><b>${kinds(v)}, ${sim.dockName(n).toLowerCase()}</b>${why === 'full' ? 'Full' : `${typeof v.lane === 'number' ? `Lane ${v.lane + 1} is` : 'Lanes are'} empty, ${volume(sim.at('dock', n))} of ${CARRIERS[v.kind].cap} full`}</span><em>Send now</em>${i ? '' : '<kbd class="onpad">Select</kbd><kbd class="onkeys">X</kbd>'}</button>`).join('');
   const time = () => `${String(Math.floor(sim.hour)).padStart(2, '0')}:${String(Math.floor(sim.hour % 1 * 6) * 10).padStart(2, '0')}`;
   /** Where A goes when nothing is selected: the next useful thing to do. */
   function nextUp() {
@@ -165,7 +165,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
       const drv = v.driver === 'you' ? 'You drive' : s.crew.find(m => m.id === v.driver)?.name, stuck = v.state === 'ready' && !list.length && !coming && sim.full(n);
       return `<h2>${v.owned ? c.own : c.name}</h2><div class="row"><span>${drv ? esc(drv) : sim.dockName(n)}</span><b>${used} of ${c.cap} full${coming ? `, ${coming} coming` : ''}</b></div><div class="bar good"><i style="width:${used / c.cap * 100}%"></i></div>
         ${r ? `<p>${dots(list)} ${r.km.toFixed(1)} km, ${mins(r.secs)}, costs <b>${money(r.cost)}</b>${r.cost > best.cost ? `. <span class="amber">Best order would cost ${money(best.cost)}</span>` : list.length > 1 ? '. <span class="good">Best order</span>' : ''}</p>` : `<p class="${stuck ? 'bad' : 'dim'}">${stuck ? 'The next box is too big for it.' : v.state === 'ready' ? c.text : 'On its way.'}</p>`}
-        <p class="plan-label">Load now</p><div class="plan">${[...lanesNow(), 'all'].map(l => `<button class="btn ${v.lane === l ? 'on' : ''}" aria-pressed="${v.lane === l}" data-act="order:${n}:${l}">${l === 'all' ? 'All lanes' : `Lane ${l + 1} ${dots(laneList(l))}`}</button>`).join('')}</div><div class="acts">${btn('send:' + n, 'Send now', { go: !no, off: !!no, why: v.state === 'ready' && no ? no : '' })}${v.lane === null ? '' : btn(`order:${n}:off`, 'Stop loading')}${list.length || coming || v.owned ? '' : btn('dismiss:' + n, 'Send away empty')}</div>${dockAuto(n)}`;
+        <p class="plan-label">Load this vehicle from</p><div class="plan">${[...lanesNow(), 'all'].map(l => `<button class="btn ${v.lane === l ? 'on' : ''}" aria-pressed="${v.lane === l}" data-act="order:${n}:${l}">${l === 'all' ? 'All lanes' : `Lane ${l + 1} ${dots(laneList(l))}`}</button>`).join('')}</div><div class="acts">${btn('send:' + n, 'Send now', { go: !no, off: !!no, why: v.state === 'ready' && no ? no : '' })}${v.lane === null ? '' : btn(`order:${n}:off`, 'Stop loading')}${list.length || coming || v.owned ? '' : btn('dismiss:' + n, 'Send away empty')}</div>${dockAuto(n)}`;
     }
     const list = laneList(n), ds = new Set(list.map(p => p.d));
     const acts = !list.length ? [] : s.docks.flatMap((v, i) => v ? [[`order:${i}:${n}`, `Load the ${short(v)} at ${sim.dockName(i).toLowerCase()}`, v.lane === n ? 'Loading this lane' : !fits(v.kind, list[0].size) ? 'The first box is too big for it' : '']] : sim.home(i) ? [] : [[`dock:${i}:${n}`, sim.pad(i) ? `Hire a drone to ${sim.dockName(i).toLowerCase()}` : `Hire a vehicle to dock ${i + 1}`, sim.pad(i) && !fits('drone', list[0].size) ? 'The first box is too big for it' : '']]), go = acts.findIndex(a => !a[2]);
@@ -193,7 +193,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     else if (k === 'order') { if (ok(sim.order(n, y === 'off' ? null : y === 'all' ? 'all' : +y)) && y !== 'off') { sel = 'dock:' + n; open = false; if (!sim.crew('sorter').length && !sim.crew('loader').length) { if (sim.away) toast('You’re out driving. Loading starts when you’re back'); else if (/operator|sales|manager/.test(sim.duty)) toast('Nobody is loading. Change your job or hire a loader', 'amber'); } } }
     else if (k === 'auto') { // one choice at a time; closing it keeps what was set
       const r = sim.rule(+y), d = sim.dockName(+y).toLowerCase(), [title, list] = {
-        lane: [`What should ${d} load by itself?`, [...lanesNow().map(i => [`Lane ${i + 1}`, i]), ['All lanes', 'all'], ['Nothing', null]]],
+        load: [`How should ${d} choose what to load?`, [['The fullest lane, picked for each vehicle', 'best'], ['All lanes', 'all'], ['I’ll choose for each vehicle', null]]],
         call: [`What should ${d} hire by itself?`, [['Best value for the boxes waiting', 'best'], ...sim.options().filter(o => sim.berths(o.kind).includes(+y)).map(o => [CARRIERS[o.kind].name, o.kind]), ['Nothing. I’ll call them', null]]],
         send: [`When should it leave ${d}?`, [['When it’s full', 'full'], ['When it’s full or out of boxes', 'empty'], ['When I say so', 'ask']]] }[x], at = Math.max(0, list.findIndex(([, v]) => v === r[x]));
       ask(title, 'Runs while someone is at the automation desk.', list.map(([l, v]) => [v === r[x] ? `${l} (now)` : l, () => { r[x] = v; }]), at, at);
@@ -211,6 +211,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     else if (k === 'call') { const d = sim.call(x, z ? +z : undefined, +y); if (ok(d >= 0)) { sel = 'dock:' + d; open = false; } }
     else if (k === 'send') { if (ok(sim.send(n)) && sel === 'dock:' + n) { sel = null; open = false; } }
     else if (k === 'dismiss') { sim.dismiss(n); sel = null; open = false; }
+    else if (k === 'close') return close();
     else if (k === 'full') sys.full();
     else if (k === 'cinema') sys.cinema(true);
     else if (k === 'menu') menu();
@@ -224,7 +225,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     m.onclick = e => { const b = e.target.closest('[data-i]'); if (b) choose(+b.dataset.i); else if (e.target === m) leave?.(); };
     m.querySelectorAll('button')[at].focus();
   }
-  const help = () => ask('How it works', `<dl><dt>Accept</dt><dd>Contracts get dumped on your floor. Heavy boxes need lifting gear first. Fixed-term contracts bring boxes every day.</dd><dt>Sort</dt><dd>Boxes leave a lane in the order they went in, and that’s the order the courier visits. Mixed lanes mean longer, dearer trips.</dd><dt>Ship</dt><dd>Hire a vehicle and choose what it loads: one lane or all of them. When it’s full or the boxes run out, press Send now or wait for more. Vehicles you own live at their own dock, and one dock always stays free.</dd><dt>Get paid</dt><dd>The sooner a box arrives, the bigger the tip, and tips keep your drivers happy. After that it’s full price, then $1 less for every minute overdue. Each contract finished on time in a row raises tips by 10%, up to double.</dd><dt>Crew</dt><dd>You’re the boss, with the gold ring. You fill whatever job nobody has. With a sorter and a loader on the floor you move upstairs, and come down for rush jobs.</dd><dt>Automate</dt><dd>Build an automation desk, then set what each dock loads, hires and sends by itself. It stops when nobody is at the desk.</dd><dt>Gamepad</dt><dd>Left stick or D-pad: left and right along a row, up and down between rows and floors. A opens, B closes. Y opens Contracts, X opens Company, L1 and R1 change page or jump to the next kind of thing. Select sends a waiting vehicle. Right stick looks, triggers zoom, press the left stick for the cinema view.</dd><dt>Mouse</dt><dd>Click anything to open it. Right-click or click outside to close. The view stays put unless you zoom with the wheel or drag to look round.</dd><dt>Touch</dt><dd>Tap to open, swipe left or right along a row, up or down between rows and floors, pinch to zoom, two fingers to look round.</dd><dt>Keys</dt><dd>Left and right arrows move along a row, up and down between rows and floors. Enter, Escape. 1 for Contracts, 2 for Company, X to send, F for fullscreen, C for the cinema view.</dd></dl>`, [['Back to work', () => {}]], 0);
+  const help = () => ask('How it works', `<dl><dt>Accept</dt><dd>Contracts get dumped on your floor. Heavy boxes need lifting gear first. Fixed-term contracts bring boxes every day.</dd><dt>Sort</dt><dd>Boxes leave a lane in the order they went in, and that’s the order the courier visits. Mixed lanes mean longer, dearer trips.</dd><dt>Ship</dt><dd>Hire a vehicle and choose what it loads: one lane or all of them. That holds until it leaves, then the next one starts fresh. When it’s full or the boxes run out, press Send now or wait for more. Vehicles you own live at their own dock, and one dock always stays free.</dd><dt>Get paid</dt><dd>The sooner a box arrives, the bigger the tip, and tips keep your drivers happy. After that it’s full price, then $1 less for every minute overdue. Each contract finished on time in a row raises tips by 10%, up to double.</dd><dt>Crew</dt><dd>You’re the boss, with the gold ring. You fill whatever job nobody has. With a sorter and a loader on the floor you move upstairs, and come down for rush jobs.</dd><dt>Automate</dt><dd>Build an automation desk, then set what each dock loads, hires and sends by itself. It stops when nobody is at the desk.</dd><dt>Gamepad</dt><dd>Left stick or D-pad: left and right along a row, up and down between rows and floors. A opens, B closes. Y opens Contracts, X opens Company, L1 and R1 change page or jump to the next kind of thing. Select sends a waiting vehicle. Right stick looks, triggers zoom, press the left stick for the cinema view.</dd><dt>Mouse</dt><dd>Click anything to open it. Right-click or click outside to close. The view stays put unless you zoom with the wheel or drag to look round.</dd><dt>Touch</dt><dd>Tap to open. For small things, hold and slide until the right one is marked, then let go. Flick left or right along a row, up or down between rows and floors. Pinch to zoom, two fingers to look round.</dd><dt>Keys</dt><dd>Left and right arrows move along a row, up and down between rows and floors. Enter, Escape. 1 for Contracts, 2 for Company, X to send, F for fullscreen, C for the cinema view.</dd></dl>`, [['Back to work', () => {}]], 0);
   function menu() {
     const go = (k, name) => [name, () => { sys.pause(false); act('board:' + k); }];
     ask('Paused', `<p>Day ${sim.day}, ${time()}. ${s.delivered} delivered. Police trace ${Math.round(s.trace)}%.</p>`, [['Back to work', () => sys.pause(false)], go('jobs', 'Contracts'), go('company', 'Company'), [sys.isFull() ? 'Leave fullscreen' : 'Fullscreen', () => { sys.pause(false); sys.full(); }], ['Cinema view', () => { sys.pause(false); sys.cinema(true); }], ['How it works', () => { sys.pause(false); help(); }], ['Graphics and sound', () => options()], ['Player and saves', () => player()], ['Start again from nothing', () => ask('Erase everything?', 'Your company, crew and money will be gone, here and in the cloud.', [['Keep playing', () => sys.pause(false)], ['Erase and restart', () => sys.reset()]], 0)]], 0); sys.pause(true);
@@ -258,6 +259,9 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   // never rest the cursor on sending a vehicle away
   function first() { const p = $('panel'); (p.querySelector('.go:not(:disabled), .best:not(:disabled)') || p.querySelector('button:not(:disabled):not([data-act^="dismiss"]):not([data-act^="sell"]):not(.tabs *)') || p.querySelector('.tabs .on'))?.focus({ preventScroll: true }); }
   function close() { if (!popup()) return false; if (tab === 'jobs') sel = null; tab = null; open = false; document.activeElement?.blur(); sound('tap'); refresh(); return true; }
+  document.addEventListener('pointerdown', e => { pressed = e.target; }, true);
+  for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { const p = pressed; setTimeout(() => { if (pressed === p) pressed = null; }, type === 'pointerup' ? 80 : 0); }, true);
+  document.addEventListener('click', () => { pressed = null; }, true);
   document.addEventListener('click', e => { if (pad && e.detail) setPad(false); if (e.target.closest('#hud > .icons, #deck')) document.activeElement.blur(); const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act); });
 
   // ------------------------------------------------------------ gamepad and keys
@@ -266,6 +270,8 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   const inWorld = () => $('modal').hidden && $('title').classList.contains('out') && !popup();
   /** Put the cursor on an item. */
   function point(find, keep) { view.skip(); items = pick.list(); const it = find(items); if (it) { sel = it.id; if (!keep) column = it.c.x; } sound('tap'); refresh(); }
+  /** A finger is on this item, or on nothing. */
+  function aim(id) { if (id === sel) return; if (id) return point(all => all.find(i => i.id === id)); sel = null; refresh(); }
   function go(dx, dy) {
     if (inWorld()) return point(all => { const at = all.find(i => i.id === sel); return at ? steer(all, at, dx, dy, column) : all.find(i => i.id === nextUp()); }, sel && dy);
     const all = focusable(), a = document.activeElement; if (!all.length) return $('panel').scrollBy(0, dy * 90);
@@ -299,5 +305,5 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     else if (/^[12]$/.test(e.key) && !e.repeat) act(e.key === '1' ? 'board:jobs' : 'board:company'); else if (e.key === 'c') sys.cinema(!sys.inCinema()); else if (e.key === 'x') quickSend();
   });
 
-  return { refresh, toast, gain, award, ask, act, back, close, go, gamepad, trouble, help, menu, popup, get marked() { return (open || !popup()) && items.find(i => i.id === sel); }, closeEvent() { if (!s.event && $('modal').querySelector('h2')?.textContent.match(/^(Ambush|Police scan)$/)) { $('modal').hidden = true; leave = null; } } };
+  return { refresh, toast, gain, award, ask, act, back, close, go, gamepad, trouble, help, menu, popup, aim, get sel() { return sel; }, get marked() { return (open || !popup()) && items.find(i => i.id === sel); }, closeEvent() { if (!s.event && $('modal').querySelector('h2')?.textContent.match(/^(Ambush|Police scan)$/)) { $('modal').hidden = true; leave = null; } } };
 }

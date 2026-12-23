@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { Sim, newSave, SIZES } from './sim.js';
 import { SLOTS } from './layout.js';
-import { listItems, steer } from './pick.js';
+import { listItems, steer, touched } from './pick.js';
 
 function world(stage, full) {
   const s = { ...newSave(), stage }; s.docks = Array(stage + 1).fill(null);
@@ -29,4 +29,10 @@ test('left and right stay on a row, up and down leave it', () => {
   }
   const back = items.filter(i => i.row === 3).sort((a, b) => a.c.x - b.c.x).map(i => i.id.split(':')[0]);
   assert.deepEqual(back, ['box', 'box', 'box', 'box', 'lane', 'dock'], 'boxes, then a lane, then a dock');
+});
+
+test('a fingertip finds the nearest small thing, but not at the cost of a big one under it', () => {
+  const r = [{ id: 'a', x: 100, y: 100, w: 14, h: 12 }, { id: 'b', x: 130, y: 100, w: 14, h: 12 }, { id: 'room', x: 120, y: 40, w: 120, h: 84 }];
+  assert.equal(touched(r, 108, 106, null), 'a'); assert.equal(touched(r, 121, 95, null), 'b'); assert.equal(touched(r, 116, 100, null, 'a'), 'a'); // stays put near the middle
+  assert.equal(touched(r, 110, 80, 'room'), 'room'); assert.equal(touched(r, 300, 300, null), null);
 });

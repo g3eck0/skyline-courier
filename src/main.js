@@ -6,7 +6,7 @@ import { Raycaster, Vector2 } from 'three';
 import { createGfx, QUALITY } from './gfx.js';
 import { createStage } from './stage.js';
 import { createCamera } from './camera.js';
-import { createPick } from './pick.js';
+import { createPick, touched } from './pick.js';
 import { createUI, money } from './ui.js';
 import { Sim, newSave, STAGES } from './sim.js';
 import { sound, startAudio, weather } from './audio.js';
@@ -65,19 +65,28 @@ const NEWS = {
   stage: e => { ui.toast(`Welcome to the ${STAGES[e.stage].name}`, 'good'); },
 };
 
-// ---------------------------------------------------------------- pointer: click or tap opens, mouse drag looks, swipe moves the cursor, two fingers look and zoom
-const canvas = $('view'), fingers = new Map(), ray = new Raycaster(), ndc = new Vector2(); let moved = 0, pinch = 0, swipe = [0, 0], hover = null;
+// ---------------------------------------------------------------- pointer: click opens, mouse drag looks. A finger marks what it's on and opens it on letting go, a flick moves the cursor, two fingers look and zoom
+const canvas = $('view'), fingers = new Map(), ray = new Raycaster(), ndc = new Vector2(); let moved = 0, pinch = 0, hover = null, aim = null; // aim: one finger on the building { x, y, t, from: what was selected before, on: it's marking }
 const under = e => { ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(ndc, gfx.camera); return pick.at(ray.ray); };
-canvas.addEventListener('pointerdown', e => { if (e.button) return; canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, e); if (fingers.size === 1) { moved = 0; swipe = [0, 0]; } pinch = 0; });
+const mark = e => { ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ui.aim(touched(pick.rects(innerWidth, innerHeight), e.clientX, e.clientY, under(e), aim.on ? ui.sel : null)); aim.on = true; };
+const unaim = () => { if (aim) { clearTimeout(aim.wait); if (aim.on) ui.aim(aim.from); aim = null; } };
+canvas.addEventListener('pointerdown', e => { if (e.button) return; canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, e); pinch = 0; if (fingers.size > 1) { moved = 1e3; return unaim(); } moved = 0;
+  if (e.pointerType !== 'mouse' && !ui.popup() && !view.cinema) { const a = aim = { x: e.clientX, y: e.clientY, t: e.timeStamp, from: ui.sel, on: false }; a.wait = setTimeout(() => { if (aim === a) mark(fingers.get(e.pointerId)); }, 120); }
+});
 canvas.addEventListener('pointermove', e => {
   const a = fingers.get(e.pointerId); if (!a) { if (e.pointerType === 'mouse') { hover = view.cinema || ui.popup() ? null : under(e); canvas.style.cursor = hover ? 'pointer' : ''; } return; }
   fingers.set(e.pointerId, e); const dx = e.clientX - a.clientX, dy = e.clientY - a.clientY; moved += Math.abs(dx) + Math.abs(dy);
   if (fingers.size === 2) { const [p, q] = [...fingers.values()], d = Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY); if (pinch) view.zoom((d - pinch) / 420); pinch = d; view.drag(dx / 2, dy / 2); }
   else if (e.pointerType === 'mouse') { if (moved > 6) view.drag(dx, dy); }
-  else if (!ui.popup() && !view.cinema) { swipe[0] += dx; swipe[1] += dy; const i = Math.abs(swipe[0]) > Math.abs(swipe[1]) ? 0 : 1; if (Math.abs(swipe[i]) > 64) { ui.go(i ? 0 : Math.sign(swipe[0]), i ? Math.sign(swipe[1]) : 0); swipe = [0, 0]; } }
+  else if (aim?.on) mark(e);
 });
-const lift = e => { const had = fingers.delete(e.pointerId); if (had && e.type === 'pointerup' && !fingers.size && moved < 10) tap(e); }; canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift); canvas.addEventListener('pointerleave', () => { hover = null; });
+const lift = e => { const had = fingers.delete(e.pointerId); if (!had || fingers.size) return; if (e.type !== 'pointerup') return unaim(); if (aim) letGo(e); else if (moved < (e.pointerType === 'mouse' ? 10 : 24)) tap(e); }; canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift); canvas.addEventListener('pointerleave', () => { hover = null; });
 canvas.addEventListener('wheel', e => { e.preventDefault(); if (!view.cinema) view.zoom(-e.deltaY * .0015); }, { passive: false });
+function letGo(e) {
+  const dx = e.clientX - aim.x, dy = e.clientY - aim.y, side = Math.abs(dx) > Math.abs(dy);
+  if (e.timeStamp - aim.t < 250 && Math.max(Math.abs(dx), Math.abs(dy)) > 40) { unaim(); return ui.go(side ? Math.sign(dx) : 0, side ? 0 : Math.sign(dy)); }
+  clearTimeout(aim.wait); mark(e); aim = null; if (ui.sel) ui.act(ui.sel);
+}
 function tap(e) {
   if (view.cinema) return sys.cinema(false);
   if (ui.popup()) return ui.close();

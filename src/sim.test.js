@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim, newSave, autoplay, SIZES, STAGES, SHIFT, layLane, LANE_LEN, AWARDS, JOBS, DAY, level } from './sim.js';
 
 const seeded = a => () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-const make = (seed = 1, over = {}) => new Sim(Object.assign(newSave(), over), seeded(seed));
+const make = (seed = 1, over = {}) => new Sim(Object.assign(newSave(), structuredClone(over)), seeded(seed));
 const run = (sim, secs) => { for (let t = 0; t < secs; t += .25) sim.tick(.25); };
 const box = (sim, size, d, x, y, over = {}) => { const p = { id: sim.s.nextId++, size, d, x, y, kg: 1, pay: 20, contract: -1, where: 'floor', n: 0, seq: sim.s.nextId, due: 1e9, job: null, ...over }; sim.s.packages.push(p); return p; };
 function play(seed, mins, sloppy, solo) {
@@ -124,13 +124,15 @@ test('a fixed-term deal pays by the day and a prize if no day is missed', () => 
 });
 
 const STAFF = { stage: 1, docks: [null, null], rooms: ['dispatch', null, 'office'] }, hand = (id, role, skill = 3) => ({ id, name: 'c' + id, role, knack: role, trait: 'steady', skill, mood: 100, wage: 200 });
-test('an order to load ends when the lane runs dry, and two loaders take turns', () => {
+test('a vehicle keeps its lane until it leaves, and two loaders take turns', () => {
   const sim = make(1, STAFF), s = sim.s, put = (n, seq, size = 'S') => box(sim, size, 'strip', 1.5, .6, { where: 'lane', n, seq });
   for (let i = 0; i < 3; i++) put(0, i); put(1, 7);
   const n = sim.call('bike', 0); run(sim, 5);
   const a = sim.chore(1, 'loader'), b = sim.chore(2, 'loader'); assert.ok(a && b && a !== b && a.job.col !== b.job.col); sim.move(a); sim.move(b); sim.move(sim.chore(1, 'loader')); run(sim, .5);
   assert.equal(sim.loadNext('you'), null); assert.equal(sim.waiting(n), 'empty'); assert.ok(s.docks[n]);
+  assert.equal(s.docks[n].lane, 0); put(0, 9); assert.equal(sim.waiting(n), null); s.packages.pop(); // more for its lane, and it carries on
   sim.order(n, 'all'); assert.equal(sim.waiting(n), null); sim.move(sim.loadNext('you')); run(sim, .5); assert.equal(sim.waiting(n), 'full'); assert.ok(s.docks[n]); assert.ok(sim.send(n));
+  sim.call('bike'); assert.equal(s.docks[n].lane, null); // the next one starts fresh
 });
 
 test('drones use the roof pads, everything else the yard', () => {
@@ -144,11 +146,19 @@ test('docks automate only what you set, and only with someone at the desk', () =
   const sim = make(1, { ...STAFF, cash: 500 }), s = sim.s, put = (n, seq) => box(sim, 'S', 'strip', 1.5, .6, { where: 'lane', n, seq }), haul = () => { run(sim, 8); for (let p; (p = sim.loadNext('you'));) sim.move(p); run(sim, 8); };
   s.boss = 'loader'; s.crew.push(hand(900, 'operator')); for (let i = 0; i < 4; i++) put(1, i);
   haul(); assert.deepEqual(s.docks, [null, null]); // nothing set, nothing happens
-  Object.assign(sim.rule(1), { lane: 1, call: 'bike' }); haul(); assert.equal(s.docks[0], null); assert.equal(sim.at('dock', 1).length, 4); assert.equal(sim.waiting(1), 'full'); // asks
+  Object.assign(sim.rule(1), { load: 'best', call: 'bike' }); haul(); assert.equal(s.docks[0], null); assert.equal(sim.at('dock', 1).length, 4); assert.equal(sim.waiting(1), 'full'); // asks
   sim.rule(1).send = 'full'; run(sim, 8); assert.equal(s.trips.length, 1); assert.equal(s.docks[1], null);
   put(1, 10); haul(); assert.equal(sim.waiting(1), 'empty'); assert.ok(s.docks[1]); sim.rule(1).send = 'empty'; run(sim, 8); assert.equal(s.docks[1], null);
   sim.log.length = 0; sim.fire(900, true); put(1, 11); haul(); assert.deepEqual(s.docks, [null, null]); assert.ok(sim.log.some(e => e.type === 'auto' && !e.on)); // operator gone, all of it stops
   s.boss = 'operator'; haul(); assert.ok(s.docks[1] || s.trips.length); assert.ok(sim.log.some(e => e.type === 'auto' && e.on));
+});
+test('the desk picks a lane for each vehicle, and leaves yours alone', () => {
+  const sim = make(1, { ...STAFF, cash: 500 }), s = sim.s, put = (n, seq) => box(sim, 'S', 'strip', 1.5, .6, { where: 'lane', n, seq });
+  s.crew.push(hand(900, 'operator')); put(0, 1); put(1, 2); put(1, 3); sim.rule(0).load = 'best'; sim.rule(1).load = 'best';
+  sim.call('bike', undefined, 0); run(sim, 12); assert.equal(s.docks[0].lane, 1); // the fullest
+  sim.call('bike', undefined, 1); run(sim, 12); assert.equal(s.docks[1].lane, 0); // not the one that's taken
+  sim.order(1, null); run(sim, 12); assert.equal(s.docks[1].lane, null); // you said stop
+  const old = new Sim({ ...newSave(), rules: [{ lane: 2, call: 'best', send: 'full' }, { lane: 'all', call: null, send: 'ask' }, null] }); assert.deepEqual(old.s.rules.map(r => r?.load), ['best', 'all', undefined]);
 });
 
 test('you fill whatever job is empty, and drive when nobody else can', () => {
