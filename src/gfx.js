@@ -72,11 +72,12 @@ function mean(tex, srgb = true) {
   return m;
 }
 
-const KEY = 'night-shift-gfx';
+const KEY = 'night-shift-gfx-2';
+// scale and max are shares of the screen's real pixels, px caps the total for very dense screens
 export const QUALITY = [
-  { name: 'Low', scale: .65, max: .8, msaa: 0, mirror: 0, shadow: 1024 },
-  { name: 'Balanced', scale: .85, max: 1, msaa: 0, mirror: .4, shadow: 1024 },
-  { name: 'High', scale: 1, max: 1.5, msaa: 4, mirror: .5, shadow: 2048 },
+  { name: 'Low', scale: .7, max: .85, px: 1.6e6, msaa: 0, mirror: 0, shadow: 1024 },
+  { name: 'Balanced', scale: .85, max: 1, px: 2.2e6, msaa: 0, mirror: .4, shadow: 1024 },
+  { name: 'High', scale: 1, max: 1.5, px: 3.4e6, msaa: 4, mirror: .5, shadow: 2048 },
 ];
 
 export async function createGfx(canvas) {
@@ -248,9 +249,20 @@ export async function createGfx(canvas) {
   composer.addPass(grade);
   const smooth = new FXAAPass(); // stands in for multisampling, which costs integrated graphics more than everything else together
   composer.addPass(smooth);
+  composer.addPass(new ShaderPass({ // brings back the edge that smoothing and upscaling take away, least where contrast is already high
+    uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+      void main() {
+        vec2 p = 1.0 / vec2(textureSize(tDiffuse, 0)); vec3 m = texture2D(tDiffuse, vUv).rgb, a = texture2D(tDiffuse, vUv + vec2(p.x, 0.0)).rgb, b = texture2D(tDiffuse, vUv - vec2(p.x, 0.0)).rgb, c = texture2D(tDiffuse, vUv + vec2(0.0, p.y)).rgb, d = texture2D(tDiffuse, vUv - vec2(0.0, p.y)).rgb;
+        vec3 lo = min(m, min(min(a, b), min(c, d))), hi = max(m, max(max(a, b), max(c, d))), w = -0.16 * sqrt(clamp(min(lo, 1.0 - hi) / max(hi, 1e-3), 0.0, 1.0));
+        gl_FragColor = vec4(clamp((m + (a + b + c + d) * w) / (1.0 + 4.0 * w), 0.0, 1.0), 1.0);
+      }`,
+  }));
 
-  let scale = 1, slow = 0, fast = 0, auto = true;
+  let scale = 1, slow = 0, fast = 0, wait = 3, auto = true;
+  const most = () => { const q = QUALITY[level]; return Math.min(devicePixelRatio * q.max, Math.sqrt(q.px / (innerWidth * innerHeight))); };
   function resize() {
+    if (auto) scale = Math.min(scale, most());
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
     renderer.setPixelRatio(scale); renderer.setSize(innerWidth, innerHeight, false); composer.setPixelRatio(scale); composer.setSize(innerWidth, innerHeight);
     const k = QUALITY[level].mirror || .02; mirror.target.setSize(Math.max(8, Math.round(innerWidth * k)), Math.max(8, Math.round(innerHeight * k)));
@@ -261,16 +273,17 @@ export async function createGfx(canvas) {
     for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = q.msaa; t.dispose(); }
     key.shadow.mapSize.setScalar(q.shadow); key.shadow.map?.dispose(); key.shadow.map = null;
     mirror.on.value = q.mirror ? 1 : 0; smooth.enabled = !q.msaa;
-    scale = Math.min(q.max, devicePixelRatio * q.scale); slow = fast = 0; resize();
+    scale = Math.min(most(), devicePixelRatio * q.scale); slow = fast = 0; wait = 3; resize();
   }
   addEventListener('resize', resize);
   setLevel(level, false);
   /** Resolution follows the frame rate before anything visible is switched off. */
   function govern(dt) {
     if (!auto || dt > .2) return;
-    slow = dt > 1 / 45 ? slow + dt : Math.max(0, slow - dt * 2); fast = dt < 1 / 56 ? fast + dt : 0;
-    if (slow > 1.2) { slow = 0; if (scale > .56) { scale = Math.max(.55, scale * .88); resize(); } else if (level > 0) setLevel(level - 1); }
-    else if (fast > 14 && scale < Math.min(QUALITY[level].max, devicePixelRatio)) { fast = 0; scale = Math.min(QUALITY[level].max, devicePixelRatio, scale * 1.1); resize(); }
+    slow = dt > 1 / 36 ? slow + dt : Math.max(0, slow - dt * 2); fast = dt < 1 / 54 ? fast + dt : 0;
+    const least = devicePixelRatio * .55;
+    if (slow > 1.2) { slow = 0; wait = Math.min(60, wait * 2); if (scale > least * 1.01) { scale = Math.max(least, scale * .88); resize(); } else if (level > 0) setLevel(level - 1, false); } // the player's own choice stays saved
+    else if (fast > wait && scale < most()) { fast = 0; scale = Math.min(most(), scale * 1.12); resize(); } // each slowdown makes it more careful about climbing again
   }
 
   const hideInMirror = [], plane = new THREE.Plane(), clip = new THREE.Vector4(), q4 = new THREE.Vector4(), look = new THREE.Vector3(), up = new THREE.Vector3(), pos = new THREE.Vector3(), rotM = new THREE.Matrix4();
