@@ -1,193 +1,230 @@
-// Renderer, sky, height fog, materials and the film-look post chain.
+// Renderer, night haze, materials, wet-street mirror and the film-look post chain. Tuned for 1080p on integrated graphics.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import worldGlb from '../assets/world.glb';
-import skyUrl from '../assets/sky.webp';
-import lightmapUrl from '../assets/lightmap.webp';
-import deckC from '../assets/deck_color.webp'; import deckN from '../assets/deck_normal.webp'; import deckO from '../assets/deck_orm.webp';
-import hullC from '../assets/hull_color.webp'; import hullN from '../assets/hull_normal.webp'; import hullO from '../assets/hull_orm.webp';
-import glassC from '../assets/glass_color.webp'; import glassN from '../assets/glass_normal.webp'; import glassO from '../assets/glass_orm.webp';
-import gridC from '../assets/grid_color.webp'; import gridN from '../assets/grid_normal.webp'; import gridO from '../assets/grid_orm.webp';
-import bandC from '../assets/band_color.webp'; import bandN from '../assets/band_normal.webp'; import bandO from '../assets/band_orm.webp';
+import lightBase from '../assets/light_base.webp';
+import lightUpper from '../assets/light_upper.webp';
+import lightDress from '../assets/light_dress.webp';
+import { decalSheet, screenSheet } from './decals.js';
+import { panelTextures } from './panels.js';
+import c0 from '../assets/asphalt_color.webp'; import n0 from '../assets/asphalt_normal.webp'; import r0 from '../assets/asphalt_rough.webp';
+import c1 from '../assets/floor_color.webp'; import n1 from '../assets/floor_normal.webp'; import r1 from '../assets/floor_rough.webp';
+import c2 from '../assets/brick_color.webp'; import n2 from '../assets/brick_normal.webp'; import r2 from '../assets/brick_rough.webp';
+import c3 from '../assets/corr_color.webp'; import n3 from '../assets/corr_normal.webp'; import r3 from '../assets/corr_rough.webp';
+import c4 from '../assets/shutter_color.webp'; import n4 from '../assets/shutter_normal.webp'; import r4 from '../assets/shutter_rough.webp';
+import c5 from '../assets/wall_color.webp'; import n5 from '../assets/wall_normal.webp'; import r5 from '../assets/wall_rough.webp';
+import c7 from '../assets/paint_color.webp'; import n7 from '../assets/paint_normal.webp'; import r7 from '../assets/paint_rough.webp';
+import c8 from '../assets/steel_color.webp'; import n8 from '../assets/steel_normal.webp'; import r8 from '../assets/steel_rough.webp';
+import c9 from '../assets/plastic_color.webp'; import n9 from '../assets/plastic_normal.webp'; import r9 from '../assets/plastic_rough.webp';
+import c10 from '../assets/cloth_color.webp'; import n10 from '../assets/cloth_normal.webp'; import r10 from '../assets/cloth_rough.webp';
+import c11 from '../assets/leather_color.webp'; import n11 from '../assets/leather_normal.webp'; import r11 from '../assets/leather_rough.webp';
+import c12 from '../assets/card_color.webp'; import n12 from '../assets/card_normal.webp'; import r12 from '../assets/card_rough.webp';
+import flatsC from '../assets/flats_color.webp'; import flatsG from '../assets/flats_glow.webp';
+import towerC from '../assets/tower_color.webp'; import towerG from '../assets/tower_glow.webp';
 
-export const SUN = new THREE.Vector3(-0.514, 0.7415, 0.431).normalize(); // same sun as the lightmap bake
-const SUN_GLSL = `vec3(${SUN.x.toFixed(4)}, ${SUN.y.toFixed(4)}, ${SUN.z.toFixed(4)})`;
+const SETS = { asphalt: [c0, n0, r0], floor: [c1, n1, r1], brick: [c2, n2, r2], corr: [c3, n3, r3], shutter: [c4, n4, r4], wall: [c5, n5, r5], paint: [c7, n7, r7], steel: [c8, n8, r8], plastic: [c9, n9, r9], cloth: [c10, n10, r10], leather: [c11, n11, r11], card: [c12, n12, r12] };
+/** Which scan each material wears; first match wins, anything unlisted uses the scan named before its '_'. */
+const WEARS = [[/^(paint_glass|tag|decal)$/, null], [/^(paint_steel|cloth_hair|plate.*)$/, 'steel'], [/^(paint_dark|paint_black|suit_joint)$/, 'plastic'], [/^(cloth_(boot|glove|skin)|paint_leaf)$/, 'leather'], [/^(paint|rust|band|suit|floor_b)/, 'paint'], [/^wet$/, 'asphalt']];
+const REPEAT = { paint: 2, steel: 2, plastic: 4, cloth: 2, leather: 2 }, BUMP = { paint: .3, steel: .7, plastic: .8, leather: .9, cloth: 1.2 };
+const STREET_Y = -.15;
 
-// ---------------------------------------------------------------- aerial perspective
-// Haze thickens towards the streets and warms towards the sun. The sky dome fades into the same colour.
+// ---------------------------------------------------------------- smog: magenta one way, teal the other, thicker near the street
+export const flash = { value: 0 }; // lightning
 const HAZE = `
+uniform float uFlash;
 vec3 hazeColor(vec3 d) {
-  float s = max(dot(d, ${SUN_GLSL}), 0.0);
-  return mix(vec3(0.42, 0.60, 0.82), vec3(0.98, 0.80, 0.60), 0.75 * pow(s, 3.0)) + vec3(1.0, 0.75, 0.45) * 0.35 * pow(s, 24.0);
+  float side = d.x * 0.5 + 0.5, low = exp(-max(d.y, 0.0) * 4.0);
+  vec3 c = mix(vec3(0.40, 0.33, 0.30), vec3(0.15, 0.27, 0.42), smoothstep(0.1, 0.9, side));
+  return mix(mix(vec3(0.016, 0.040, 0.120), vec3(0.085, 0.115, 0.290), smoothstep(0.62, 0.16, d.y)), c, low * low) * 0.62 + vec3(0.55, 0.62, 0.9) * uFlash * (0.25 + 0.5 * low);
 }
 float hazeAmount(vec3 rel, float camY) {
-  const float k = 0.011;
-  float dy = k * rel.y;
-  float slab = abs(dy) < 1e-3 ? 1.0 : (1.0 - exp(-dy)) / dy;
-  return 1.0 - exp(-0.00062 * exp(-k * camY) * length(rel) * slab);
+  float k = 0.03, dy = k * rel.y, slab = abs(dy) < 1e-3 ? 1.0 : (1.0 - exp(-dy)) / dy, far = max(length(rel) - 14.0, 0.0);
+  return 1.0 - exp(-0.0125 * exp(-k * max(camY, 0.0)) * far * slab);
 }`;
+THREE.UniformsLib.fog.uFlash = flash;
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogRel;\n#endif';
 THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogRel = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;\n#endif';
 THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG\n varying vec3 vFogRel;\n${HAZE}\n#endif`;
-// Haze goes in before tone mapping. The clamp keeps sun glints inside half-float range: one infinite pixel and bloom blacks out the frame.
+// the clamp keeps one stray infinite pixel from blacking out the bloom
 THREE.ShaderChunk.tonemapping_fragment = `#ifdef USE_FOG
- gl_FragColor.rgb = mix(clamp(gl_FragColor.rgb, 0.0, 40.0), hazeColor(normalize(vFogRel)), hazeAmount(vFogRel, cameraPosition.y));
+ gl_FragColor.rgb = mix(clamp(gl_FragColor.rgb, 0.0, 30.0), hazeColor(normalize(vFogRel)), hazeAmount(vFogRel, cameraPosition.y));
 #endif
 ${THREE.ShaderChunk.tonemapping_fragment}`;
 THREE.ShaderChunk.fog_fragment = '';
-export const OUTPUT = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n';
 
-// Quality level. 0: desktop. 1: phones, quarter-size textures and no multisampling. 2: no post-processing. 3: no shadows either.
-const LEVEL_KEY = 'skyline-gfx', asked = new URLSearchParams(location.search).get('gfx');
-const recall = () => { try { return Number(localStorage.getItem(LEVEL_KEY)) || 0; } catch { return 0; } };
-const remember = n => { try { localStorage.setItem(LEVEL_KEY, n); return true; } catch { return false; } };
-const startLevel = asked !== null ? Number(asked) || 0 : Math.max(recall(), matchMedia('(pointer: coarse)').matches ? 1 : 0);
-export const lite = startLevel > 0;
-
-function halve(img) {
-  const c = document.createElement('canvas');
-  c.width = img.width / 2; c.height = img.height / 2;
-  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return c;
-}
 const loadTex = (url, srgb, repeat = true) => new Promise((ok, bad) => new THREE.TextureLoader().load(url, t => {
-  if (lite) t.image = halve(t.image);
-  t.flipY = false; // glTF UV convention
+  t.flipY = false;
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = lite ? 2 : 8; }
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
   ok(t);
 }, undefined, bad));
-
-function skyDome(tex) {
-  tex.flipY = true;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.generateMipmaps = false;
-  tex.minFilter = THREE.LinearFilter;
-  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-    uniforms: { sky: { value: tex } },
-    vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.0); gl_Position.z = gl_Position.w; }',
-    fragmentShader: `uniform sampler2D sky; varying vec3 d; ${HAZE}
-      void main() {
-        vec3 v = normalize(d);
-        float c = cos(1.84656), s = sin(1.84656);
-        vec2 b = vec2(c * v.x + s * v.z, s * v.x - c * v.z);
-        vec2 uv = vec2(0.5 - atan(b.y, b.x) / 6.2831853, asin(clamp(v.y, 0.0, 1.0)) / 1.5707963);
-        vec3 col = texture2D(sky, vec2(uv.x, max(uv.y, 0.002))).rgb * 3.0;
-        gl_FragColor = vec4(mix(col, hazeColor(v), exp(-max(v.y, 0.0) * 9.0) * 0.96), 1.0);${OUTPUT}
-      }`,
-  }));
-  m.frustumCulled = false;
-  m.renderOrder = -10;
+/** Mean linear colour, so a material's own colour decides the final shade and the scan only adds detail. */
+function mean(tex, srgb = true) {
+  const c = document.createElement('canvas'); c.width = c.height = 16;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(tex.image, 0, 0, 16, 16);
+  const d = g.getImageData(0, 0, 16, 16).data, m = [0, 0, 0], col = new THREE.Color();
+  for (let i = 0; i < d.length; i += 4) { col.setRGB(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, srgb ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace); m[0] += col.r / 256; m[1] += col.g / 256; m[2] += col.b / 256; }
   return m;
 }
+
+const KEY = 'night-shift-gfx';
+export const QUALITY = [
+  { name: 'Low', scale: .65, max: .8, msaa: 0, mirror: 0, shadow: 1024 },
+  { name: 'Balanced', scale: .85, max: 1, msaa: 0, mirror: .4, shadow: 1024 },
+  { name: 'High', scale: 1, max: 1.5, msaa: 4, mirror: .5, shadow: 2048 },
+];
 
 export async function createGfx(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMapping = THREE.NoToneMapping; // graded in the last pass
-  const problems = [];
-  renderer.debug.onShaderError = (gl, program, vs, fs) => problems.push((gl.getShaderInfoLog(fs) || gl.getShaderInfoLog(vs) || gl.getProgramInfoLog(program) || 'link failed').slice(0, 160));
-  canvas.addEventListener('webglcontextlost', () => {
-    problems.push('the browser took back graphics memory');
-    // Losing it in the background is routine. Losing it in view means we asked for too much, so come back lighter.
-    const heavy = !document.hidden, again = () => location.reload();
-    if (!heavy) return document.addEventListener('visibilitychange', again, { once: true });
-    if (level >= 3 || asked !== null || !remember(Math.max(level, startLevel) + 1)) return fail();
-    setTimeout(again, 300);
-  });
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 4000);
-  scene.fog = new THREE.FogExp2(0xffffff, 1); // switches USE_FOG on; the maths is ours
+  renderer.toneMapping = THREE.NoToneMapping;
+  const gl = renderer.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info'), gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown';
+  const asked = new URLSearchParams(location.search).get('gfx');
+  let level = asked !== null ? +asked : Number(localStorage.getItem(KEY) ?? (/nvidia|geforce|rtx|radeon rx|apple m/i.test(gpu) ? 2 : 1));
+  if (!(level >= 0 && level <= 2)) level = 1;
+  // losing the context means the GPU ran out of room: come back lighter
+  canvas.addEventListener('webglcontextlost', () => { if (!document.hidden && level > 0) try { localStorage.setItem(KEY, level - 1); } catch { /* private mode */ } setTimeout(() => location.reload(), 400); });
 
-  const names = { deck: [deckC, deckN, deckO], hull: [hullC, hullN, hullO], glass: [glassC, glassN, glassO], grid: [gridC, gridN, gridO], band: [bandC, bandN, bandO] };
-  const [gltf, sky, lightMap, ...sets] = await Promise.all([
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 16 / 9, .2, 900);
+  scene.fog = new THREE.FogExp2(0, 1); // switches USE_FOG on; the maths is ours
+  const names = Object.keys(SETS);
+  const [gltf, lmBase, lmUpper, lmDress, fc, fg, tc, tg, ...packs] = await Promise.all([
     new GLTFLoader().parseAsync(worldGlb.buffer.slice(worldGlb.byteOffset, worldGlb.byteOffset + worldGlb.byteLength), ''),
-    loadTex(skyUrl, true, false), loadTex(lightmapUrl, true, false),
-    ...Object.values(names).map(u => Promise.all(u.map(x => loadTex(x, false)))),
+    loadTex(lightBase, true, false), loadTex(lightUpper, true, false), loadTex(lightDress, true, false), loadTex(flatsC, true), loadTex(flatsG, true), loadTex(towerC, true), loadTex(towerG, true),
+    ...names.map(n => Promise.all(SETS[n].map((u, i) => loadTex(u, i === 0)))),
   ]);
-  const tex = Object.fromEntries(Object.keys(names).map((k, i) => [k, sets[i]]));
+  const tex = Object.fromEntries(names.map((n, i) => [n, packs[i]]));
+  Object.assign(tex, panelTextures(tex));
+  const avg = Object.fromEntries(names.map(n => [n, [mean(tex[n][0])[1], mean(tex[n][2], false)[1]]]));
+  for (const n in REPEAT) for (const t of tex[n]) t.repeat.setScalar(REPEAT[n]);
+  lmBase.channel = lmUpper.channel = lmDress.channel = 1;
 
-  const dome = skyDome(sky);
-  scene.add(dome);
-  const envScene = new THREE.Scene();
-  envScene.add(dome.clone());
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(envScene, 0, 0.1, 10).texture;
-  pmrem.dispose();
+  // ---------------------------------------------------------------- street mirror
+  const mirror = { target: new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), cam: new THREE.PerspectiveCamera(), matrix: { value: new THREE.Matrix4() }, on: { value: 0 }, time: { value: 0 }, rain: { value: .5 }, map: { value: null } };
+  mirror.map.value = mirror.target.texture;
+  const mats = {}, wets = [], sheet = decalSheet(), screens = screenSheet();
+  const WET = `
+    float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+    vec2 ripple(vec2 p, float t) { // drops landing in a jittered grid
+      vec2 sum = vec2(0.0);
+      for (int k = 0; k < 2; k++) {
+        vec2 q = p * (1.7 + float(k) * 1.3) + float(k) * 7.3, id = floor(q); float r = h21(id), a = fract(t * (0.9 + r * 0.5) + r * 9.0);
+        vec2 d = fract(q) - 0.5 - (vec2(h21(id + 3.1), h21(id + 8.7)) - 0.5) * 0.4; float l = length(d);
+        sum += d / max(l, 1e-3) * sin(36.0 * (l - a * 0.5)) * smoothstep(0.09, 0.0, abs(l - a * 0.5)) * (1.0 - a);
+      }
+      return sum;
+    }`;
 
-  const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.86, 0.66), 8);
-  sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(lite ? 1024 : 2048);
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.09;
-  Object.assign(sun.shadow.camera, { left: -52, right: 52, top: 52, bottom: -52, near: 1, far: 320 });
-  scene.add(sun, sun.target);
-
-  // ---------------------------------------------------------------- materials, keyed by the names given in Blender
-  const mats = {};
-  lightMap.channel = 1;
   function dress(src, lit) {
-    const key = src.name + (lit ? ':lm' : '');
+    const key = src.name + (lit ? lit.name : '');
     if (mats[key]) return mats[key];
-    const set = src.name.split('_')[0];
+    const [set] = src.name.split('_');
     let m;
-    if (set === 'glow' || set === 'tier') {
-      m = new THREE.MeshBasicMaterial({ color: src.color.clone().multiplyScalar(set === 'tier' ? 1 : 4) });
+    if (set === 'glow') m = new THREE.MeshBasicMaterial({ color: src.color.clone().multiplyScalar({ glow_screen: 1.5, glow_soft: .55, glow_white: 2.4, glow_cool: 2.2, glow_thrust: 2.8 }[src.name] || 1.75), map: src.name === 'glow_screen' ? screens : null });
+    else if (set === 'flats' || set === 'tower') {
+      const [c, g] = set === 'flats' ? [fc, fg] : [tc, tg];
+      m = new THREE.MeshStandardMaterial({ map: c, emissiveMap: g, emissive: 0xffffff, emissiveIntensity: .8, roughness: .7, metalness: 0, envMapIntensity: .55 });
     } else {
       m = new THREE.MeshStandardMaterial({ color: src.color, roughness: src.roughness, metalness: src.metalness });
-      const t = tex[set];
+      const wears = WEARS.find(([re]) => re.test(src.name)), name = wears ? wears[1] : set, t = tex[name];
       if (t) {
         [m.map, m.normalMap, m.roughnessMap] = t;
-        m.metalnessMap = t[2];
-        const facade = set === 'glass' || set === 'grid' || set === 'band';
-        m.roughness = facade ? 1 : src.roughness * 1.6;
-        m.metalness = facade ? 1 : src.metalness;
-        if (!facade) m.metalnessMap = null;
-        if (facade) m.envMapIntensity = 1.25;
+        m.userData.tint = 1 / avg[name][0]; m.color.multiplyScalar(m.userData.tint);
+        m.roughness = src.roughness / avg[name][1];
+        m.normalScale.setScalar(BUMP[name] || 1.2);
       }
-      if (lit) {
-        // The bake already holds sky light, bounce and neon spill, so use it alone for diffuse and dim its reflections in the creases.
-        m.lightMap = lightMap;
-        m.lightMapIntensity = 4 * Math.PI;
-        m.onBeforeCompile = s => {
-          s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-            irradiance = texture2D(lightMap, vLightMapUv).rgb * lightMapIntensity;
-            radiance *= clamp(dot(texture2D(lightMap, vLightMapUv).rgb, vec3(2.2)), 0.05, 1.0);`);
-        };
-      }
+      if (set === 'decal') { m.map = sheet; m.transparent = true; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; }
+      if (/^(suit|paint|plate|rust|band)$/.test(set)) m.envMapIntensity = 1.2;
+    }
+    if (lit && m.isMeshStandardMaterial) {
+      m.lightMap = lit; m.lightMapIntensity = 3 * Math.PI; // RANGE in build_assets.py
+      m.onBeforeCompile = s => {
+        // the bake already holds all the bounced light, so use it alone for diffuse and let it dim reflections in dark corners
+        s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+          vec3 baked = texture2D(lightMap, vLightMapUv).rgb; 
+          // baked light has no direction, so bumps are shaded as if it came from up and in front
+          vec3 from = normalize((viewMatrix * vec4(0.45, 0.70, 0.55, 0.0)).xyz);
+          irradiance = baked * lightMapIntensity * clamp(1.0 + 1.7 * (dot(normal, from) - dot(nonPerturbedNormal, from)), 0.25, 1.9);
+          radiance *= clamp(dot(baked, vec3(3.0)), 0.06, 1.0);`);
+        if (set !== 'wet') return;
+        Object.assign(s.uniforms, { uMirror: mirror.map, uMirrorM: mirror.matrix, uMirrorOn: mirror.on, uTime: mirror.time, uRain: mirror.rain });
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uMirrorM; varying vec4 vMir; varying vec3 vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 wp = modelMatrix * vec4(transformed, 1.0); vW = wp.xyz; vMir = uMirrorM * wp;');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uMirror; uniform float uMirrorOn, uTime, uRain; varying vec4 vMir; varying vec3 vW;${WET}`)
+          .replace('#include <opaque_fragment>', `
+          float pud = 0.55;
+          vec3 vd = normalize(cameraPosition - vW); float fr = 0.05 + 0.95 * pow(1.0 - max(vd.y, 0.0), 4.0);
+          vec2 wob = (normal.xy - geometryNormal.xy) * (1.0 - pud) * 0.05 + ripple(vW.xz, uTime) * 0.010 * uRain * pud;
+          vec2 muv = vMir.xy / vMir.w + wob; float lod = mix(3.6, 0.6, pud);
+          vec3 refl = vec3(0.0);
+          for (int i = -2; i <= 2; i++) refl += texture2D(uMirror, muv + vec2(0.0, float(i) * mix(0.022, 0.003, pud)), lod).rgb;
+          refl = min(refl / 5.0, vec3(6.0)) * uMirrorOn;
+          outgoingLight = outgoingLight * mix(1.0, 0.45, pud) + refl * mix(0.30, 1.0, pud) * clamp(fr * 4.2, 0.0, 0.95);
+          #include <opaque_fragment>`);
+      };
+      m.customProgramCacheKey = () => (set === 'wet' ? 'wet' : 'lit');
     }
     m.name = src.name;
     return (mats[key] = m);
   }
+  lmBase.name = 'base'; lmDress.name = 'dress'; lmUpper.name = 'upper';
   const models = {};
   for (const o of [...gltf.scene.children]) {
     models[o.name] = o;
+    const lit = o.name === 'base' ? lmBase : o.name === 'dress' ? lmDress : /^(room_|level|roof)/.test(o.name) ? lmUpper : null;
     o.traverse(c => {
       if (!c.isMesh) return;
-      c.material = dress(c.material, o.name === 'hub');
-      c.castShadow = c.receiveShadow = !c.material.isMeshBasicMaterial;
+      c.material = dress(c.material, lit);
+      c.receiveShadow = !c.material.isMeshBasicMaterial;
+      c.castShadow = c.receiveShadow && !lit && o.name !== 'city';
+      if (c.isSkinnedMesh) c.frustumCulled = false;
+      if (c.material.name === 'wet') { wets.push(c); }
     });
   }
 
+  // ---------------------------------------------------------------- sky and light
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { uFlash: flash, uTime: mirror.time },
+    vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.0); gl_Position.z = gl_Position.w; }',
+    fragmentShader: `varying vec3 d; uniform float uTime; ${HAZE} ${WET}
+      void main() { vec3 v = normalize(d); vec2 p = v.xz / max(v.y + 0.18, 0.08); float n = vn(p * 1.3 + uTime * 0.01) * 0.55 + vn(p * 3.1 - uTime * 0.014) * 0.3 + vn(p * 7.0) * 0.15;
+        float cloud = smoothstep(0.50, 0.68, vn(vec2(v.x / (abs(v.z) + 0.2) * 1.6, v.y * 15.0) + uTime * 0.004) * 0.7 + n * 0.3) * smoothstep(0.02, 0.14, v.y) * smoothstep(0.75, 0.3, v.y); // airbrushed bands of evening cloud
+        vec3 c = mix(hazeColor(v), vec3(0.34, 0.42, 0.52) * 0.7, cloud * 0.35);
+        vec2 st = floor(v.xy / max(-v.z, 0.05) * 260.0); c += vec3(0.8, 0.9, 1.0) * step(0.9965, h21(st)) * step(v.z, 0.0) * smoothstep(0.10, 0.4, v.y) * h21(st + 3.0) * 0.8;
+        // a ringed planet, lit from the left
+        vec2 q = (v.xy / max(-v.z, 0.05) - vec2(0.27, 0.26)) / 0.115; float r = length(q), on = step(v.z, 0.0);
+        vec2 e = mat2(0.94, 0.34, -0.34, 0.94) * q; float ring = length(vec2(e.x, e.y * 4.6)), band = smoothstep(1.35, 1.4, ring) * smoothstep(2.25, 2.2, ring) * (0.55 + 0.45 * sin(ring * 34.0));
+        vec3 nrm = vec3(q, sqrt(max(1.0 - r * r, 0.0))); float lit = pow(max(dot(nrm, normalize(vec3(-0.75, 0.35, 0.55))), 0.0), 0.8);
+        vec3 body = mix(vec3(0.95, 0.52, 0.34), vec3(0.80, 0.74, 0.80), 0.5 + 0.5 * sin(e.y * 9.0 + sin(e.x * 3.0) * 0.5)) * lit * 0.75;
+        c = mix(c, c * 0.35 + body, smoothstep(1.0, 0.985, r) * on); c = mix(c, vec3(0.62, 0.66, 0.85) * 0.75, band * 0.65 * on * (1.0 - step(r, 1.0) * step(0.0, e.y))); + vec3(0.6, 0.7, 1.0) * uFlash * n * n * 1.2; gl_FragColor = vec4(c, 1.0); }`,
+  }));
+  sky.frustumCulled = false; sky.renderOrder = -10;
+  scene.add(sky);
+  // one shadow lamp over the floor; the bake does the rest. Two coloured lamps give people and vehicles their neon edges
+  const key = new THREE.SpotLight(0xe2efff, 85, 26, .86, .85, 1.7);
+  key.position.set(1.2, 9.5, 6.5); key.target.position.set(1.2, 0, -.8); key.castShadow = true;
+  key.shadow.mapSize.setScalar(QUALITY[level].shadow); key.shadow.bias = -.0006; key.shadow.normalBias = .025; key.shadow.camera.near = 3; key.shadow.camera.far = 20;
+  const pink = new THREE.PointLight(0xffc08a, 11, 15, 1.8), cyan = new THREE.PointLight(0x58c8ff, 24, 15, 1.8);
+  pink.position.set(9.5, 3.2, 5.5); cyan.position.set(-6.5, 3.0, 5.5);
+  scene.add(key, key.target, pink, cyan);
+
   // ---------------------------------------------------------------- post
-  // from level 2 on, frames go straight to the screen, for GPUs that can't draw to float buffers
-  let level = startLevel;
-  if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) level = Math.max(level, 2);
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: level ? 0 : 4 }));
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: QUALITY[level].msaa });
+  const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.24, 0.6, 2.1);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), .20, .6, 1.1);
   composer.addPass(bloom);
   const grade = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, sunPos: { value: new THREE.Vector3() }, time: { value: 0 }, aspect: { value: 1 }, speed: { value: 0 }, fade: { value: 1 }, flash: { value: 0 }, exposure: { value: 0.62 } },
+    uniforms: { tDiffuse: { value: null }, time: { value: 0 }, fade: { value: 0 }, bars: { value: 0 }, exposure: { value: 1.5 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform sampler2D tDiffuse; uniform vec3 sunPos; uniform float time, aspect, speed, fade, flash, exposure; varying vec2 vUv;
+      uniform sampler2D tDiffuse; uniform float time, fade, bars, exposure; varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       vec3 aces(vec3 c) { // Stephen Hill's fit
         c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c;
@@ -195,149 +232,79 @@ export async function createGfx(canvas) {
         return clamp(mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * c, 0.0, 1.0);
       }
       void main() {
-        vec2 c = vUv - 0.5;
-        float r2 = dot(c, c);
-        vec2 ca = c * r2 * (0.006 + 0.03 * speed);
+        vec2 c = vUv - 0.5; float r2 = dot(c, c); vec2 ca = c * r2 * 0.0025;
         vec3 col = vec3(texture2D(tDiffuse, vUv + ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - ca).b);
-        if (speed > 0.01) {
-          vec3 b = vec3(0.0);
-          for (int i = 1; i <= 6; i++) b += texture2D(tDiffuse, vUv - c * float(i) * 0.012 * speed * smoothstep(0.02, 0.2, r2)).rgb;
-          col = mix(col, b / 6.0, 0.8);
-        }
-        if (sunPos.z > 0.0) { // shafts: march towards the sun, keeping only sky-bright samples
-          vec2 stp = (sunPos.xy - vUv) / 14.0; vec2 p = vUv + stp * hash(vUv + time); vec3 g = vec3(0.0); float w = 1.0;
-          for (int i = 0; i < 13; i++) { vec3 s = texture2D(tDiffuse, clamp(p, 0.001, 0.999)).rgb; g += min(s, vec3(4.0)) * smoothstep(1.1, 2.6, max(s.r, s.g)) * w; w *= 0.93; p += stp; }
-          col += g * vec3(1.0, 0.86, 0.66) * 0.013 * sunPos.z;
-        }
-        col = aces(col * exposure * 1.75);
+        col = aces(col * exposure);
         float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        col = mix(vec3(l), col, 1.22);
-        col = mix(col, col * col * (3.0 - 2.0 * col), 0.35);                                   // saturation
-        col += (vec3(-0.012, 0.004, 0.020) * (1.0 - l) + vec3(0.020, 0.004, -0.030) * l); // teal shadows, warm lights
-        col *= 1.0 - 0.75 * r2 * r2 * 2.2 - 0.22 * r2;
+        col = mix(vec3(l), col, 1.10);
+        col += vec3(-0.002, 0.004, 0.014) * (1.0 - l) + vec3(0.006, 0.002, -0.004) * l;
+        col *= 1.0 - 0.6 * r2 * r2 - 0.18 * r2;
         col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
-        col += (hash(vUv * 917.0 + fract(time)) - 0.5) * 0.018;
-        gl_FragColor = vec4(mix(col, vec3(1.0), flash) * fade, 1.0);
+        col += (hash(vUv * 917.0 + fract(time)) - 0.5) * 0.022;
+        col *= fade * step(bars, vUv.y) * step(bars, 1.0 - vUv.y);
+        gl_FragColor = vec4(col, 1.0);
       }`,
   });
   composer.addPass(grade);
+  const smooth = new FXAAPass(); // stands in for multisampling, which costs integrated graphics more than everything else together
+  composer.addPass(smooth);
 
-  // ---------------------------------------------------------------- resolution follows the frame rate
-  let scale = Math.min(devicePixelRatio, lite ? 1 : 1.5), slow = 0, fast = 0, auto = true;
+  let scale = 1, slow = 0, fast = 0, auto = true;
   function resize() {
-    const w = innerWidth, h = innerHeight;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    renderer.setPixelRatio(scale);
-    renderer.setSize(w, h, false);
-    composer.setPixelRatio(scale);
-    composer.setSize(w, h);
-    grade.uniforms.aspect.value = w / h;
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    renderer.setPixelRatio(scale); renderer.setSize(innerWidth, innerHeight, false); composer.setPixelRatio(scale); composer.setSize(innerWidth, innerHeight);
+    const k = QUALITY[level].mirror || .02; mirror.target.setSize(Math.max(8, Math.round(innerWidth * k)), Math.max(8, Math.round(innerHeight * k)));
+  }
+  function setLevel(n, save = true) {
+    level = n; const q = QUALITY[n];
+    if (save) try { localStorage.setItem(KEY, n); } catch { /* private mode */ }
+    for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = q.msaa; t.dispose(); }
+    key.shadow.mapSize.setScalar(q.shadow); key.shadow.map?.dispose(); key.shadow.map = null;
+    mirror.on.value = q.mirror ? 1 : 0; smooth.enabled = !q.msaa;
+    scale = Math.min(q.max, devicePixelRatio * q.scale); slow = fast = 0; resize();
   }
   addEventListener('resize', resize);
-  resize();
+  setLevel(level, false);
+  /** Resolution follows the frame rate before anything visible is switched off. */
   function govern(dt) {
-    if (!auto) return;
-    slow = dt > 1 / 38 ? slow + dt : Math.max(0, slow - dt);
-    fast = dt < 1 / 57 ? fast + dt : 0;
-    if (slow > 1.5 && scale > 0.6) { scale = Math.max(0.6, scale * 0.85); slow = 0; resize(); }
-    else if (slow > 3 && sun.shadow.mapSize.x > 1024) { sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; bloom.enabled = true; slow = 0; }
-    else if (fast > 12 && scale < Math.min(devicePixelRatio, lite ? 1.25 : 1.5)) { scale = Math.min(devicePixelRatio, lite ? 1.25 : 1.5, scale * 1.12); fast = 0; resize(); }
+    if (!auto || dt > .2) return;
+    slow = dt > 1 / 45 ? slow + dt : Math.max(0, slow - dt * 2); fast = dt < 1 / 56 ? fast + dt : 0;
+    if (slow > 1.2) { slow = 0; if (scale > .56) { scale = Math.max(.55, scale * .88); resize(); } else if (level > 0) setLevel(level - 1); }
+    else if (fast > 14 && scale < Math.min(QUALITY[level].max, devicePixelRatio)) { fast = 0; scale = Math.min(QUALITY[level].max, devicePixelRatio, scale * 1.1); resize(); }
   }
 
-  function setLevel(n) {
-    level = n;
-    if (n) for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = 0; t.dispose(); }
-    renderer.toneMapping = n > 1 ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-    renderer.toneMappingExposure = 0.65;
-    sun.castShadow = n < 3;
-    canvas.style.filter = n > 1 ? 'saturate(1.15) contrast(1.05)' : '';
+  const hideInMirror = [], plane = new THREE.Plane(), clip = new THREE.Vector4(), q4 = new THREE.Vector4(), look = new THREE.Vector3(), up = new THREE.Vector3(), pos = new THREE.Vector3(), rotM = new THREE.Matrix4();
+  function drawMirror() {
+    const c = mirror.cam;
+    camera.updateMatrixWorld(); pos.setFromMatrixPosition(camera.matrixWorld); rotM.extractRotation(camera.matrixWorld);
+    look.set(0, 0, -1).applyMatrix4(rotM).add(pos); up.set(0, 1, 0).applyMatrix4(rotM);
+    c.position.set(pos.x, 2 * STREET_Y - pos.y, pos.z); look.y = 2 * STREET_Y - look.y; c.up.set(up.x, -up.y, up.z); c.lookAt(look); c.updateMatrixWorld(); c.projectionMatrix.copy(camera.projectionMatrix);
+    mirror.matrix.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
+    // oblique near plane, so nothing under the street gets in
+    plane.setFromNormalAndCoplanarPoint(up.set(0, 1, 0), pos.set(0, STREET_Y, 0)).applyMatrix4(c.matrixWorldInverse);
+    clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+    const p = c.projectionMatrix, e = p.elements;
+    q4.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+    clip.multiplyScalar(2 / clip.dot(q4)); e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1 - .003; e[14] = clip.w;
+    const vis = [...wets, ...hideInMirror].map(o => [o, o.visible]); for (const [o] of vis) o.visible = false;
+    const sh = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+    sky.position.copy(c.position); renderer.setRenderTarget(mirror.target); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(null);
+    renderer.shadowMap.autoUpdate = sh; for (const [o, v] of vis) o.visible = v;
   }
-  setLevel(level);
-  /** True when the frame just drawn is near-black or one flat colour. Grading tints an empty frame navy, so compare per channel. */
-  function blank() {
-    const gl = renderer.getContext(), px = new Uint8Array(4);
-    const lo = [255, 255, 255], hi = [0, 0, 0];
-    for (let i = 0; i < 24; i++) {
-      gl.readPixels(Math.floor(gl.drawingBufferWidth * (0.08 + 0.84 * ((i * 0.618) % 1))), Math.floor(gl.drawingBufferHeight * (0.15 + 0.7 * i / 23)), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], px[c]); hi[c] = Math.max(hi[c], px[c]); }
-    }
-    return Math.max(...hi) < 60 || Math.max(...hi.map((h, c) => h - lo[c])) < 20;
-  }
-  // read now: a lost context answers nothing
-  const gl0 = renderer.getContext(), gpuInfo = gl0.getExtension('WEBGL_debug_renderer_info');
-  const gpu = `${gpuInfo ? gl0.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL) : 'GPU name hidden'}. max texture ${gl0.getParameter(gl0.MAX_TEXTURE_SIZE)}`;
-  let sinceCheck = 0, failed = false, seen = 'not checked yet';
-  function report() {
-    return [gpu, `quality ${level}`, `${canvas.width}x${canvas.height} on ${innerWidth}x${innerHeight}`, gl0.isContextLost() ? 'context lost' : `frame ${seen}`, ...problems].join('. ');
-  }
-  function fail() {
-    if (failed) return;
-    failed = true;
-    const p = document.createElement('p');
-    p.id = 'gfxfail';
-    p.textContent = `This device can't draw the game. ${report()}`;
-    document.body.append(p);
-  }
-  function selfTest(dt) { // must run in the same task as the draw, before the browser clears the buffer
-    if (failed || renderer.getContext().isContextLost() || grade.uniforms.fade.value < 1 || grade.uniforms.flash.value > 0 || (sinceCheck += dt) < 1) return;
-    sinceCheck = 0;
-    seen = blank() ? 'blank' : 'ok';
-    if (seen === 'ok') return;
-    if (level < 3) return setLevel(level + 1);
-    fail();
-  }
-
-  const v = new THREE.Vector3(), fwd = new THREE.Vector3();
-  function render(dt, focus) {
-    if (canvas.width !== Math.floor(innerWidth * scale) || canvas.height !== Math.floor(innerHeight * scale)) resize(); // some phones never fire resize
+  function render(dt) {
     govern(dt);
-    dome.position.copy(camera.position);
-    // snap the shadow frustum to texels so edges don't crawl as the focus moves
-    const step = 104 / sun.shadow.mapSize.x * 4;
-    v.set(Math.round(focus.x / step) * step, Math.round(focus.y / step) * step, Math.round(focus.z / step) * step);
-    sun.target.position.copy(v);
-    sun.position.copy(v).addScaledVector(SUN, 160);
-    camera.updateMatrixWorld();
-    camera.getWorldDirection(fwd);
-    const face = fwd.dot(SUN);
-    v.copy(camera.position).addScaledVector(SUN, 1000).project(camera);
-    grade.uniforms.sunPos.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, THREE.MathUtils.smoothstep(face, 0.25, 0.8));
-    grade.uniforms.time.value = (grade.uniforms.time.value + dt) % 10;
-    if (level > 1) { renderer.render(scene, camera); canvas.style.opacity = grade.uniforms.fade.value; } else composer.render(dt);
-    selfTest(dt);
+    mirror.time.value += dt; grade.uniforms.time.value = (grade.uniforms.time.value + dt) % 10;
+    if (QUALITY[level].mirror) drawMirror();
+    sky.position.copy(camera.position);
+    composer.render(dt);
   }
-  return { get level() { return level; }, report, renderer, scene, camera, models, mats, tex, sun, look: grade.uniforms, render, fixScale(s) { auto = false; scale = s; resize(); } };
-}
-
-/** One InstancedMesh per material of a model, driven as a unit. */
-export class Swarm {
-  constructor(scene, model, count, { shadow = true, tint = null } = {}) {
-    model.updateMatrixWorld(true);
-    const inv = model.matrixWorld.clone().invert();
-    this.parts = [];
-    model.traverse(c => {
-      if (!c.isMesh) return;
-      const g = c.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, c.matrixWorld));
-      const m = new THREE.InstancedMesh(g, c.material, count);
-      m.castShadow = shadow && c.castShadow;
-      m.receiveShadow = c.receiveShadow;
-      m.frustumCulled = false;
-      if (tint && tint.test(c.material.name)) { this.tinted = this.tinted || []; this.tinted.push(m); }
-      this.parts.push(m);
-      scene.add(m);
-    });
-    this.count = 0;
-    this.max = count;
+  /** Capture the garage itself as the light that falls on people, boxes and vehicles. */
+  function probe() {
+    const cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(.2, 200, cube), pm = new THREE.PMREMGenerator(renderer);
+    cam.position.set(1.5, 1.7, 2.6); scene.add(cam); sky.position.copy(cam.position);
+    key.visible = false; cam.update(renderer, scene); key.visible = true;
+    scene.environment?.dispose?.(); scene.environment = pm.fromCubemap(cube.texture).texture; scene.environmentIntensity = 1.5;
+    scene.remove(cam); cube.dispose(); pm.dispose();
   }
-  begin() { this.count = 0; }
-  add(matrix, color) {
-    if (this.count >= this.max) return;
-    for (const p of this.parts) p.setMatrixAt(this.count, matrix);
-    if (color) for (const p of this.tinted) p.setColorAt(this.count, color);
-    this.count++;
-  }
-  end() {
-    for (const p of this.parts) { p.count = this.count; p.instanceMatrix.needsUpdate = true; if (p.instanceColor) p.instanceColor.needsUpdate = true; }
-  }
+  return { renderer, scene, camera, models, mats, tex, key, pink, cyan, look: grade.uniforms, rain: mirror.rain, time: mirror.time, hideInMirror, probe, render, gpu, setLevel, get level() { return level; }, get scale() { return scale; }, fix(s) { auto = false; scale = s; resize(); } };
 }

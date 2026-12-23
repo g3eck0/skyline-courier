@@ -1,89 +1,31 @@
-// All sound is synthesised: a sequenced score plus one-shot effects.
-let ctx, master, music, noise, step = 0, next = 0, level = 0.4, on = true;
-
-export function unlock() {
-  if (ctx) return ctx.resume();
-  ctx = new AudioContext();
-  master = ctx.createDynamicsCompressor();
-  const out = ctx.createGain();
-  out.gain.value = 0.7;
-  master.connect(out).connect(ctx.destination);
-  music = ctx.createGain();
-  music.gain.value = 0.42;
-  music.connect(master);
-  noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-  const d = noise.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  next = ctx.currentTime + 0.1;
-  setInterval(schedule, 60);
-}
-export const setIntensity = v => { level = v; };
-export function toggleSound() { on = !on; if (ctx) on ? ctx.resume() : ctx.suspend(); return on; }
-
-const hz = n => 440 * 2 ** ((n - 69) / 12);
-function tone(freq, at, len, { type = 'sine', gain = 0.2, to, cut, bus = master, attack = 0.005 } = {}) {
-  const o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = type;
-  o.frequency.setValueAtTime(freq, at);
-  if (to) o.frequency.exponentialRampToValueAtTime(to, at + len);
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.linearRampToValueAtTime(gain, at + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + len);
-  let tail = o;
-  if (cut) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; tail = o.connect(f); }
-  tail.connect(g).connect(bus);
-  o.start(at);
-  o.stop(at + len + 0.05);
-}
-function hiss(at, len, { from = 800, to = 800, q = 1, gain = 0.2, type = 'bandpass', bus = master, attack = 0.01 } = {}) {
-  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  s.buffer = noise;
-  s.loop = true;
-  f.type = type; f.Q.value = q;
-  f.frequency.setValueAtTime(from, at);
-  f.frequency.exponentialRampToValueAtTime(to, at + len);
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.linearRampToValueAtTime(gain, at + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + len);
-  s.connect(f).connect(g).connect(bus);
-  s.start(at, Math.random());
-  s.stop(at + len + 0.05);
-}
-
-// D minor to B flat, F, C: wide pads, a pulsing bass and an arpeggio that thickens as the shift heats up
-const CHORDS = [[50, 57, 62, 65, 69], [46, 53, 62, 65, 70], [53, 57, 60, 65, 72], [48, 55, 60, 64, 67]];
-function schedule() {
-  if (ctx.state !== 'running') return;
-  if (next < ctx.currentTime - 0.5) next = ctx.currentTime + 0.05;
-  const beat = 60 / 112 / 4;
-  while (next < ctx.currentTime + 0.2) {
-    const bar = Math.floor(step / 32) % 4, s = step % 32, ch = CHORDS[bar], t = next;
-    if (s === 0) for (const n of ch) { tone(hz(n), t, beat * 34, { type: 'sawtooth', gain: 0.035, cut: 500 + 900 * level, bus: music, attack: 0.7 }); tone(hz(n) * 1.004, t, beat * 34, { type: 'sawtooth', gain: 0.03, cut: 450 + 700 * level, bus: music, attack: 0.9 }); }
-    if (s % 4 === 2 || (level > 0.6 && s % 4 === 3)) tone(hz(ch[0] - 12), t, beat * 1.8, { type: 'square', gain: 0.10, cut: 260 + 500 * level, bus: music });
-    if (level > 0.3) tone(hz(ch[1 + ((step * 3) % 4)] + (s % 8 > 4 ? 12 : 0)), t, beat * 2.4, { type: 'triangle', gain: 0.035 + 0.05 * level, bus: music });
-    if (level > 0.45 && s % 8 === 0) tone(150, t, 0.28, { to: 38, gain: 0.55, bus: music });
-    if (level > 0.45 && s % 16 === 8) hiss(t, 0.2, { from: 1900, to: 900, gain: 0.2, bus: music });
-    if (level > 0.55 && s % 2 === 0) hiss(t, 0.04, { from: 8000, to: 9000, gain: 0.06, type: 'highpass', bus: music });
-    next += beat;
-    step++;
-  }
-}
-
-const FX = {
-  pick: t => { tone(520, t, 0.09, { type: 'square', gain: 0.08 }); tone(780, t + 0.06, 0.12, { type: 'square', gain: 0.07 }); },
-  place: t => { tone(110, t, 0.16, { to: 60, gain: 0.5 }); tone(660, t + 0.04, 0.2, { gain: 0.12 }); },
-  route: t => { hiss(t, 0.7, { from: 300, to: 2600, q: 5, gain: 0.25 }); tone(220, t, 0.6, { to: 660, gain: 0.06, type: 'sawtooth', cut: 1200 }); },
-  call: t => { tone(440, t, 0.1, { gain: 0.12 }); tone(587, t + 0.1, 0.16, { gain: 0.12 }); },
-  dock: t => { hiss(t, 0.5, { from: 1800, to: 200, gain: 0.2 }); tone(90, t, 0.3, { to: 50, gain: 0.35 }); },
-  launch: t => { hiss(t, 1.9, { from: 180, to: 3800, q: 0.8, gain: 0.45, attack: 0.25 }); tone(60, t, 1.6, { to: 190, type: 'sawtooth', gain: 0.22, cut: 700, attack: 0.2 }); },
-  paid: t => [659, 784, 988, 1319].forEach((f, i) => tone(f, t + i * 0.07, 0.35, { type: 'triangle', gain: 0.16 })),
-  bad: t => { tone(196, t, 0.22, { type: 'sawtooth', gain: 0.16, cut: 900 }); tone(147, t + 0.18, 0.4, { type: 'sawtooth', gain: 0.16, cut: 900 }); },
-  hit: t => { hiss(t, 0.45, { from: 900, to: 90, gain: 0.7, type: 'lowpass' }); tone(120, t, 0.35, { to: 35, gain: 0.6 }); },
-  alert: t => [880, 660, 880].forEach((f, i) => tone(f, t + i * 0.13, 0.12, { type: 'square', gain: 0.07, cut: 2500 })),
-  boom: t => { tone(82, t, 2.4, { to: 27, gain: 0.95 }); hiss(t, 1.8, { from: 420, to: 45, gain: 0.7, type: 'lowpass' }); tone(hz(38), t, 3, { type: 'sawtooth', gain: 0.16, cut: 330 }); },
-  rise: t => hiss(t, 2.4, { from: 200, to: 6000, q: 2, gain: 0.25, attack: 2.2 }),
-  whoosh: t => hiss(t, 0.9, { from: 2400, to: 160, q: 1.2, gain: 0.4, attack: 0.22 }),
-  ui: t => tone(740, t, 0.05, { type: 'square', gain: 0.05 }),
-  step: t => hiss(t, 0.05, { from: 700, to: 300, gain: 0.07 }),
+// All sound is synthesised: rain bed, city hum, a slow synth line, and one-shots.
+let ac, master, noise, rainGain, musicGain;
+const env = (g, t, a, peak, d) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + d); };
+function hiss(t, d, peak, type, f0, f1, q = 1) { const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + d); env(g, t, Math.min(.05, d * .2), peak, d); s.connect(f).connect(g).connect(master); s.start(t, Math.random()); s.stop(t + d + .1); }
+function tone(t, d, peak, type, f0, f1 = f0, out = master) { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d); env(g, t, .008, peak, d); o.connect(g).connect(out); o.start(t); o.stop(t + d + .1); }
+const big = { S: 0, M: 1, L: 2, XL: 3 };
+const play = {
+  thud: (t, k) => { const b = big[k]; tone(t, .16 + b * .06, .16 + b * .09, 'sine', 130 - b * 22, 42); hiss(t, .08, .10 + b * .03, 'lowpass', 1400 - b * 250, 300); },
+  drop: (t, k) => { const b = big[k]; tone(t, .10, .10 + b * .04, 'sine', 170 - b * 24, 60); hiss(t, .06, .07, 'lowpass', 1800, 400); },
+  grab: (t, k) => { hiss(t, .09, .05, 'bandpass', 1600, 900, 1.5); if (big[k] > 1) tone(t, .35, .05, 'sawtooth', 70, 210); },
+  arrive: t => { hiss(t, 3.6, .11, 'lowpass', 300, 900); tone(t, 3.4, .05, 'sawtooth', 62, 88); }, dock: t => { hiss(t, .5, .08, 'highpass', 3000, 1200); tone(t, .12, .07, 'square', 96, 60); },
+  depart: t => { hiss(t, 2.4, .12, 'lowpass', 400, 1900); tone(t, 2.0, .06, 'sawtooth', 70, 190); }, haul: t => { hiss(t, 2.2, .13, 'lowpass', 260, 700); tone(t, 2, .07, 'sawtooth', 44, 58); },
+  cash: t => [880, 1320, 1760].forEach((f, i) => tone(t + i * .055, .18, .035, 'triangle', f)), bonus: t => [660, 880, 1100, 1320, 1760].forEach((f, i) => tone(t + i * .07, .28, .04, 'triangle', f)),
+  bad: t => { tone(t, .25, .06, 'square', 190, 110); }, tap: t => tone(t, .05, .03, 'triangle', 900, 700), pick: t => tone(t, .07, .035, 'triangle', 620, 930),
+  build: t => { for (let i = 0; i < 4; i++) hiss(t + i * .11, .07, .10, 'bandpass', 2400, 900, 3); }, stage: t => { [110, 165, 220, 330, 440].forEach((f, i) => tone(t + i * .13, 1.4, .06, 'sawtooth', f)); },
+  alarm: t => { for (let i = 0; i < 3; i++) tone(t + i * .22, .16, .055, 'square', 740, 520); }, thunder: t => { hiss(t, 3.2, .34, 'lowpass', 420, 60); tone(t, 2.2, .14, 'sine', 58, 30); },
 };
-export function sfx(name) { if (ctx?.state === 'running') FX[name](ctx.currentTime); }
+export function sound(name, arg) { if (ac?.state === 'running') play[name]?.(ac.currentTime + .005, arg); }
+export function startAudio() {
+  if (ac) return void ac.resume();
+  try { ac = new AudioContext(); } catch { return; }
+  master = ac.createGain(); master.gain.value = .8; const comp = ac.createDynamicsCompressor(); master.connect(comp).connect(ac.destination);
+  noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(); rainGain = ac.createGain(); s.buffer = noise; s.loop = true; f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = .35; rainGain.gain.value = .02; s.connect(f).connect(rainGain).connect(master); s.start();
+  musicGain = ac.createGain(); musicGain.gain.value = .5; const lp = ac.createBiquadFilter(), echo = ac.createDelay(1), fb = ac.createGain(); lp.type = 'lowpass'; lp.frequency.value = 900; echo.delayTime.value = .46; fb.gain.value = .42; musicGain.connect(lp).connect(master); lp.connect(echo).connect(fb).connect(echo); fb.connect(master);
+  const chords = [[55, 110, 164.8, 261.6], [43.65, 87.3, 174.6, 220], [65.4, 130.8, 196, 246.9], [49, 98, 146.8, 233.1]]; let bar = 0;
+  const loop = () => { if (ac.state === 'running' && !document.hidden) { const t = ac.currentTime + .1, c = chords[bar++ % 4]; tone(t, 7, .10, 'sawtooth', c[0], c[0], musicGain); c.slice(1).forEach(h => tone(t, 7, .035, 'sawtooth', h * (1 + Math.random() * .003), h, musicGain)); for (let i = 0; i < 8; i++) if (Math.random() < .62) tone(t + i * .92, .8, .035, 'triangle', c[1 + Math.floor(Math.random() * 3)] * 2, undefined, musicGain); } setTimeout(loop, 7360); };
+  loop();
+}
+export const weather = storm => { if (rainGain) rainGain.gain.setTargetAtTime(storm ? .07 : .02, ac.currentTime, 2); };
+export function mute(m) { if (master) master.gain.value = m ? 0 : .8; }

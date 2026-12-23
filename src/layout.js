@@ -1,35 +1,25 @@
-// Depot floor plan in three.js axes (x east, y up, z south). Keep in step with tools/build_assets.py.
-export const TOWER = { x: 0, z: -40 };
-export const SOCKETS = {
-  A: { x: -17, y: 0, z: 0, from: [-4.5, 0, 0] },
-  B: { x: 17, y: 0, z: 0, from: [4.5, 0, 0] },
-  C: { x: -17, y: -1.6, z: 19, from: [-4.5, 0, 19] },
-  D: { x: 17, y: -1.6, z: 19, from: [4.5, 0, 19] },
-  E: { x: 0, y: -2, z: 36.5, from: [0, 0, 24] },
-  F: { x: -41, y: 1, z: -24, from: [-27.7, 0, -29.2] },
-};
-export const ARM = { x: 14, z: -19.5 }, LAUNCHER = { x: 14.6, z: -16.2 };
-export const CONSOLES = { arm: { x: 11.2, z: -21.4 }, crane: { x: -3.3, z: -8.2 } };
-export const BELT = { x0: 17, x1: 66, y: 0.95, z: -24, gap: 1.45 };
-export const PAD_R = 6.7;
+// Where things are, in metres. three.js axes: x right, y up, z towards the camera. Must match tools/build_assets.py.
+import { SIZES } from './sim.js';
 
-const BLOCKS = [[CONSOLES.arm, 0.75], [CONSOLES.crane, 0.75], [LAUNCHER, 1.7], [ARM, 1.5]];
-const walks = Object.values(SOCKETS).map(s => {
-  const [x, y, z] = s.from, dx = s.x - x, dz = s.z - z, d = Math.hypot(dx, dz);
-  return { x, y, z, ux: dx / d, uz: dz / d, len: d - 7, rise: s.y - y };
-});
+const COLS = [-6.1, -4.85, -3.6, -2.35];
+// first the rows by an open aisle, so freight never lands in a corner
+export const SLOTS = [1.75, -.65, -1.75, -4.2].flatMap(z => COLS.map(x => ({ x, z })));
+export const LANE = { x0: .2, x1: 4.6, y: .5, z: [-4.1, -2.6, -1.1, .4] };
+export const DOCK = { x: 7.9, z: [-.6, -3.4, 2.2] };
+export const RIGS = { dolly: { x: 1.0, z: 1.92 }, grav: { x: 2.9, z: 1.92 } };
+export const HOME = { x: -.8, z: 2.2 };
+export const FLOOR_H = 3.7;
+// bed height, usable depth, sideways offset of the two columns of small boxes. Mirrors CARRIERS in sim.js
+export const BEDS = { bike: { y: .785, len: 1.0, off: .205, wide: .8 }, van: { y: .625, len: 3.4, off: .3, wide: 1.7 }, drone: { y: .505, len: 1.0, off: .19, wide: .7 }, android: { y: .455, len: 2.75, off: .3, wide: 1.2 } };
 
-/** Floor height under a point, or null where there is nothing to stand on. */
-export function ground(x, z) {
-  for (const [p, r] of BLOCKS) if (Math.hypot(x - p.x, z - p.z) < r) return null;
-  if (x > BELT.x0 - 0.9 && Math.abs(z - BELT.z) < 1.35) return null;
-  for (const s of Object.values(SOCKETS)) if (Math.hypot(x - s.x, z - s.z) < PAD_R) return s.y + 0.03;
-  if (Math.abs(x) < 4.1 && z > -13 && z < 23.7) return 0.01;
-  const r = Math.hypot(x - TOWER.x, z - TOWER.z);
-  if (r > 18.3 && r < 27.6) return 0;
-  for (const w of walks) {
-    const a = (x - w.x) * w.ux + (z - w.z) * w.uz, b = (z - w.z) * w.ux - (x - w.x) * w.uz;
-    if (a > -2.5 && a < w.len + 1 && Math.abs(b) < 1.3) return w.y + w.rise * Math.min(1, Math.max(0, a / w.len));
-  }
-  return null;
+/** Centres of boxes packed two abreast from one end: [{ s, off }], s metres from that end. */
+export function pack(sizes, off, wide = 1.2, cols = []) {
+  let a = 0, b = 0;
+  return sizes.map((k, i) => {
+    const [w, , d] = SIZES[k].dims;
+    if (w * 2 + .05 > wide) { const s = Math.max(a, b); a = b = s + d + .06; return { s: s + d / 2 + .03, off: 0 }; }
+    const left = cols[i] === undefined ? a <= b : cols[i] === 0, s = left ? a : b;
+    if (left) a += d + .06; else b += d + .06;
+    return { s: s + d / 2 + .03, off: left ? -off : off };
+  });
 }

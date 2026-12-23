@@ -1,50 +1,45 @@
-# Models every asset in the game, bakes the depot's global illumination, exports assets/world.glb + assets/lightmap.webp.
-#   blender -b --factory-startup -P tools/build_assets.py -- TEXTURE_DIR OUT_DIR [nobake]
-# Blender axes: x east, y north, z up, metres. Vehicles and the courier face -y, which glTF turns into three.js +z.
-# Keep SOCKETS and the walkable areas in step with src/layout.js.
-import bpy, bmesh, math, random, sys
+# Models everything in the game, bakes the neon lighting of the fixed scenery, exports assets/world.glb + assets/light_*.webp.
+#   blender -b --factory-startup -P tools/build_assets.py -- ASSET_DIR [nobake]
+# Blender axes: x right, y away from the camera, z up, metres. glTF turns that into three.js x, z = -y, y up.
+# People face -y. Vehicles point along +x with their tail at the origin. Positions here must match src/layout.js.
+import bpy, bmesh, math, os, random, sys
 import numpy as np
 from mathutils import Matrix, Vector
 from math import pi, sin, cos, radians as rad
 
-SRC, OUT, *FLAGS = sys.argv[sys.argv.index('--') + 1:]
-random.seed(9)
-T = Vector((0, 40, 0))                         # tower axis
-SOCKETS = dict(A=(-17, 0, 0), B=(17, 0, 0), C=(-17, -19, -1.6), D=(17, -19, -1.6), E=(0, -36.5, -2), F=(-41, 24, 1))
-SPINE = (4.5, -24, 10.36)                         # half width, south end, north end
-SUN_AZ, SUN_EL, SKY_TURN = rad(-140), rad(47.86), rad(105.8)
-
+OUT, *FLAGS = sys.argv[sys.argv.index('--') + 1:]
+random.seed(4)
+T = Vector((0, 0, 0))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
+CJK = bpy.data.fonts.load(os.path.abspath(OUT + '/michroma-400.woff2'))
 
-# name: (rgb, roughness, metalness, emission strength). The part before '_' picks the texture set in world.js.
+# name: (rgb, roughness, metalness, emission strength). The part before '_' picks the texture set in gfx.js.
 MATS = {
-    'deck': ((.62, .63, .65), .6, 0, 0), 'deck_dark': ((.30, .32, .35), .6, 0, 0),
-    'hull': ((.80, .81, .82), .5, 0, 0), 'hull_dark': ((.17, .19, .22), .5, .3, 0), 'hull_mid': ((.42, .45, .49), .5, .2, 0),
-    'hull_orange': ((.85, .30, .05), .45, 0, 0), 'hull_teal': ((.06, .42, .48), .45, 0, 0), 'hull_yellow': ((.90, .52, .04), .45, 0, 0),
-    'glass': ((1, 1, 1), 1, 1, 0), 'grid': ((1, 1, 1), 1, 1, 0), 'band': ((1, 1, 1), 1, 1, 0),
-    'paint_white': ((.86, .87, .88), .3, 0, 0), 'paint_orange': ((.90, .27, .03), .32, 0, 0), 'paint_teal': ((.03, .38, .46), .32, 0, 0),
-    'paint_dark': ((.03, .035, .045), .45, .2, 0), 'paint_steel': ((.42, .44, .47), .35, .8, 0), 'paint_yellow': ((.95, .58, .03), .5, 0, 0),
-    'paint_body': ((.8, .8, .8), .28, .25, 0), 'paint_window': ((.015, .025, .035), .06, .6, 0), 'paint_line': ((.93, .93, .9), .7, 0, 0),
-    'paint_gold': ((.42, .17, .03), .1, .85, 0), 'cloth_teal': ((.025, .27, .34), .75, 0, 0), 'cloth_orange': ((.85, .20, .03), .7, 0, 0),
-    'cloth_cargo': ((.115, .118, .085), .9, 0, 0), 'cloth_black': ((.022, .024, .028), .7, 0, 0), 'cloth_strap': ((.20, .10, .045), .75, 0, 0),
-    'cloth_hair': ((.075, .028, .014), .5, 0, 0), 'cloth_skin': ((.62, .34, .23), .5, 0, 0),
-    'leaf': ((.07, .19, .035), .85, 0, 0), 'leaf_light': ((.20, .33, .06), .85, 0, 0),
-    'tier': ((.8, .8, .8), .4, 0, 0), 'padtop': ((.8, .8, .8), .6, 0, 0),
-    'glow_cyan': ((.15, .85, 1), .5, 0, 6), 'glow_amber': ((1, .5, .08), .5, 0, 6), 'glow_magenta': ((1, .08, .75), .5, 0, 7),
-    'glow_teal': ((.05, 1, .75), .5, 0, 5), 'glow_white': ((1, .95, .85), .5, 0, 7), 'glow_red': ((1, .06, .03), .5, 0, 5), 'glow_thrust': ((.25, .65, 1), .5, 0, 9),
+    'floor': ((0.46,0.5,0.56), .6, 0, 0), 'wet': ((0.1,0.12,0.16), .3, 0, 0), 'asphalt': ((0.15,0.17,0.21), .7, 0, 0), 'brick': ((0.5,0.55,0.62), .8, 0, 0), 'wall': ((0.62,0.66,0.72), .8, 0, 0), 'wall_dark': ((0.13,0.16,0.22), .8, 0, 0),
+    'corr': ((0.42,0.47,0.54), .5, .5, 0), 'shutter': ((0.5,0.55,0.62), .5, .4, 0), 'plate': ((0.62,0.66,0.72), .4, .8, 0), 'plate_dark': ((0.14,0.17,0.23), .45, .7, 0), 'rust': ((0.4,0.44,0.51), .6, .4, 0),
+    'rust_yellow': ((0.86,0.31,0.035), .55, .2, 0), 'rust_teal': ((0.05,0.28,0.42), .55, .2, 0), 'rust_red': ((0.6,0.64,0.7), .55, .2, 0), 'card': ((0.56,0.6,0.66), .85, 0, 0), 'flats': ((.5, .5, .5), .8, 0, .8), 'tower': ((.5, .5, .5), .5, 0, .8),
+    'paint_dark': ((0.035,0.048,0.075), .4, .3, 0), 'paint_black': ((0.014,0.018,0.026), .55, 0, 0), 'paint_steel': ((0.55,0.59,0.65), .3, .9, 0), 'paint_yellow': ((0.86,0.33,0.04), .4, .1, 0), 'paint_white': ((0.74,0.78,0.83), .35, .1, 0),
+    'paint_glass': ((0.012,0.02,0.035), .06, .5, 0), 'paint_body': ((0.72,0.76,0.81), .25, .6, 0), 'paint_accent': ((0.86,0.3,0.035), .3, .3, 0), 'paint_tape': ((0.84,0.32,0.04), .3, 0, 0), 'paint_line': ((0.7,0.75,0.8), .7, 0, 0), 'paint_leaf': ((0.05,0.2,0.06), .8, 0, 0),
+    'cloth_jacket': ((0.6,0.64,0.7), .72, 0, 0), 'cloth_trim': ((0.85,0.3,0.035), .65, 0, 0), 'cloth_pants': ((0.06,0.075,0.11), .85, 0, 0), 'cloth_boot': ((0.62,0.66,0.72), .5, 0, 0), 'cloth_glove': ((0.05,0.06,0.08), .6, 0, 0),
+    'cloth_skin': ((.45, .24, .16), .55, 0, 0), 'cloth_hair': ((.03, .02, .03), .45, 0, 0), 'cloth_sofa': ((0.62,0.66,0.72), .8, 0, 0), 'suit_shell': ((0.74,0.78,0.83), .3, .35, 0), 'suit_joint': ((0.04,0.05,0.07), .5, .4, 0),
+    'decal': ((1, 1, 1), .8, 0, 0), 'cloth_red': ((0.8,0.28,0.04), .8, 0, 0), 'cloth_blue': ((0.05,0.22,0.38), .8, 0, 0), 'cloth_pale': ((0.62,0.66,0.72), .8, 0, 0), 'paint_wood': ((0.36,0.4,0.47), .7, 0, 0),
+    'floor_b': ((.44,.23,.14), .5, 0, 0), 'band_a': ((.34,.045,.05), .5, 0, 0), 'band_b': ((.66,.13,.04), .5, 0, 0), 'band_c': ((.82,.34,.05), .5, 0, 0), 'band_d': ((.84,.58,.16), .5, 0, 0), 'band_e': ((.05,.36,.34), .5, 0, 0), 'paint_beige': ((0.6,0.64,0.7), .5, 0, 0),
+    'tag': ((.8, .8, .8), .4, 0, 0),
+    'glow_cyan': ((0.32,0.86,1), .5, 0, 9), 'glow_pink': ((1,0.36,0.09), .5, 0, 10), 'glow_amber': ((1,0.5,0.14), .5, 0, 9), 'glow_violet': ((0.5,0.62,1), .5, 0, 10), 'glow_green': ((0.3,1,0.66), .5, 0, 6), 'glow_red': ((1,0.08,0.04), .5, 0, 7),
+    'glow_soft': ((0.62,0.86,1), .5, 0, 2.2), 'glow_white': ((0.86,0.93,1), .5, 0, 4.2), 'glow_cool': ((0.8,0.92,1), .5, 0, 3.4), 'glow_flick': ((1,0.42,0.1), .5, 0, 9), 'glow_screen': ((0.18,0.6,0.85), .5, 0, 4), 'glow_thrust': ((0.32,0.66,1), .5, 0, 9),
 }
+SIZE = {'floor': 4, 'wet': 5, 'asphalt': 5, 'brick': 4.4, 'corr': 2, 'shutter': 2.4, 'wall': 3, 'plate': 1.6, 'rust': 1.8, 'card': 1.1, 'flats': 15, 'tower': 17, 'cloth': .5, 'glow': 1.0}
 for name, (rgb, rough, metal, emit) in MATS.items():
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     b = m.node_tree.nodes['Principled BSDF']
     b.inputs['Base Color'].default_value = (*rgb, 1)
     b.inputs['Roughness'].default_value, b.inputs['Metallic'].default_value = rough, metal
-    if emit:
+    if emit and name.startswith('glow'):
         b.inputs['Emission Color'].default_value, b.inputs['Emission Strength'].default_value = (*rgb, 1), emit
 MAT_INDEX = {n: i for i, n in enumerate(MATS)}
-FACADES = ('glass', 'grid', 'band')
-
+FACADES = ()
 
 class Mesh:
     """One exported object. Every primitive appends to a single bmesh through the current transform `at`."""
@@ -54,6 +49,9 @@ class Mesh:
         self.done = self.bm.faces.layers.int.new('uvdone')
         self.uv = self.bm.loops.layers.uv.new('uv')
         self.at = Matrix()
+        self.skin = None                       # set to a function of position returning {bone: weight}
+        self.dl = self.bm.verts.layers.deform.new('d')
+        self.groups = []
 
     def _place(self, verts, mat, bevel, segs, recalc=False):
         faces = list({f for v in verts for f in v.link_faces})
@@ -63,20 +61,31 @@ class Mesh:
             bmesh.ops.recalc_face_normals(self.bm, faces=faces)
         if bevel:
             edges = [e for e in {e for v in verts for e in v.link_edges} if len(e.link_faces) == 2 and e.calc_face_angle() > .45]
-            r = bmesh.ops.bevel(self.bm, geom=edges, offset=bevel, segments=segs, affect='EDGES', clamp_overlap=True, material=-1)
+            r = bmesh.ops.bevel(self.bm, geom=edges, offset=bevel, segments=segs, profile=.5, affect='EDGES', clamp_overlap=True, material=-1)
             verts = list({v for f in r['faces'] for v in f.verts} | {v for v in verts if v.is_valid})
+        if self.skin:
+            for v in verts:
+                for bone, w in self.skin(v.co).items():
+                    if w > .001:
+                        if bone not in self.groups:
+                            self.groups.append(bone)
+                        v[self.dl][self.groups.index(bone)] = w
         return verts
 
     def box(self, x, y, z, w, d, h, mat='hull', bevel=.04, rot=0, segs=1, tilt=(0, 0)):
-        """Centred on x, y; z is the bottom."""
+        """Centred on x, y; z is the bottom. Bevelled boxes get a generous moulded edge, except cladding, which must butt together."""
+        thin = min(w, d, h)
+        if bevel and mat not in ('wall', 'wall_dark', 'floor', 'brick', 'wet', 'asphalt'):
+            bevel, segs = min(bevel * 2.2, thin * .34), max(segs, 3 if thin > .07 else 2 if thin > .025 else 1)
         m = self.at @ Matrix.Translation((x, y, z + h / 2)) @ Matrix.Rotation(rot, 4, 'Z') @ Matrix.Rotation(tilt[0], 4, 'X') @ Matrix.Rotation(tilt[1], 4, 'Y') @ Matrix.Diagonal((w, d, h, 1))
         return self._place(bmesh.ops.create_cube(self.bm, size=1, matrix=m)['verts'], mat, bevel, segs)
 
     def cyl(self, a, b, r, mat='hull', n=16, r2=None, bevel=0):
         a, b = Vector(a), Vector(b)
         d = b - a
+        n = max(n, 32 if r > .15 else 16 if r > .035 else 8)
         m = self.at @ Matrix.Translation((a + b) / 2) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4()
-        return self._place(bmesh.ops.create_cone(self.bm, cap_ends=True, segments=n, radius1=r, radius2=r if r2 is None else r2, depth=d.length, matrix=m)['verts'], mat, bevel, 1)
+        return self._place(bmesh.ops.create_cone(self.bm, cap_ends=True, segments=n, radius1=r, radius2=r if r2 is None else r2, depth=d.length, matrix=m)['verts'], mat, bevel, 2)
 
     def ball(self, c, r, mat, n=16, half=None):
         """r is a radius or an (x, y, z) triple; half keeps only vertices passing the test."""
@@ -90,6 +99,14 @@ class Mesh:
         for v in vs:
             v.co = m @ v.co
         return self._place(vs, mat, 0, 1)
+
+    def puff(self, c, r, mat, e=.45, n=24):
+        """Cushion: a sphere pushed out towards a box; e = 1 is a ball, 0 a box."""
+        vs = self.ball(c, r, mat, n)
+        back = (self.at @ Matrix.Translation(c) @ Matrix.Diagonal((*r, 1)))
+        inv = back.inverted()
+        for v in vs:
+            v.co = back @ Vector([math.copysign(abs(q) ** e, q) for q in inv @ v.co])
 
     def loft(self, rings, mat, caps=True, bevel=0, segs=1):
         """rings: lists of points with equal counts."""
@@ -126,7 +143,7 @@ class Mesh:
         """Revolves (r, z) points about a vertical axis; wraps UVs round the axis so the cladding follows the curve."""
         full = abs(a1 - a0 - 2 * pi) < 1e-6
         steps = max(1, round(n * (a1 - a0) / (2 * pi)))
-        size = 24 if mat in FACADES else 4
+        size = SIZE.get(mat.split('_')[0], 2)
         cols = [[self.bm.verts.new(self.at @ (Vector((cos(t) * r, sin(t) * r, z)) + c)) for r, z in prof] for t in (a0 + (a1 - a0) * i / steps for i in range(steps + (not full)))]
         rmax = max(r for r, z in prof)
         around = max(1, round(2 * pi * rmax / size)) / (2 * pi)
@@ -146,35 +163,65 @@ class Mesh:
                 faces.append(f)
         return faces
 
-    def text(self, body, x, y, z, size, mat, rot=0, face=None):
-        cu = bpy.data.curves.new('t', 'FONT')
-        cu.body, cu.size, cu.align_x, cu.align_y, cu.resolution_u = body, size, 'CENTER', 'CENTER', 2
-        o = bpy.data.objects.new('t', cu)
-        me = o.to_mesh()
-        m = self.at @ Matrix.Translation((x, y, z)) @ Matrix.Rotation(rot, 4, 'Z') @ (face or Matrix())
-        vs = [self.bm.verts.new(m @ v.co) for v in me.vertices]
-        for p in me.polygons:
-            f = self.bm.faces.new([vs[i] for i in p.vertices])
-            f.material_index = MAT_INDEX[mat]
-        bpy.data.objects.remove(o)
+    def text(self, body, x, y, z, size, mat, depth=.03, upright=False, rot=0):
+        """Sign lettering standing on the xz plane, facing -y. upright stacks the characters."""
+        for i, ch in enumerate(body if upright else [body]):
+            cu = bpy.data.curves.new('t', 'FONT')
+            cu.body, cu.size, cu.align_x, cu.align_y, cu.resolution_u, cu.font, cu.extrude = ch, size * 1.12, 'CENTER', 'CENTER', 2, CJK, depth / 2
+            o = bpy.data.objects.new('t', cu)
+            me = o.to_mesh()
+            m = self.at @ Matrix.Translation((x, y, z - i * size * 1.05)) @ Matrix.Rotation(rot, 4, 'Z') @ Matrix.Rotation(pi / 2, 4, 'X')
+            vs = [self.bm.verts.new(m @ v.co) for v in me.vertices]
+            for p in me.polygons:
+                try:
+                    self.bm.faces.new([vs[k] for k in p.vertices]).material_index = MAT_INDEX[mat]
+                except ValueError:
+                    pass
+            bpy.data.objects.remove(o)
+
+    def tube(self, rings, mat, n=16, p=2.3, steps=4, bumps=0):
+        """limb() with the rings joined by a smooth spline; bumps adds cloth folds."""
+        R = [Vector(r) if len(r) < 5 else r for r in rings]
+        out = []
+        for i in range(len(R) - 1):
+            a, b, c, d = R[max(0, i - 1)], R[i], R[i + 1], R[min(len(R) - 1, i + 2)]
+            for k in range(steps):
+                t = k / steps
+                out.append(tuple(.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t ** 3) for j in range(5)))
+        out.append(tuple(R[-1]))
+        if bumps:
+            out = [(z, x, y, rx * (1 + bumps * sin(i * 2.4)), ry * (1 + bumps * sin(i * 2.4 + 1))) for i, (z, x, y, rx, ry) in enumerate(out)]
+        return self.limb(out, mat, n, p)
+
+    def decal(self, c, r, cw, ch, x, y, z, w, h, face='-y', off=.006):
+        """A quad showing cells c, r (from the top left, 8 x 8) of the decal sheet drawn in src/decals.js. x, y, z is its centre."""
+        U, N = {'-y': ((1, 0, 0), (0, -1, 0)), '+x': ((0, 1, 0), (1, 0, 0)), '-x': ((0, -1, 0), (-1, 0, 0)), 'up': ((1, 0, 0), (0, 0, 1)), '+y': ((-1, 0, 0), (0, 1, 0))}[face]
+        U, N = Vector(U), Vector(N); V = N.cross(U)
+        o = Vector((x, y, z)) + N * off
+        vs = [self.bm.verts.new(self.at @ (o + U * (a * w / 2) + V * (b * h / 2))) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        f = self.bm.faces.new(vs)
+        f.material_index = MAT_INDEX['decal']
+        f[self.done] = 1
+        for l, (a, b) in zip(f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
+            l[self.uv].uv = ((c + a * cw) / 8, 1 - (r + (1 - b) * ch) / 8)
 
     def rail(self, pts, h=1.1, gap=1.8):
         pts = [Vector(p) for p in pts]
         for a, b in zip(pts, pts[1:]):
             for z, r in ((h, .045), (h * .55, .025)):
-                self.cyl(a + Vector((0, 0, z)), b + Vector((0, 0, z)), r, 'hull_yellow' if z == h else 'paint_steel', 6)
+                self.cyl(a + Vector((0, 0, z)), b + Vector((0, 0, z)), r, 'paint_yellow' if z == h else 'paint_steel', 6)
             k = max(1, round((b - a).length / gap))
             for i in range(k + 1):
                 p = a.lerp(b, i / k)
                 self.cyl(p, p + Vector((0, 0, h)), .035, 'paint_steel', 6)
 
-    def finish(self, name, origin=(0, 0, 0), parent=None):
+    def finish(self, name, origin=(0, 0, 0), parent=None, rig=None):
         for f in self.bm.faces:
             f.smooth = True
             if not f[self.done]:
                 n = f.normal
                 ax = max(range(3), key=lambda i: abs(n[i]))
-                size = 24 if list(MATS)[f.material_index] in FACADES else 4
+                size = SIZE.get(list(MATS)[f.material_index].split('_')[0], 2)
                 for l in f.loops:
                     c = l.vert.co
                     u = (c.y, c.z) if ax == 0 else (c.x, c.z) if ax == 1 else (c.x, c.y)
@@ -195,6 +242,11 @@ class Mesh:
         w.keep_sharp = True
         bpy.ops.object.modifier_apply(modifier='w')
         o.select_set(False)
+        for g in self.groups:
+            o.vertex_groups.new(name=g)
+        if rig:
+            o.parent = rig
+            o.modifiers.new('rig', 'ARMATURE').object = rig
         if parent:
             o.parent = parent
         o.location = origin
@@ -202,729 +254,1165 @@ class Mesh:
         return o
 
 
-def octagon(r, x=0, y=0):
-    return [(x + r * cos(pi / 8 + i * pi / 4), y + r * sin(pi / 8 + i * pi / 4)) for i in range(8)]
+class Hull:
+    """Streamlined body along x: a rounded-box section swept through (x, half width, bottom, top) stations on a smooth curve."""
+
+    def __init__(self, stations, p=4, cy=0, steps=8):
+        self.p, self.cy, self.rings = p, cy, []
+        S = [stations[0], *stations, stations[-1]]
+        for a, b, c, d in zip(S, S[1:], S[2:], S[3:]):
+            for k in range(steps):
+                t = k / steps
+                self.rings.append(tuple(.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t ** 3) for j in range(4)))
+        self.rings.append(stations[-1])
+
+    def at(self, x):
+        xs = [q[0] for q in self.rings]
+        return [float(np.interp(x, xs, [q[j] for q in self.rings])) for j in range(4)]
+
+    def point(self, ring, t, off=0):
+        x, w, z0, z1 = ring
+        c, q = cos(t), sin(t)
+        return (x, self.cy + math.copysign(abs(c) ** (2 / self.p), c) * (w + off), (z0 + z1) / 2 + math.copysign(abs(q) ** (2 / self.p), q) * ((z1 - z0) / 2 + off))
+
+    def angle(self, ring, z):
+        """Section angle of the +y flank at height z."""
+        q = max(-1, min(1, (z - (ring[2] + ring[3]) / 2) / ((ring[3] - ring[2]) / 2)))
+        return math.copysign(math.asin(abs(q) ** (self.p / 2)), q)
+
+    def solid(self, m, mat, n=44):
+        m.loft([[self.point(g, 2 * pi * i / n) for i in range(n)] for g in self.rings], mat)
+
+    def skin(self, m, mat, x0, x1, lo, hi=None, sides=(1, -1), off=.006, nx=14, nt=16):
+        """A pane hugging the body from x0 to x1: between heights lo and hi on each flank, or from lo right over the top if hi is None."""
+        for s in ((1,) if hi is None else sides):
+            rows = []
+            for i in range(nx + 1):
+                g = self.at(x0 + (x1 - x0) * i / nx)
+                a = self.angle(g, lo); b = pi - a if hi is None else self.angle(g, min(hi, g[3] - .02))
+                rows.append([m.bm.verts.new(m.at @ Vector(self.point(g, t if s > 0 else pi - t, off))) for t in (a + (b - a) * k / nt for k in range(nt + 1))])
+            for A, B in zip(rows, rows[1:]):
+                for k in range(nt):
+                    q = (A[k], A[k + 1], B[k + 1], B[k])
+                    m.bm.faces.new(q if s > 0 else q[::-1]).material_index = MAT_INDEX[mat]
 
 
-def bush(m, x, y, z, r):
-    vs = m.ball((x, y, z), (r, r, r * .85), random.choice(('leaf', 'leaf', 'leaf_light')), 9)
-    for v in vs:
-        v.co += Vector([random.uniform(-.16, .16) * r for _ in range(3)])
+def pod(m, x, y, z, l=1.1, w=.17, h=.34, mat='paint_dark'):
+    """Streamlined hover-jet housing."""
+    Hull([(x - l / 2, w * .2, z + h * .35, z + h * .6), (x - l * .38, w * .8, z + h * .08, z + h * .92), (x, w, z, z + h), (x + l * .38, w * .8, z + h * .08, z + h * .92), (x + l / 2, w * .2, z + h * .35, z + h * .6)], 3, y, 5).solid(m, mat, 24)
 
 
-def planter(m, x, y, z, rot=0):
-    m.box(x, y, z, 2.2, .9, .7, 'hull', .06, rot)
-    m.box(x, y, z + .12, 2.24, .94, .1, 'hull_teal', 0, rot)
-    for k in (-.75, -.25, .3, .8):
-        bush(m, x + cos(rot) * k, y + sin(rot) * k, z + .85 + random.uniform(0, .25), random.uniform(.38, .58))
+def pipe(m, pts, r, mat='rust', n=8):
+    for a, b in zip(pts, pts[1:]):
+        m.cyl(a, b, r, mat, n)
+        m.ball(b, r * 1.25, mat, 8)
 
 
-def cargo(m, x, y, z, rot=0):
-    """A random piece of depot clutter."""
-    if random.random() < .2:
-        return planter(m, x, y, z, rot)
-    k = random.random()
-    c = random.choice(('hull_orange', 'hull_teal', 'hull', 'hull_mid', 'hull_yellow'))
-    if k < .55:
-        s = random.uniform(.8, 1.3)
-        m.box(x, y, z, s * 1.2, s, s, c, .05, rot)
-        m.box(x, y, z + s * .4, s * 1.23, s * 1.03, .1, 'hull_dark', .01, rot)
-        if random.random() < .5:
-            m.box(x + .05, y, z + s, s * .8, s * .8, s * .7, random.choice(('hull', 'hull_orange', 'hull_mid')), .04, rot + .2)
-    elif k < .8:
-        for dx, dy in ((0, 0), (.62, .1), (.25, .6)):
-            m.cyl((x + dx, y + dy, z), (x + dx, y + dy, z + .95), .29, c, 14, bevel=.03)
-            m.cyl((x + dx, y + dy, z + .3), (x + dx, y + dy, z + .62), .3, 'hull_dark', 14)
-    else:
-        m.box(x, y, z, 1.6, .9, 1.7, 'hull_mid', .06, rot)
-        m.box(x, y, z + 1.7, 1.2, .6, .25, 'hull_dark', .04, rot)
-        m.box(x, y, z + .9, 1.63, .5, .12, 'glow_cyan', 0, rot)
+def cable(m, a, b, sag, r=.018):
+    a, b = Vector(a), Vector(b)
+    pts = [a.lerp(b, t / 10) - Vector((0, 0, sag * 4 * (t / 10) * (1 - t / 10))) for t in range(11)]
+    for p, q in zip(pts, pts[1:]):
+        m.cyl(p, q, r, 'paint_black', 5)
 
 
-# ---------------------------------------------------------------- depot
-def hub():
-    m, d = Mesh(), Mesh()  # m gets the lightmap, d holds thin detail that doesn't need one
-    polar = lambda r, a, z=0: (cos(a) * r, T.y + sin(a) * r, z)
-    # main deck
-    m.lathe([(14, 0), (30, 0)][::-1], 'deck', flat=True)
-    m.lathe([(30, -1.1), (30.3, -1), (30.3, -.1), (30, 0)], 'hull')
-    m.lathe([(11, -26), (12.5, -15), (17, -7), (24, -3.2), (29.2, -2), (30, -1.1)], 'hull_dark')
-    m.lathe([(30.31, -.72), (30.31, -.5)], 'glow_cyan')
-    d.lathe([(11, -230), (11, -26)], 'glass')
-    for i in range(28):
-        a = 2 * pi * i / 28
-        m.at = Matrix.Translation(T) @ Matrix.Rotation(a, 4, 'Z')
-        m.loft([[(r, s * .28, z) for r, z in ((11, -30), (13.4, -15.5), (19, -7), (29.4, -2.4), (29.4, -1.2), (18, -3), (11, -12))] for s in (-1, 1)], 'hull_mid', bevel=.05)
-        m.box(22, 0, -4.4, 5, .2, .18, 'glow_cyan' if i % 4 == 0 else 'hull_dark', 0, tilt=(0, rad(-14)))
-    m.at = Matrix()
-    for i in range(12):
-        a = 2 * pi * i / 12 + .1
-        d.at = Matrix.Translation(T) @ Matrix.Rotation(a, 4, 'Z')
-        d.box(11.6, 0, -230, 1.8, 1.4, 206, 'hull', .1)
-    d.at = Matrix()
+BANDS = ('band_a', 'band_b', 'band_c', 'band_d', 'band_e')
 
-    # drum with three lit cargo bays facing the spine
-    bays = [(rad(-90 + k * 40), c) for k, c in ((-1, 'amber'), (0, 'magenta'), (1, 'teal'))]
-    half = rad(15)
-    edges = [bays[2][0] + half, bays[0][0] - half + 2 * pi]
-    walls = [(edges[0], edges[1])] + [(bays[i][0] + half, bays[i + 1][0] - half) for i in range(2)]
-    for a0, a1 in walls:
-        m.lathe([(15, 0), (15, .5), (14.8, .6), (14.8, 6)], 'hull', a0=a0, a1=a1)
-        m.lathe([(14.83, 3.7), (14.83, 3.95)], 'glow_cyan', a0=a0 + .03, a1=a1 - .03)
-    m.lathe([(14.8, 5.6), (15.6, 6.0), (15.6, 7.4), (18.5, 8), (19.4, 8.1), (19.4, 9), (18.8, 9)], 'hull')
-    m.lathe([(15.62, 6.4), (15.62, 6.6)], 'glow_cyan')
-    m.lathe([(18.8, 9), (12, 9)], 'deck_dark', flat=True)
-    for a, c in bays:
-        m.at = Matrix.Translation(T) @ Matrix.Rotation(a + pi / 2, 4, 'Z')  # local -y points out of the bay
-        w = 14.8 * sin(half)
-        z1 = 5.6
-        for quad, mt in ((((-w, -14.4, .02), (w, -14.4, .02), (w, -7, .02), (-w, -7, .02)), 'deck_dark'), (((-w, -7, 0), (w, -7, 0), (w, -7, z1), (-w, -7, z1)), 'hull_mid'),
-                         (((-w, -14.4, 0), (-w, -7, 0), (-w, -7, z1), (-w, -14.4, z1)), 'hull_dark'), (((w, -7, 0), (w, -14.4, 0), (w, -14.4, z1), (w, -7, z1)), 'hull_dark'),
-                         (((-w, -7, z1), (w, -7, z1), (w, -14.4, z1), (-w, -14.4, z1)), 'hull_dark')):
-            f = m.bm.faces.new([m.bm.verts.new(m.at @ Vector(p)) for p in quad])
-            f.material_index = MAT_INDEX[mt]
+
+def ribbon(m, pts, y, w, face=-1, mats=BANDS):
+    """Parallel stripes following pts [(x, z)] on a wall facing -y (face -1) or +y; the first stripe is the lowest."""
+    P = [Vector((a, 0, b)) for a, b in pts]
+    N = []
+    for i, p in enumerate(P):
+        d = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized(); N.append(Vector((-d.z, 0, d.x)))
+    for k, mat in enumerate(mats):
+        for i in range(len(P) - 1):
+            q = [P[i] + N[i] * k * w, P[i + 1] + N[i + 1] * k * w, P[i + 1] + N[i + 1] * (k + 1) * w, P[i] + N[i] * (k + 1) * w]
+            vs = [m.bm.verts.new(m.at @ Vector((v.x, y, v.z))) for v in (q if face < 0 else q[::-1])]
+            m.bm.faces.new(vs).material_index = MAT_INDEX[mat]
+
+
+def bend(a, b, r=.7, n=8):
+    """Path from the level of a to the level of b through two quarter turns, 80s airline style."""
+    (x0, z0), (x1, z1), up = a, b, 1 if b[1] > a[1] else -1
+    r = min(r, abs(z1 - z0) / 2); mid = (x0 + x1) / 2
+    A = [(mid - r + sin(t) * r, z0 + up * (r - cos(t) * r)) for t in (pi / 2 * i / n for i in range(n + 1))]
+    B = [(mid + r - cos(t) * r, z1 - up * (r - sin(t) * r)) for t in (pi / 2 * i / n for i in range(n + 1))]
+    return [a, *A, *(B if abs(z1 - z0) > 2 * r + .01 else B[1:]), b]
+
+
+def crt(m, x, y, z, w=.6, body='paint_white'):
+    """Slim display on a foot, facing -y."""
+    h = w * .7
+    m.box(x, y, z, w * .4, w * .25, .02, body, .006); m.box(x, y + .03, z, .04, .03, h * .5, body, .006); m.box(x, y, z + h * .22, w, .035, h * .8, body, .014, segs=2); m.box(x, y - .02, z + h * .25, w * .94, .01, h * .74, 'glow_screen', 0)
+
+
+def cabinet(m, x, y, z, a, b):
+    """Arcade cabinet facing -y."""
+    side = [(.42, 0), (-.30, 0), (-.36, .85), (-.42, .95), (-.12, 1.10), (-.04, 1.55), (-.30, 1.62), (-.28, 1.86), (.42, 1.86)]
+    m.loft([[(x + q * .36, y + c, z + d) for c, d in side] for q in (-1, 1)], a, bevel=.03, segs=3)
+    for q in (-1, 1):
+        m.box(x + q * .366, y + .08, z + .30, .012, .62, .10, b, 0); m.box(x + q * .366, y + .08, z + .44, .012, .62, .10, 'band_d', 0); m.box(x + q * .366, y + .08, z + .58, .012, .62, .10, 'band_e', 0)
+    m.box(x, y - .10, z + 1.13, .60, .03, .42, 'paint_black', .01, tilt=(rad(-10), 0)); m.box(x, y - .125, z + 1.17, .48, .02, .34, 'glow_screen', 0, tilt=(rad(-10), 0))
+    m.box(x, y - .305, z + 1.65, .62, .02, .18, 'glow_amber', 0); m.box(x, y - .30, z + .955, .62, .2, .04, 'paint_dark', .01, tilt=(rad(20), 0))
+    m.cyl((x - .15, y - .3, z + .97), (x - .15, y - .32, z + 1.09), .01, 'paint_steel', 6); m.ball((x - .15, y - .32, z + 1.1), .026, 'rust_red', 10)
+    for k in range(4):
+        m.cyl((x + .02 + k * .07, y - .3, z + .98), (x + .02 + k * .07, y - .305, z + 1.012), .022, ('rust_red', 'paint_yellow', 'rust_teal', 'paint_white')[k], 10)
+    m.box(x, y - .335, z + .35, .22, .02, .3, 'paint_steel', .01); m.box(x - .05, y - .35, z + .5, .02, .012, .04, 'glow_red', 0); m.box(x + .05, y - .35, z + .5, .02, .012, .04, 'glow_red', 0)
+
+
+def ac(m, x, y, z, s=1):
+    m.box(x, y, z, 1.0 * s, .5 * s, .75 * s, 'plate', .03)
+    m.cyl((x - .12 * s, y - .25 * s, z + .38 * s), (x - .12 * s, y - .28 * s, z + .38 * s), .3 * s, 'paint_dark', 20)
+    for k in range(6):
+        m.box(x + .34 * s, y - .26 * s, z + (.12 + k * .09) * s, .22 * s, .02, .04 * s, 'paint_dark', 0)
+
+
+def vending(m, x, y, z, glow, word):
+    m.box(x, y, z, 1.1, .8, 2.0, 'paint_dark', .04)
+    m.box(x - .12, y - .405, z + .7, .72, .02, 1.05, glow, .01)
+    for r in range(4):
+        for c in range(4):
+            m.cyl((x - .38 + c * .17, y - .45, z + .74 + r * .26), (x - .38 + c * .17, y - .45, z + .92 + r * .26), .05, random.choice(('paint_accent', 'rust_teal', 'paint_white', 'paint_yellow')), 8)
+        m.box(x - .12, y - .43, z + .71 + r * .26, .72, .1, .02, 'paint_steel', 0)
+    m.box(x + .39, y - .41, z + .9, .2, .03, .5, 'paint_steel', .01)
+    m.box(x + .39, y - .43, z + 1.2, .12, .02, .1, 'glow_green', 0)
+    m.box(x - .1, y - .41, z + .25, .7, .03, .25, 'paint_black', .01)
+    m.text(word, x, y - .42, z + 1.86, .17, glow)
+
+
+def tyre(m, x, y, z, r, w):
+    m.cyl((x, y - w / 2, z), (x, y + w / 2, z), r, 'paint_black', 24, bevel=.03)
+
+
+# ---------------------------------------------------------------- the garage, its street and alley
+def base():
+    m = Mesh()
+    m.box(0, 1, -.2, 14, 8, .2, 'floor', 0)
+    m.box(10.9, 1, -.2, 7.8, 8.4, .195, 'asphalt', .02)          # dock apron
+    m.box(4, -4.1, -.2, 40, 2.2, .16, 'wall', .03)                # pavement
+    for k in range(16):
+        m.box(-15 + k * 2.5, -4.1, -.05, .03, 2.2, .012, 'wall_dark', 0)
+    m.box(4, -5.28, -.2, 40, .18, .19, 'plate_dark', .03)          # kerb
+    m.loft([[(x, y, -.16) for x, y in ((-26, -24), (34, -24), (34, 14), (-26, 14))], [(x, y, -.15) for x, y in ((-26, -24), (34, -24), (34, 14), (-26, 14))]], 'wet')
+    for k in range(9):
+        m.box(-22 + k * 6, -11, -.149, 2.6, .16, .004, 'paint_line', 0)
+    m.box(0, 4.992, 1.95, 13.8, .012, .05, 'band_c', 0); m.box(0, 4.992, 2.02, 13.8, .012, .05, 'band_d', 0); m.box(0, 4.992, 2.09, 13.8, .012, .05, 'band_e', 0)
+    for y in (-2.35, 4.75):
+        m.box(-4.2, y - .11, .0, 5.0, .03, .006, 'glow_cyan', 0)
+    for x in (-6.86, -1.59):
+        m.box(x, 1.2, .0, .03, 7.0, .006, 'glow_cyan', 0)
+    for k in range(7):  # ribs with light behind them
+        x = -6.0 + k * 2.0
+        m.box(x, 4.90, 0, .16, .2, 3.4, 'plate', .03); m.box(x + .10, 4.94, .15, .02, .06, 3.0, 'glow_cool', 0)
+    for y in (3.0, -2.3):
+        m.box(-6.93, y, .3, .08, .10, 2.5, 'glow_cool', .01)
+    # floor paint: drop zone, walkway, docks
+    for a in ((-6.75, 4.75, -1.7, 4.75), (-6.75, -2.35, -1.7, -2.35), (-6.75, -2.35, -6.75, 4.75), (-1.7, -2.35, -1.7, 4.75)):
+        m.box((a[0] + a[2]) / 2, (a[1] + a[3]) / 2, 0, abs(a[2] - a[0]) + .1, abs(a[3] - a[1]) + .1, .004, 'paint_line', 0)
+    for y in (.6, 3.4, -2.2):
         for s in (-1, 1):
-            m.box(s * (w + .15), -14.6, 0, .7, 1.3, 6, 'hull_dark', .1)
-            m.box(s * (w - .22), -15.27, .4, .16, .05, 4.9, f'glow_{c}', 0)
-            m.box(s * (w - .5), -10.8, .03, .14, 6, .05, f'glow_{c}', 0)
-        m.box(0, -14.7, 5.3, 2 * w + 1, 1.3, .9, 'hull_dark', .1)
-        m.box(0, -15.38, 5.65, 2 * w - .6, .05, .22, f'glow_{c}', 0)
-        for k in (-1, 0, 1):
-            m.box(k * 2.2, -7.05, 1, 1.2, .06, 3, f'glow_{c}', 0)
+            m.box(10.6, y + s * 1.25, -.004, 6, .09, .004, 'paint_line', 0)
+        m.box(7.25, y, -.004, .22, 2.1, .006, 'paint_yellow', 0)
+    # shell: back wall, side walls with the alley door
+    m.box(0, 5.12, 0, 14.4, .24, 3.45, 'wall', 0)
+    m.box(0, 5.35, 0, 14.6, .24, 3.7, 'brick', 0)
+    for y, w in ((-2.3, 1.4), (3.65, 2.9)):
+        m.box(-7.12, y, 0, .24, w, 3.45, 'wall', 0); m.box(-7.35, y, 0, .24, w, 3.7, 'brick', 0)
+    m.box(-7.12, .3, 2.95, .24, 3.8, .5, 'wall', 0); m.box(-7.35, .3, 2.95, .24, 3.8, .75, 'brick', 0)
+    m.cyl((-7.0, -1.5, 3.12), (-7.0, 2.1, 3.12), .2, 'shutter', 16)
+    for y in (-1.6, 2.2):
+        m.box(-7.12, y, 0, .34, .14, 3.0, 'rust_yellow', .02)
+    for x, y in ((-7.1, -2.95), (7.1, -2.95), (7.1, 5.1)):
+        m.box(x, y, 0, .4, .4, 3.45, 'plate_dark', .03)
+        m.box(x, y, 0, .46, .46, 1.1, 'rust_yellow', .03)
         for k in range(3):
-            cargo(m, -2.4 + k * 2.3, -8.4, .02)
-        # floor chevrons lead out of the bay
-        for k in range(3):
-            y = -16.6 - k * .9
-            for s in (-1, 1):
-                m.loft([[(s * 0, y - .5, z), (s * 1.3, y, z), (s * 1.3, y + .3, z), (0, y - .2, z)] for z in (.0, .012)], 'paint_yellow')
-        m.at = Matrix()
-
-    # upper tower: waist, flared landing ring, glazed shaft with buttress fins
-    m.lathe([(12, 9), (12, 13), (12.6, 15), (15, 17.6), (19.5, 19.6), (25, 20.4), (25.6, 20.7), (25.6, 21.7), (25, 21.8)], 'hull')
-    m.lathe([(25.62, 21.05), (25.62, 21.3)], 'glow_cyan')
-    m.lathe([(25, 21.8), (12, 21.8)], 'deck', flat=True)
-    m.lathe([(12.04, 10.5), (12.04, 12.4)], 'glass')
-    m.lathe([(13, 21.8), (13, 26), (12.3, 27)], 'hull')
-    d.lathe([(12.2, 27), (11, 60), (10, 96)], 'glass')
-    d.lathe([(10, 96), (13, 100), (15, 101), (15, 103), (9, 104), (8, 118), (5, 121), (4.6, 150), (.6, 156), (.3, 190)], 'hull')
-    d.lathe([(15.02, 101.8), (15.02, 102.2)], 'glow_cyan')
-    for z in (44, 62, 80):
-        r = 12.2 - (z - 27) * .032 + .7
-        d.lathe([(r - .9, z), (r, z + .2), (r, z + 1.2), (r - .9, z + 1.4)], 'hull')
-    for i in range(12):
-        a = 2 * pi * (i + .5) / 12
-        m.at = Matrix.Translation(T) @ Matrix.Rotation(a, 4, 'Z')
-        m.loft([[(r, s * .55, z) for r, z in ((12, 9), (13.6, 9), (13.6, 13.5), (15.6, 16.6), (20, 19), (24.4, 20.3), (19, 20), (12, 16))] for s in (-1, 1)], 'hull_mid', bevel=.08)
-        d.at = m.at
-        d.loft([[(r, s * .5, z) for r, z in ((11.5, 21.8), (17.5, 21.8), (15.4, 27), (13.6, 40), (11.6, 97), (9.6, 97))] for s in (-1, 1)], 'hull', bevel=.12)
-        d.loft([[(r, s * .09, z) for r, z in ((15.3, 27.6), (15.48, 27.6), (13.72, 40), (12.5, 70), (12.3, 70), (13.5, 40))] for s in (-1, 1)], 'glow_cyan')
-        if i % 2:
-            m.box(13.75, 0, 9.4, .08, .22, 3.6, 'glow_cyan', 0)
-    m.at = d.at = Matrix()
-
-    # spine, its girders and the catwalks
-    w, y0, y1 = SPINE
-    m.box(0, (y0 + y1) / 2, -.59, 2 * w, y1 - y0, .6, 'deck', .01)
-    m.box(0, (y0 + y1) / 2, -.62, 2 * w + .3, y1 - y0 + .3, .4, 'hull', .05)
-    for x in (-2.8, 2.8):
-        m.loft([[(x + s * .35, y, z) for y, z in ((29, -.6), (y0, -.6), (y0, -1.6), (4, -6), (22, -13), (29, -20))] for s in (-1, 1)], 'hull_mid', bevel=.06)
+            m.box(x, y - .235, .15 + k * .33, .48, .012, .14, 'paint_black', 0, tilt=(0, rad(24)))
+    m.box(7.1, 1, 3.05, .34, 8.4, .4, 'plate_dark', .03)
+    m.box(0, -1.55, 3.28, 14.4, .3, .24, 'plate_dark', .03); m.box(0, -1.71, 3.3, 14.2, .02, .04, 'glow_pink', 0)
+    for x in (-3.5, 0, 3.5):
+        m.box(x, 1.7, 3.2, .2, 6.7, .25, 'plate_dark', .02)
+    m.box(0, 1.75, 3.45, 14.6, 7.1, .25, 'wall_dark', .02)
+    # ceiling lights
+    for x, y in ((-5.2, 3.2), (-5.2, .2), (-1.8, 3.2), (-1.8, .2), (1.7, 3.2), (1.7, .2), (5.3, 3.2), (5.3, .2)):
+        m.box(x, y, 3.0, 1.7, .22, .08, 'paint_dark', .02); m.box(x, y, 2.97, 1.55, .1, .04, 'glow_white' if x < 0 else 'glow_cool', 0)
+        for s in (-.6, .6):
+            m.cyl((x + s, y, 3.06), (x + s, y, 3.45), .012, 'paint_black', 5)
+    # services on the back wall, all above head height so nobody walks through them
+    pipe(m, [(-6.9, 4.85, 2.75), (6.7, 4.85, 2.75), (6.7, 4.85, 3.4)], .07, 'rust')
+    pipe(m, [(-6.9, 4.88, 2.55), (-2.2, 4.88, 2.55), (-2.2, 4.88, 1.6)], .045, 'rust_red')
+    pipe(m, [(-6.9, 4.9, 2.92), (6.6, 4.9, 2.92)], .035, 'plate')
+    for x in (-5.6, -4.1):
+        m.box(x, 4.86, 1.35, 1.0, .26, .9, 'plate_dark', .02); m.box(x - .2, 4.72, 1.6, .4, .02, .36, 'glow_screen', 0)
         for k in range(5):
-            m.box(x * 1.14, y0 + 5 + k * 7, -1.5, .12, 4.4, .16, 'glow_cyan' if k % 2 else 'hull_dark', 0)
-    for y in range(int(y0) + 3, 12, 4):
-        m.box(0, y, -1.5, 2 * w, .4, .9, 'hull_dark', .04)
-    for x in (-w + .35, w - .35):
-        m.box(x, (y0 + y1) / 2, .005, .1, y1 - y0 - .4, .02, 'paint_yellow', 0)
+            m.box(x + .18 + (k % 3) * .11, 4.72, 1.6 + (k // 3) * .16, .05, .02, .05, random.choice(('glow_green', 'glow_amber', 'glow_red')), 0)
+    m.box(2.6, 4.74, 2.05, 4.6, .5, .05, 'plate', .01)
+    for x in (.5, 2.6, 4.7):
+        m.box(x, 4.74, 1.75, .05, .45, .3, 'plate_dark', .01)
+    x = .5
+    while x < 4.6:
+        w, h = random.uniform(.25, .5), random.uniform(.18, .36)
+        m.box(x + w / 2, 4.74, 2.1, w * .92, .36, h, random.choice(('card', 'card', 'plate_dark', 'rust_teal', 'paint_dark')), .01)
+        x += w
+    m.box(-1.1, 4.93, 2.02, 1.5, .1, .46, 'paint_dark', .03); m.box(-1.1, 4.875, 2.05, 1.42, .02, .40, 'glow_soft', 0); m.text('ON SHIFT', -1.1, 4.86, 2.25, .27, 'band_a', .01)
+    for z in (.55, 1.0):
+        m.box(-6.94, 3.6, z + .4, .1, 1.7, .05, 'plate', .01)
+    for k in range(6):
+        m.cyl((-6.86, 2.95 + k * .25, 1.0), (-6.86, 2.95 + k * .25, 1.0 + random.uniform(.12, .3)), .05, random.choice(('rust_red', 'rust_teal', 'paint_white', 'paint_yellow')), 10)
+    # the wall you can see under the ceiling: graffiti, posters, cable runs, all flat enough to work beside
+    for x, z, w, h, c in ((-2.5, 1.25, .62, .86, 'paint_accent'), (-1.75, 1.35, .5, .7, 'rust_teal'), (5.3, 1.2, .8, 1.1, 'paint_accent'), (6.2, 1.35, .55, .75, 'rust_yellow')):
+        m.box(x, 4.985, z, w, .012, h, c, 0, tilt=(0, random.uniform(-.05, .05))); m.box(x, 4.975, z + h * .55, w * .7, .012, h * .28, 'paint_white', 0); m.box(x, 4.975, z + h * .2, w * .6, .012, .04, 'paint_black', 0)
+    for z, c in ((.16, 'paint_black'), (.22, 'rust_red'), (.28, 'paint_black')):
+        m.cyl((-6.9, 4.96, z), (6.9, 4.96, z), .022, c, 6)
+    for x in (-6.4, -1.0, 6.5):
+        m.box(x, 4.93, .05, .3, .12, .42, 'plate_dark', .02); m.box(x + .06, 4.865, .3, .05, .01, .05, 'glow_green', 0)
+    for k, x in enumerate((-6.3, -3.9, -1.5, .9, 3.3, 5.7)):
+        m.box(x, 4.96, 0, .1, .1, 3.4, 'plate_dark', .01)
+    for k in range(12):
+        m.box(-6.6 + k * .44, -2.35, .001, .2, .1, .005, 'paint_black', 0)
+    m.box(5.9, 4.6, 0, .55, .4, .9, 'rust_red', .03); m.box(5.9, 4.6, .9, .5, .36, .3, 'plate', .02); m.box(5.9, 4.39, 1.0, .3, .02, .12, 'glow_amber', 0)
+    # charging posts for the lifting gear, by the front
+    for x in (1.0, 2.9):
+        m.box(x, -2.76, 0, .46, .16, .62, 'plate_dark', .03); m.box(x, -2.845, .3, .22, .02, .14, 'glow_screen', 0); m.box(x, -2.675, .5, .36, .02, .04, 'glow_cyan', 0)
+    # exterior dressing: signs hung on the frame
+    m.box(-4.3, -1.95, 3.5, 4.4, .12, .85, 'paint_dark', .03); m.text('NIGHT SHIFT', -4.3, -2.03, 3.93, .40, 'glow_pink', .05); ribbon(m, [(-6.45, 3.51), (-2.15, 3.51)], -2.014, .03)
+    m.box(3.9, -1.95, 3.5, 5.0, .12, .85, 'paint_dark', .03); m.text('ORBITAL FREIGHT', 3.9, -2.03, 3.93, .33, 'glow_cyan', .05); ribbon(m, [(1.45, 3.51), (6.35, 3.51)], -2.014, .03)
+    # alley to the left
+    m.box(-13.2, 3, -.15, 1.2, 24, 13, 'brick', 0)
+    for z in (4.6, 8.2, 11.8):
+        m.box(-12.55, 3, z, .2, 24, .18, 'wall_dark', .02)
+    for y, z in ((-4, 2.4), (-1, 5.6), (3, 2.9), (6, 6.2), (1, 9.4)):
+        m.box(-12.55, y, z, .12, 1.3, 1.5, 'plate_dark', .02); m.box(-12.5, y, z + .1, .1, 1.1, 1.3, random.choice(('glow_amber', 'glow_violet', 'glow_screen')), 0)
+    m.at = Matrix.Translation((-12.2, 0, 0)) @ Matrix.Rotation(pi / 2, 4, 'Z')
+    for x, z in ((1.6, 3.4), (4.6, 4.9), (-2.4, 4.4), (0, 7.6)):
+        ac(m, x, 0, z)
+    m.text('HOTEL', -5.6, -.75, 8.0, .8, 'glow_violet', .1, True)
+    m.box(-5.6, -.62, 4.4, 1.5, .16, 4.2, 'paint_dark', .04)
+    m.at = Matrix()
+    pipe(m, [(-12.4, 6.5, 0), (-12.4, 6.5, 12)], .12, 'rust'); pipe(m, [(-12.4, 5.9, 0), (-12.4, 5.9, 7), (-12.4, 2, 7), (-12.4, 2, 12)], .07, 'plate')
+    m.box(-11.4, 7.6, -.15, 2.2, 1.3, 1.25, 'rust_teal', .05); m.box(-11.4, 7.6, 1.1, 2.3, 1.4, .1, 'paint_dark', .03, tilt=(rad(-6), 0))
     for k in range(7):
-        m.box(0, y0 + 3 + k * 4.6, .005, .16, 2, .02, 'paint_line', 0)
-    m.text('09', 0, 3.6, .026, 4.2, 'paint_line')
-    m.text('NEO-STRATA', 0, 7, .026, 1.0, 'paint_line')
-
-    def catwalk(p, q):
-        p, q = Vector(p), Vector(q)
-        a = math.atan2(q.y - p.y, q.x - p.x)
-        L = (q - p).length
-        m.at = Matrix.Translation(p) @ Matrix.Rotation(a, 4, 'Z') @ Matrix.Rotation(-math.asin((q.z - p.z) / L), 4, 'Y')
-        m.box(L / 2, 0, -.3, L + .3, 3.2, .3, 'deck_dark', .03)
-        for s in (-1, 1):
-            m.box(L / 2, s * 1.55, -.7, L, .22, .72, 'hull_orange', .03)
-            m.box(L / 2, s * 1.67, -.45, L * .8, .03, .12, 'glow_cyan', 0)
-        d.at = m.at.copy()
-        for s in (-1, 1):
-            d.rail([(.1, s * 1.55, 0), (L - .1, s * 1.55, 0)])
-        m.at = d.at = Matrix()
-        return a
-
-    for n, (x, y, z) in SOCKETS.items():
-        c = Vector((x, y, z))
-        if n in 'ABCD':
-            s = 1 if x > 0 else -1
-            catwalk((s * w, y, 0), (x - s * 7, y, z))
-            foot = Vector((s * 2.8, y, -5))
-        elif n == 'E':
-            catwalk((0, y0, 0), (0, y + 7, z))
-            foot = Vector((0, y0 + 3, -4))
-        else:
-            u = (c - T)
-            u.z = 0
-            u.normalize()
-            p, q = T + u * 29.8, c - u * 7
-            p.z = 0
-            catwalk(p, q)
-            foot = T + u * 20 + Vector((0, 0, -9))
-        # cantilever arm and cradle under the pad
-        tip = c + Vector((0, 0, -1.6))
-        d1 = (tip - foot).normalized()
-        side = Vector((-d1.y, d1.x, 0)).normalized()
-        for s in (-1, 1):
-            m.cyl(foot + side * s * 1.6, tip + side * s * 2.6, .55, 'hull_mid', 8, .3)
-        m.cyl(c + Vector((0, 0, -2.6)), c + Vector((0, 0, -.9)), 2.2, 'hull_dark', 16, 3.6)
-        m.cyl(c + Vector((0, 0, -3)), c + Vector((0, 0, -2.6)), 1.2, 'glow_cyan', 16)
-
-    # crane portals over the spine, set just outside the walkway
-    for y in (9.5, -10):
-        for s in (-1, 1):
-            m.loft([[(s * (6.1 + k), y + j, z) for k, j in ((-.5, -.6), (.5, -.6), (.5, .6), (-.5, .6))] for z in (-3, 9)] , 'hull_mid', bevel=.08)
-            m.loft([[(s * x + k, y + j, z) for k, j in ((-.45, -.55), (.45, -.55), (.45, .55), (-.45, .55))] for x, z in ((6.1, 9), (4.4, 15.6))], 'hull_mid', bevel=.05)
-            m.box(s * 5.2, y, -3, 2.2, 1.4, 1.6, 'hull_dark', .08)
-            m.box(s * 6.1, y - .63, 1, .14, .06, 6, 'glow_amber', 0)
-            m.box(s * 6.1, y, 6.8, 1.3, 1.5, .5, 'hull_orange', .05)
-        m.box(0, y, 15.4, 10.2, 1.3, 1, 'hull_orange', .1)
-        m.box(0, y - .7, 15.7, 5, .06, .3, 'glow_amber', 0)
-
-    # deck paint: a dark service road with coloured lanes running to it from the bays
-    m.lathe([(26.4, .008), (18.8, .008)], 'deck_dark', flat=True)
-    for k, (a, c) in enumerate(((-130, 'hull_orange'), (-90, 'hull_yellow'), (-50, 'hull_teal'))):
-        for q in (-1, 1):
-            m.lathe([(18.7, .013), (15.3, .013)], c, a0=rad(a) + q * .17 - .012, a1=rad(a) + q * .17 + .012, flat=True)
-        m.lathe([(29.2 - k * .0, .013), (28.9, .013)], 'hull_orange', a0=rad(-80) + k * 2, a1=rad(-80) + k * 2 + 1.6, flat=True)
-    for r in (18.6, 26.6):
-        for i in range(48):
-            a = 2 * pi * i / 48
-            for f in m.lathe([(r + .12, .014), (r - .12, .014)], 'paint_yellow' if r > 20 else 'paint_line', a0=a, a1=a + .075, flat=True):
-                pass
-    for i in range(12):
-        a = 2 * pi * i / 12 + .26
-        m.text(f'{i + 1:02}', *polar(22.6, a, .016), 1.8, 'paint_line', a + pi / 2)
-
-    # conveyor bridge from the annex, ending on the deck
-    m.box(42, 24, .1, 52, 1.9, .75, 'hull_mid', .05)
-    m.box(42.5, 24, .85, 51, 1.5, .1, 'paint_dark', 0)
-    for s in (-1, 1):
-        m.box(42, 24 + s * .92, .8, 52, .16, .42, 'hull_orange', .03)
-        m.box(42, 24 + s * 1.02, .45, 51, .03, .1, 'glow_amber', 0)
-    for x in range(18, 26, 3):
-        m.box(x, 24, 0, .3, 1.7, .3, 'hull_dark', .02)
+        m.ball((-9.3 + random.uniform(-.8, .8), 7.4 + random.uniform(-.5, .5), .12), (.36, .32, .3), 'paint_black', 10)
+    # yard behind the docks: wall, vending machines, noodle bar
+    m.box(14.5, 8.2, -.15, 13.6, .5, 9.5, 'brick', 0)
+    m.box(14.5, 7.9, 4.2, 13.6, .3, .25, 'plate_dark', .02)
+    vending(m, 9.0, 7.35, -.15, 'glow_white', 'H2O'); vending(m, 10.35, 7.35, -.15, 'glow_soft', 'FOOD')
+    for x, z in ((8.6, 5.0), (10.6, 5.0), (12.9, 6.4)):
+        ac(m, x, 7.7, z, 1.1)
+    m.box(16.6, 6.7, -.15, 5.4, 2.4, .2, 'plate_dark', .02); m.box(16.6, 5.75, .05, 5.0, .5, .95, 'rust_red', .03); m.box(16.6, 5.62, 1.0, 5.2, .75, .07, 'plate', .02)
+    m.box(16.6, 7.7, .05, 5.2, .2, 3.0, 'wall_dark', 0); m.box(16.6, 7.55, 1.5, 4.6, .1, .9, 'glow_soft', 0)
+    for k in range(9):
+        m.cyl((14.7 + k * .47, 7.3, 1.45), (14.7 + k * .47, 7.3, 1.45 + random.uniform(.2, .42)), .07, random.choice(('rust_teal', 'paint_white', 'rust_red', 'paint_dark')), 10)
+    m.box(16.6, 5.6, 2.75, 5.6, 2.8, .1, 'rust_red', .02, tilt=(rad(9), 0))
     for k in range(8):
-        d.cyl((29 + k * 3.2, 24.8, .1), (32.2 + k * 3.2, 24.8, -2.4), .1, 'hull_orange', 6)
-        d.cyl((29 + k * 3.2, 23.2, -2.4), (32.2 + k * 3.2, 23.2, .1), .1, 'hull_orange', 6)
-    for s in (23.2, 24.8):
-        d.cyl((27, s, -2.4), (56, s, -2.4), .14, 'hull_orange', 8)
-    # scanner arch
-    for s in (-1, 1):
-        m.box(23, 24 + s * 1.5, 0, 1.1, .5, 3, 'hull', .08)
-        m.box(22.4, 24 + s * 1.26, .9, .06, .06, 1.8, 'glow_cyan', 0)
-    m.box(23, 24, 2.8, 1.2, 3.5, .7, 'hull', .1)
-    m.box(22.38, 24, 3.05, .05, 2.4, .16, 'glow_cyan', 0)
-    # consoles: crane and arm
-    for x, y, r in ((-3.3, 8.2, 0), (11.2, 21.4, .6)):
-        m.at = Matrix.Translation((x, y, 0)) @ Matrix.Rotation(r, 4, 'Z')
-        m.box(0, 0, 0, .9, .5, .95, 'hull_dark', .06)
-        m.box(0, -.12, .93, 1.1, .7, .08, 'hull_orange', .03, tilt=(rad(22), 0))
-        m.box(0, -.12, 1.0, .95, .55, .03, 'glow_cyan', 0, tilt=(rad(22), 0))
-        m.at = Matrix()
-    # mag-tube launcher beside the arm
-    m.cyl((14.6, 16.2, 0), (14.6, 16.2, .7), 1.35, 'hull_dark', 24, bevel=.06)
-    m.cyl((14.6, 16.2, .7), (14.6, 16.2, 1), 1.1, 'hull_orange', 24, bevel=.05)
-    m.cyl((14.6, 16.2, 1), (14.6, 16.2, 1.05), .85, 'glow_cyan', 24)
-
-    # clutter against the drum and along the rim, outside the walkable band
-    for i in range(46):
-        a = rad(-90) + 2 * pi * (i + .5) / 46
-        if any(abs((a - b + pi) % (2 * pi) - pi) < half + .07 for b, _ in bays) or random.random() < .25:
-            continue
-        cargo(m, *polar(16.3, a), rot=a + pi / 2)
-    for i in range(40):
-        a = rad(-62) + rad(300) * i / 39
-        x, y, _ = polar(28.5, a)
-        if abs(y - 24) < 3.5 or (x < 0 and abs(y - 28) < 5.5) or abs(x) < 7 and y < 20 or random.random() < .35:
-            continue
-        cargo(m, x, y, 0, rot=a + pi / 2)
-    for i in range(26):
-        a = 2 * pi * i / 26
-        cargo(m, *polar(random.uniform(15, 17.5), a, 9.02), rot=a)
-        if i % 2:
-            cargo(m, *polar(random.uniform(18.5, 23), a, 21.82), rot=a)
-    # roof plant and masts
-    for i in range(5):
-        a = 2 * pi * i / 5 + .4
-        x, y, _ = polar(10, a)
-        d.cyl((x, y, 103), (x, y, 118 + i * 3), .22, 'paint_steel', 6, .06)
-    for i in range(30):  # pipes on the drum
-        a = 2 * pi * i / 30 + .05
-        if all(abs((a - b + pi) % (2 * pi) - pi) > half + .06 for b, _ in bays):
-            d.cyl(polar(15.1, a, 0), polar(15.1, a, 6), .1, random.choice(('paint_steel', 'hull_orange', 'hull_teal')), 8)
-
-    # railings
-    rim = [rad(-90) + 2 * pi * i / 80 for i in range(81)]
-    for a, b in zip(rim, rim[1:]):
-        x, y, _ = polar(29.7, (a + b) / 2)
-        if abs(x) < 5.6 and y < 20 or x > 0 and abs(y - 24) < 1.8 or x < 0 and abs(y - 29) < 2.2:
-            continue
-        d.rail([polar(29.7, a), polar(29.7, b)])
-        d.rail([polar(19.1, a, 9), polar(19.1, b, 9)])
-        d.rail([polar(25.2, a, 21.8), polar(25.2, b, 21.8)])
-    for s in (-1, 1):
-        for a, b in ((y0 + .1, -20.7), (-17.3, -1.7), (1.7, 11)):
-            d.rail([(s * (w - .06), a, 0), (s * (w - .06), b, 0)])
-        d.rail([(s * 1.7, y0 + .1, 0), (s * (w - .06), y0 + .1, 0)])
-
-    # annex across the conveyor, and the overlook used by the title shot
-    d.box(69, 24, -230, 26, 34, 229, 'band', .2)
-    m.box(69, 24, -1.2, 28, 36, 1.2, 'hull', .15)
-    m.box(69, 24, 0, 27, 35, .06, 'deck', 0)
-    for y in (14, 20):
-        m.cyl((62, y - 3, 0), (62, y - 3, 6), 2, 'glass', 24)
-        m.cyl((62, y - 3, 6), (62, y - 3, 7), 2.3, 'hull', 24, bevel=.1)
-        m.cyl((62, y - 3, 1.5), (62, y - 3, 1.7), 2.06, 'glow_cyan', 24)
-        m.cyl((62, y - 3, 4.5), (62, y - 3, 4.7), 2.06, 'glow_cyan', 24)
-    m.box(74, 32, 0, 12, 14, 9, 'hull', .2)
-    m.box(68, 32, 2, .1, 9, 3, 'glow_teal', 0)
-    m.box(74, 32, 9, 9, 10, 1.4, 'hull_mid', .1)
-    for i in range(16):
-        cargo(m, random.uniform(58, 80), random.uniform(9, 22), .06, random.random())
-    d.rail([(55.2, 6.4, 0), (82.8, 6.4, 0), (82.8, 41.6, 0), (55.2, 41.6, 0), (55.2, 26, 0)])
-    d.rail([(55.2, 6.4, 0), (55.2, 22, 0)])
-    m.box(-15, -47, 5.2, 7, 4, .5, 'deck_dark', .05)
-    m.box(-15, -47, 4.9, 7.4, 4.4, .5, 'hull', .06)
-    d.cyl((-15, -52, -40), (-15, -48, 5), 1.0, 'hull_mid', 10)
-    d.rail([(-18.4, -45.1, 5.7), (-11.6, -45.1, 5.7), (-11.6, -48.9, 5.7)])
-    d.rail([(-18.4, -45.1, 5.7), (-18.4, -48.9, 5.7)])
-    return m.finish('hub'), d.finish('hub_detail')
+        m.box(14.2 + k * .69, 4.22, 2.12, .62, .03, .42, 'cloth_trim' if k % 2 else 'cloth_sofa', .005)
+    m.box(16.6, 5.5, 3.3, 4.2, .16, 1.15, 'paint_dark', .04); m.text('NOODLES', 15.7, 5.4, 3.9, .40, 'glow_flick', .08); m.text('ALL NIGHT', 17.75, 5.4, 3.9, .19, 'glow_cyan', .05)
+    for k in range(4):
+        m.cyl((14.9 + k * 1.1, 4.95, -.15), (14.9 + k * 1.1, 4.95, .5), .04, 'paint_steel', 8); m.cyl((14.9 + k * 1.1, 4.95, .5), (14.9 + k * 1.1, 4.95, .58), .2, 'rust_red', 16, bevel=.02)
+    for x in (14.4, 16.6, 18.8):
+        m.cyl((x, 4.6, 2.6), (x, 4.6, 2.72), .02, 'paint_black', 5); m.ball((x, 4.6, 2.38), (.2, .2, .25), 'glow_red', 14)
+    m.box(12.9, 7.75, 1.1, 1.2, .1, 2.7, 'paint_dark', .03); m.text('PORT', 12.9, 7.66, 3.45, .5, 'glow_amber', .06, True)
+    # street furniture
+    for x in (-9.6, 13.2):
+        m.cyl((x, -4.8, -.05), (x, -4.8, 6.2), .08, 'plate_dark', 10); m.box(x, -5.4, 6.1, .22, 1.5, .1, 'plate_dark', .02); m.box(x, -5.7, 6.05, .16, .8, .05, 'glow_cool', 0)
+        m.box(x, -4.8, 0, .34, .34, .9, 'rust_yellow', .03)
+    for a, b, s in (((-9.6, -4.8, 5.9), (-7.3, -1.6, 3.6), .4), ((-9.6, -4.8, 5.7), (-12.6, 1, 8), .5), ((13.2, -4.8, 5.9), (7.2, -1.6, 3.6), .7), ((13.2, -4.8, 5.8), (13.5, 7.9, 7), .8), ((-12.6, 6, 9), (8, 8, 8.6), 1.6), ((-12.6, 5, 10), (9, 8, 9.2), 2.2)):
+        cable(m, a, b, s)
+    m.cyl((-3, -7.5, -.155), (-3, -7.5, -.14), .42, 'plate_dark', 28); m.cyl((6.6, -7.2, -.155), (6.6, -7.2, -.14), .42, 'plate_dark', 28)
+    for x in (-11.8, -11.0, 18.3, 19.2):
+        m.box(x, -3.7, -.04, .7, .16, .95, 'wall', .03, rot=random.uniform(-.1, .1)); m.box(x, -3.79, .5, .7, .02, .16, 'paint_line', 0)
+    m.box(-8.6, -3.35, -.04, .55, .5, 1.0, 'corr', .04); m.box(-8.6, -3.35, .96, .6, .55, .06, 'rust_teal', .02)
+    return m.finish('base')
 
 
-def pad():
-    m = Mesh()
-    m.prism(octagon(7.6), -.55, 0, 'hull_mid', .08)
-    m.prism(octagon(7.2), 0, .03, 'padtop')
-    m.prism(octagon(7.75), -.42, -.2, 'tier')
-    outer = octagon(9.0)
-    inner = octagon(7.7)
-    for i in range(8):  # sloped safety mesh round the rim, left open on the four sides a catwalk can meet
-        if i % 2:
-            continue
-        a, b, c, e = inner[i], inner[(i + 1) % 8], outer[(i + 1) % 8], outer[i]
+POSTER = lambda i: (i % 8, 0, 1, 2)
+SIGN = lambda i: (i % 4 * 2, 2, 2, 1)
+LABEL = lambda i: (i % 8, 3, 1, 1)
+TAG = lambda i: (i % 4 * 2, 4, 2, 2)
+LEAK = lambda i: (i % 4, 6, 1, 2)
+GRIME = lambda i: (4 + i % 2 * 2, 6, 2, 2)
+
+
+def shelf(m, x, y, z, w, d, h, levels, r, face=0):
+    """Steel racking full of odds and ends."""
+    keep, m.at = m.at, m.at @ Matrix.Translation((x, y, z)) @ Matrix.Rotation(face, 4, 'Z')
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            m.box(sx * (w / 2 - .02), sy * (d / 2 - .02), 0, .035, .035, h, 'paint_steel', 0)
+    for k in range(levels):
+        zz = .12 + k * (h - .15) / levels
+        m.box(0, 0, zz, w, d, .025, 'paint_dark', 0); q = -w / 2 + .06
+        while q < w / 2 - .12:
+            ww, hh, kind = r.uniform(.09, .30), r.uniform(.08, (h - .3) / levels * .85), r.random()
+            ww = min(ww, w / 2 - q - .03)
+            if kind < .6:
+                m.box(q + ww / 2, r.uniform(-.03, .03), zz + .025, ww * .92, d * .75, hh, r.choice(('card', 'card', 'rust_teal', 'rust_red', 'paint_dark', 'paint_white', 'rust_yellow')), .006)
+            elif kind < .85:
+                m.cyl((q + ww / 2, 0, zz + .025), (q + ww / 2, 0, zz + .025 + hh), min(ww * .45, d * .4), r.choice(('rust_red', 'rust_yellow', 'paint_white', 'rust_teal', 'paint_steel')), 10)
+            q += ww + .015
+    m.at = keep
+
+
+def pallet(m, x, y, z=0, rot=0):
+    keep, m.at = m.at, m.at @ Matrix.Translation((x, y, z)) @ Matrix.Rotation(rot, 4, 'Z')
+    for k in range(6):
+        m.box(0, -.45 + k * .18, .11, 1.1, .12, .022, 'paint_wood', .004)
+    for k in (-.5, 0, .5):
+        m.box(k, 0, 0, .09, 1.0, .11, 'paint_wood', .004)
+    m.at = keep
+
+
+def bag(m, x, y, z, s, r):
+    for v in m.ball((x, y, z + s * .45), (s * .55, s * .5, s * .5), r.choice(('paint_black', 'paint_black', 'paint_dark')), 9):
+        v.co += Vector((r.uniform(-.05, .05), r.uniform(-.05, .05), r.uniform(-.03, .03)))
+    m.cyl((x, y, z + s * .88), (x, y, z + s * 1.08), .03, 'paint_black', 6, .06)
+
+
+def dress():
+    """Everything small: its own object, so it gets its own share of lightmap."""
+    m, r = Mesh(), random.Random(8)
+    # ---- garage back wall and ceiling
+    for i, (x, z) in enumerate(((-3.0, 1.62), (-1.42, 1.62), (4.7, 1.7), (5.45, 1.7), (-6.4, 1.55), (.55, 1.1))):
+        m.decal(*POSTER(i), x, 4.975, z, .56, 1.02)
+    for i, x in enumerate((-5.4, -3.2, 3.6)):
+        0 and m.decal(*TAG(i), x, 4.99, .95, 1.7, 1.25)
+    for i in range(12):
+        m.decal(*LEAK(i), -6.5 + i * 1.17, 4.988, 2.05, .6, 2.1)
+    for x, i in ((-4.85, 0), (1.0, 2), (4.85, 3)):
+        m.decal(*SIGN(i), x, 4.97, 2.32, .9, .42)
+    for x in (-6.2, -2.0, 2.2):   # ducting under the ceiling
+        m.box(x + 2, 4.3, 2.96, 3.9, .5, .3, 'plate', .02)
+        for k in range(5):
+            m.box(x + .3 + k * .85, 4.3, 2.94, .05, .54, .34, 'plate_dark', 0)
+    for y in (3.4, 2.4, 1.0, -.6):
+        m.cyl((-6.9, y, 3.36), (6.9, y, 3.36), .028, r.choice(('plate', 'rust_red', 'paint_black')), 6)
+    m.box(0, 1.9, 3.3, 13.6, .3, .03, 'plate_dark', 0)
+    for k in range(7):
+        cable(m, (-6.7 + k * .52, 1.8 + r.uniform(-.1, .1), 3.34), (-6.2 + k * .52, 1.9 + r.uniform(-.1, .1), 3.34), .04, .012)
+    for x, y, l in ((-6.0, 4.5, .8), (-1.1, 4.6, 1.2), (6.6, 4.3, 1.0), (4.9, 4.6, .7)):
+        cable(m, (x, y, 3.3), (x + .5, y + .2, 3.3 - l * .1), l, .014)
+    for i, x in enumerate((-6.75, 6.72)):
+        m.box(x, 4.86, 1.0, .18, .2, .5, 'rust_red', .03); m.cyl((x, 4.86, 1.5), (x, 4.86, 1.58), .03, 'paint_black', 8)
+    # tool wall between the lanes and the drop zone, all above the conveyors
+    m.box(2.6, 4.96, 1.32, 2.1, .02, .34, 'plate_dark', .005)
+    for k in range(15):
+        m.box(1.68 + k * .13, 4.93, 1.36 + r.uniform(0, .05), r.uniform(.018, .05), .02, r.uniform(.12, .24), r.choice(('paint_steel', 'rust_red', 'paint_yellow', 'rust_teal')), .003)
+    # left wall: racking beside the alley door
+    shelf(m, -6.78, 3.75, 0, 1.6, .36, 1.9, 4, r, pi / 2)
+    m.decal(*SIGN(1), -6.99, -2.3, 2.1, .9, .42, '+x'); m.decal(*POSTER(7), -6.99, -2.35, 1.2, .5, .95, '+x'); m.decal(*LABEL(1), -6.99, 2.6, 1.6, .3, .3, '+x')
+    # floor: paint, wear and stencils
+    for i, (x, y, w) in enumerate(((-4, 1.6, 3.4), (.2, -1.4, 2.6), (5.6, 1.6, 2.6), (-1.0, 3.2, 2.2), (3.2, -2.2, 2.4), (-6, -1.4, 1.8))):
+        m.decal(*GRIME(i), x, y, .006, w, w, 'up', 0)
+    m.decal(*SIGN(2), -.75, .9, .008, 1.3, .55, 'up', 0); m.decal(*LABEL(4), 5.9, -.6, .008, .9, .9, 'up', 0); m.decal(*LABEL(4), 5.9, 2.2, .008, .9, .9, 'up', 0)
+    for k in range(9):
+        m.box(5.05, -2.4 + k * .8, 0, .07, .42, .004, 'paint_line', 0)
+    # frame and columns
+    for x, y in ((-7.1, -2.95), (7.1, -2.95)):
+        m.decal(*LABEL(2), x, y - .2, 1.55, .3, .3); m.decal(*LABEL(5), x, y - .2, 2.0, .26, .26); m.box(x, y - .21, 2.35, .2, .05, .3, 'plate', .01); m.box(x, y - .24, 2.5, .05, .01, .05, 'glow_red', 0)
         for k in range(9):
-            t = k / 8
-            p, q = Vector((*a, -.25)).lerp(Vector((*b, -.25)), t), Vector((*e, .15)).lerp(Vector((*c, .15)), t)
-            m.cyl(p, q, .035, 'paint_steel', 5)
-        for t in (.35, .7, 1):
-            m.cyl(Vector((*a, -.25)).lerp(Vector((*e, .15)), t), Vector((*b, -.25)).lerp(Vector((*c, .15)), t), .04, 'paint_steel', 5)
-    for x, y in octagon(7.0):
-        m.cyl((x, y, 0), (x, y, .16), .17, 'paint_dark', 10)
-        m.cyl((x, y, .16), (x, y, .21), .12, 'tier', 10)
-    m.finish('pad')
-
-
-# ---------------------------------------------------------------- fleet
-def van():
-    m = Mesh()
-    hw = lambda z: 1.08 - max(0, z - 1.35) * .13
-    body = [(2.75, .5), (2.85, 1.2), (2.74, 2.3), (2.5, 2.5), (-1.1, 2.5), (-1.5, 2.36), (-2.3, 1.5), (-2.8, 1.25), (-2.92, .9), (-2.8, .45)]
-    m.side(body, hw, 'paint_white', .1, 3)
-    m.side([(2.6, .28), (2.72, .62), (-2.72, .62), (-2.55, .28)], lambda z: 1.0, 'paint_dark', .05)
-    m.panel([(2.7, 1.06), (2.7, 1.32), (-2.55, 1.32), (-2.7, 1.06)], hw, 'paint_orange')
-    m.panel([(2.66, .7), (2.7, .98), (-2.76, .98), (-2.74, .7)], hw, 'paint_teal')
-    m.panel([(-.55, 1.5), (-.55, 2.2), (-1.35, 2.2), (-1.95, 1.5)], hw, 'paint_window')
-    m.panel([(2.4, 1.55), (2.36, 2.15), (1.5, 2.15), (1.5, 1.55)], hw, 'paint_window')
-    m.panel([(1.2, .72), (1.2, 2.28), (1.16, 2.28), (1.16, .72)], hw, 'paint_dark')
-    m.panel([(-.42, .72), (-.42, 2.28), (-.46, 2.28), (-.46, .72)], hw, 'paint_dark')
-    # windscreen lies on the slope between the roof edge and the bonnet
-    m.loft([[(x, y - k * .72, z + k * .69) for x, y, z in ((-.92, -2.24, 1.55), (.92, -2.24, 1.55), (.82, -1.54, 2.29), (-.82, -1.54, 2.29))] for k in (-.02, .035)], 'paint_window')
-    m.box(0, .75, 2.48, 1.5, 3.0, .14, 'paint_teal', .05)
-    # tail: glazed doors, stripes carried round, step and jets
-    for s in (-1, 1):
-        m.box(s * .44, 2.79, 1.52, .72, .06, .62, 'paint_window', .02, tilt=(rad(5.5), 0))
-        m.box(s * .1, 2.87, 1.0, .05, .05, .3, 'paint_steel', .01)
-        m.cyl((s * .5, 2.7, .5), (s * .5, 2.98, .5), .17, 'paint_dark', 16, bevel=.02)
-        m.cyl((s * .5, 2.98, .5), (s * .5, 2.99, .5), .12, 'glow_thrust', 16)
-    m.box(0, 2.835, 1.06, 1.9, .06, .26, 'paint_orange', .01)
-    m.box(0, 2.81, .7, 1.9, .06, .28, 'paint_teal', .01)
-    m.box(0, 2.86, .74, .03, .04, 1.5, 'paint_dark', 0, tilt=(rad(2), 0))
-    m.box(0, 2.72, 2.3, .9, .08, .07, 'glow_red', .01)
-    m.box(0, 1.7, 2.6, .9, .7, .18, 'paint_dark', .04)
-    m.box(-.5, -.3, 2.6, .3, .5, .12, 'paint_orange', .03)
-    m.box(0, -2.84, .62, 1.5, .14, .24, 'paint_dark', .03)
-    for s in (-1, 1):
-        m.box(s * .78, -2.86, .93, .38, .08, .14, 'glow_white', .02)
-        m.box(s * .9, 2.8, 1.0, .14, .08, .5, 'glow_red', .02)
-        m.cyl((s * .8, 1.2, 2.58), (s * .8, -1.0, 2.58), .035, 'paint_steel', 6)
-        m.box(s * 1.18, -1.75, 1.45, .2, .1, .24, 'paint_dark', .03)
-        for y in (-1.75, 1.75):
-            m.cyl((s * 1.0, y, .12), (s * 1.0, y, .72), .52, 'paint_dark', 20, bevel=.06)
-            m.cyl((s * 1.0, y, .3), (s * 1.0, y, .5), .56, 'paint_orange', 20)
-            m.cyl((s * 1.0, y, .06), (s * 1.0, y, .13), .4, 'glow_thrust', 20)
-    m.finish('van')
+            for q in (-1, 1):
+                m.cyl((x + q * .16, y - .2, 1.2 + k * .25), (x + q * .16, y - .215, 1.2 + k * .25), .016, 'paint_steel', 6)
+    for k in range(29):
+        m.cyl((-7 + k * .5, -1.7, 3.40), (-7 + k * .5, -1.72, 3.40), .02, 'paint_steel', 6)
+    # ---- shopfront edge, left and right of the opening
+    m.box(-8.35, -3.1, -.04, .8, .3, 1.35, 'rust_red', .03); m.decal(*LABEL(3), -8.35, -3.25, .9, .4, .4); m.decal(*LABEL(0), -8.35, -3.25, .4, .4, .4)
+    # ---- pavement
+    for k in range(58):
+        m.box(-22 + k * .9, -5.02, -.04, .5, .24, .012, 'paint_line', .004)
+    for x in (-13.5, -6.2, 2.4, 9.6, 16.0):
+        m.box(x, -4.55, -.045, .9, .42, .012, 'paint_dark', 0)
+        for k in range(8):
+            m.box(x - .38 + k * .11, -4.55, -.034, .05, .36, .012, 'plate', 0)
+    for i, x in enumerate((-12, -4.6, 4.4, 11.5, 18.6)):
+        m.decal(*GRIME(i), x, -4.1, -.035, 2.2, 2.0, 'up', 0)
+    for x in (8.6, 9.7, 10.8, 11.9):
+        m.cyl((x, -3.35, -.04), (x, -3.35, .72), .07, 'rust_yellow', 12); m.cyl((x, -3.35, .52), (x, -3.35, .60), .073, 'paint_black', 12); m.ball((x, -3.35, .72), .07, 'rust_yellow', 10)
+    m.cyl((-10.6, -4.5, -.04), (-10.6, -4.5, .5), .11, 'rust_red', 12); m.ball((-10.6, -4.5, .52), .13, 'rust_red', 12); m.cyl((-10.78, -4.5, .32), (-10.42, -4.5, .32), .05, 'rust_red', 10)
+    for x, y in ((-8.7, -2.75), (-9.3, -3.0), (-9.0, -2.4), (19.6, -3.0), (20.1, -2.7)):
+        bag(m, x, y, -.05, r.uniform(.5, .75), r)
+    for _ in range(46):  # litter
+        x, y = r.uniform(-15, 22), r.choice((r.uniform(-5.1, -3.2), r.uniform(-6.3, -5.5)))
+        m.box(x, y, -.035 if y > -5.2 else -.148, r.uniform(.05, .16), r.uniform(.04, .12), .012, r.choice(('card', 'paint_white', 'paint_accent', 'rust_teal')), 0, rot=r.uniform(0, 3))
+    m.at = Matrix.Translation((-13.9 + 3.2, -3.5, -.04))  # newspaper and noodle-cup machines
+    for k, c in enumerate(('rust_teal', 'rust_red', 'rust_yellow')):
+        m.box(-1.9 + k * .62, 0, 0, .55, .45, 1.15, c, .03); m.box(-1.9 + k * .62, -.23, .55, .42, .02, .42, 'paint_glass', 0); m.decal(*LABEL(k), -1.9 + k * .62, -.24, .32, .26, .26)
+    m.at = Matrix()
+    # ---- alley
+    for i, (y, z) in enumerate(((-3.0, 1.2), (-1.8, 1.3), (1.9, 1.25), (4.4, 1.4))):
+        m.decal(*POSTER(i + 2), -12.6, y, z, .7, 1.2, '+x')
+    for i in range(10):
+        m.decal(*LEAK(i), -12.59, -6 + i * 1.8, r.uniform(4, 9), 1.1, 3.4, '+x')
+    for y, z in ((-4.4, 4.7), (.8, 8.3), (5.2, 4.7)):  # balconies with washing
+        m.box(-12.05, y, z, 1.0, 2.6, .08, 'plate_dark', .01)
+        for k in range(14):
+            m.cyl((-11.56, y - 1.28 + k * .197, z), (-11.56, y - 1.28 + k * .197, z + .9), .013, 'plate_dark', 5)
+        m.cyl((-11.56, y - 1.3, z + .9), (-11.56, y + 1.3, z + .9), .024, 'plate', 6); m.cyl((-11.4, y - 1.4, z + 1.9), (-11.4, y + 1.4, z + 1.9), .008, 'paint_white', 5)
+        for k in range(0):
+            m.box(-11.4, y - 1.1 + k * .42, z + 1.9 - r.uniform(.5, .9), .015, .32, r.uniform(.5, .85), r.choice(('cloth_red', 'cloth_blue', 'cloth_pale', 'cloth_trim')), 0)
+        shelf(m, -12.3, y + .7, z + .08, .8, .3, .9, 2, r, pi / 2)
+    pallet(m, -8.6, 6.0); pallet(m, -8.6, 6.0, .14, .1); pallet(m, -8.55, 6.05, .28, -.06); m.box(-8.6, 6.0, .42, .7, .6, .5, 'card', .01, rot=.2)
+    for y in (3.4, 4.2):
+        m.cyl((-11.9, y, -.15), (-11.9, y, .75), .28, r.choice(('rust_teal', 'rust_red')), 20, bevel=.02); m.cyl((-11.9, y, .1), (-11.9, y, .16), .295, 'plate_dark', 20); m.cyl((-11.9, y, .45), (-11.9, y, .51), .295, 'plate_dark', 20)
+    m.box(-7.6, 4.4, .4, .3, 1.0, 1.5, 'plate', .02); m.decal(*LABEL(1), -7.76, 4.4, 1.3, .4, .4, '-x')
+    # ---- yard wall and noodle bar
+    for i, (x, z) in enumerate(((20.2, 1.5), (20.95, 1.5))):
+        m.decal(*POSTER(i + 1), x, 7.94, z, .62, 1.15)
+    0 and m.decal(*TAG(1), 11.7, 7.93, 3.3, 2.6, 1.7)
+    for i in range(9):
+        m.decal(*LEAK(i + 1), 8.4 + i * 1.5, 7.93, r.uniform(5.2, 7.6), 1.1, 3.0)
+    for x in (8.2, 13.9, 20.6):
+        m.cyl((x, 7.85, -.1), (x, 7.85, 9.2), .07, 'rust', 8)
+        for z in (1.5, 4.0, 6.5):
+            m.cyl((x, 7.85, z), (x, 7.85, z + .1), .1, 'plate_dark', 8)
+    for x, z in ((9.6, 6.4), (11.8, 6.6), (17.5, 6.2), (19.6, 6.4)):  # windows over the yard
+        m.box(x, 7.92, z, 1.2, .1, 1.5, 'plate_dark', .02); m.box(x, 7.86, z + .1, 1.0, .02, 1.3, r.choice(('glow_screen', 'paint_glass', 'paint_glass')), 0); m.box(x, 7.84, z + .1, .04, .03, 1.3, 'plate_dark', 0); m.box(x, 7.78, z - .08, 1.3, .3, .06, 'wall', .01)
+        for k in range(8):
+            m.cyl((x - .5 + k * .143, 7.68, z), (x - .5 + k * .143, 7.68, z + .7), .012, 'plate', 5)
+    for k in range(4):  # counter: bowls, bottles, napkins, menu boards
+        x = 14.9 + k * 1.1
+        m.cyl((x + .15, 5.55, 1.07), (x + .15, 5.55, 1.14), .06, 'rust_red', 14, .1); m.cyl((x - .25, 5.7, 1.07), (x - .25, 5.7, 1.25), .03, r.choice(('rust_teal', 'paint_black', 'rust_red')), 8); m.box(x - .05, 5.75, 1.07, .1, .1, .1, 'paint_steel', .005)
+    for k in range(6):
+        m.decal(*LABEL(k), 14.7 + k * .76, 7.49, 2.75, .5, .5)
+    m.box(16.6, 7.32, 1.41, 4.7, .3, .035, 'paint_wood', .005)
+    m.cyl((15.3, 6.9, 1.0), (15.3, 6.9, 1.35), .22, 'paint_steel', 18); m.cyl((16.1, 6.9, 1.0), (16.1, 6.9, 1.25), .26, 'paint_steel', 18); m.box(16.6, 6.95, .05, 4.6, .6, .95, 'plate', .02)
+    m.cyl((18.6, 7.0, 2.9), (18.6, 7.0, 5.0), .16, 'plate', 12); m.box(17.6, 7.0, 2.4, 2.2, .8, .4, 'plate', .04)
+    for y in (4.3, 3.9):
+        m.box(20.0, y + 1.6, -.15, .5, .34, .95, 'plate_dark', .02)
+    shelf(m, 12.9, 6.2, -.1, 1.3, .4, 1.3, 3, r); cabinet(m, 11.45, 7.45, -.1, 'rust_red', 'band_c'); cabinet(m, 12.25, 7.45, -.1, 'rust_teal', 'band_b')
+    for k in range(3):
+        m.box(20.9, 5.0 + k * .02, -.1 + k * .36, .6, .45, .34, r.choice(('rust_red', 'rust_teal')), .02)
+    crt(m, 1.05, 4.74, 2.1, .34);
+    crt(m, 5.72, 4.62, 1.24, .5) ; crt(m, 6.32, 4.7, 0, .7, 'paint_wood'); crt(m, 6.32, 4.7, .6, .6)
+    # traffic cones, dock kit
+    for x, y in ((14.3, -3.5), (14.3, 4.7), (7.6, -3.0)):
+        m.box(x, y, -.004, .34, .34, .03, 'paint_black', .01); m.cyl((x, y, .02), (x, y, .52), .13, 'cloth_trim', 14, .025); m.cyl((x, y, .24), (x, y, .33), .086, 'paint_white', 14, .064)
+    for y in (2.0, 4.8, -.8):
+        m.box(7.5, y, 0, .12, .5, .34, 'paint_black', .03); m.decal(*LABEL(4), 11.6, y - 1.4, .004, .8, .8, 'up', 0)
+    for i, (x, y) in enumerate(((9.5, .8), (11.8, 3.4), (9.2, -2.0), (13, -.2))):
+        m.decal(*GRIME(i), x, y, .003, 2.8, 2.4, 'up', 0)
+    return m.finish('dress')
 
 
 def car():
     m = Mesh()
-    hw = lambda z: 1.05 - abs(z - .62) * .28
-    m.side([(2.3, .5), (2.42, .86), (2.1, 1.05), (.9, 1.1), (-.6, .96), (-2.05, .74), (-2.5, .56), (-2.4, .38), (2.15, .32)], hw, 'paint_body', .07, 3)
-    m.side([(1.75, 1.02), (.75, 1.46), (-.2, 1.44), (-1.3, .86)], lambda z: .84 - (z - .9) * .42, 'paint_window', .05, 2)
-    m.side([(.86, 1.40), (.72, 1.49), (-.18, 1.47), (-.28, 1.40)], lambda z: .42, 'paint_body', .02)
-    m.panel([(2.2, .58), (2.25, .68), (-2.3, .6), (-2.3, .54)], hw, 'paint_dark')
-    m.side([(-1.0, .90), (-1.9, .77), (-1.9, .80), (-1.0, .93)], lambda z: .5, 'paint_dark')
-    m.box(0, -2.42, .5, 1.5, .1, .05, 'glow_white', 0)
-    m.box(0, 2.38, .78, 1.7, .1, .09, 'glow_red', 0)
+    b = Hull([(-2.36, .5, .52, .84), (-2.12, .82, .36, 1.0), (-1.3, .93, .31, 1.05), (-.2, .94, .30, 1.0), (.9, .92, .30, .90), (1.7, .86, .31, .77), (2.2, .68, .35, .65), (2.40, .34, .42, .56)], 3.2)
+    b.solid(m, 'paint_body')
+    c = Hull([(-1.95, .15, .84, .98), (-1.45, .55, .84, 1.22), (-.6, .71, .84, 1.44), (.2, .70, .82, 1.40), (.9, .58, .76, 1.12), (1.45, .22, .70, .84)], 2.5)
+    c.solid(m, 'paint_glass', 36)
+    c.skin(m, 'paint_body', -1.7, .05, 1.40, off=.008)
+    b.skin(m, 'glow_cool', 1.95, 2.39, .53, .575); b.skin(m, 'glow_red', -2.34, -1.9, .76, .82); b.skin(m, 'paint_accent', -1.85, 1.9, .47, .52); b.skin(m, 'paint_dark', -2.0, 2.1, .33, .42)
     for s in (-1, 1):
-        m.loft([[(s * .86 + k, y, z) for y, z in ((1.25, 1.02), (2.35, 1.0), (2.65, 1.5), (2.25, 1.5))] for k in (-.035, .035)], 'paint_body', bevel=.015)
-        m.box(s * .45, 2.4, .5, .42, .3, .2, 'paint_dark', .04)
-        m.cyl((s * .45, 2.5, .6), (s * .45, 2.57, .6), .09, 'glow_thrust', 12)
-        for y in (-1.45, 1.4):
-            m.cyl((s * .8, y, .24), (s * .8, y, .6), .4, 'paint_dark', 18, bevel=.05)
-            m.cyl((s * .8, y, .18), (s * .8, y, .25), .31, 'glow_thrust', 18)
+        for x in (-1.35, 1.45):
+            m.cyl((x, s * .66, .2), (x, s * .66, .55), .34, 'paint_dark', 28, bevel=.05); m.cyl((x, s * .66, .17), (x, s * .66, .2), .26, 'glow_thrust', 24)
+        m.box(-.55, s * .925, .80, .16, .03, .03, 'paint_steel', .006); m.ball((.72, s * .90, 1.0), (.10, .07, .05), 'paint_body', 14)
     m.finish('car')
+    m = Mesh()  # umbrella, grip at the origin
+    m.cyl((0, 0, -.1), (0, 0, .95), .009, 'glow_cyan', 8)
+    for k in range(8):
+        a, b = k * pi / 4, (k + 1) * pi / 4
+        P = lambda t, q: (cos(t) * .56 * q, sin(t) * .56 * q, .95 - q * q * .22)
+        for q in (0, .5):
+            vs = [m.bm.verts.new(P(t, p)) for t, p in (((a, .5), (b, .5), (b, 1), (a, 1)) if q else ((a, .02), (b, .02), (b, .5), (a, .5)))]
+            m.bm.faces.new(vs).material_index = MAT_INDEX['paint_glass']
+            m.bm.faces.new([m.bm.verts.new(v.co - Vector((0, 0, .004))) for v in vs][::-1]).material_index = MAT_INDEX['paint_black']
+        m.cyl(P(a, .02), P(a, 1), .005, 'paint_steel', 4)
+    m.finish('umbrella')
+    m = Mesh()  # monorail train, nose +x
+    m.loft([[(x, cos(t) * w, 1.25 + sin(t) * h) for t in (2 * pi * i / 20 for i in range(20))] for x, w, h in ((-11, .15, .2), (-10.4, .9, .95), (-9, 1.2, 1.25), (9, 1.2, 1.25), (10.4, .9, .95), (11, .15, .2))], 'paint_white')
+    for q in (-1, 1):
+        m.box(0, q * 1.2, 1.45, 17.5, .05, .55, 'glow_soft', 0); m.box(0, q * 1.215, .95, 18, .04, .14, 'band_b', 0); m.box(0, q * 1.205, .8, 18, .04, .14, 'band_c', 0)
+        for k in range(17):
+            m.box(-8 + k, q * 1.22, 1.42, .12, .05, .62, 'paint_white', 0)
+    m.finish('monorail')
 
 
-def drone():
-    m = Mesh()
-    m.loft([[(cos(t) * rx, y, .95 + z + sin(t) * rz) for t in (2 * pi * i / 14 for i in range(14))] for y, rx, rz, z in ((-1.75, .18, .12, -.05), (-1.5, .45, .26, 0), (-.7, .68, .4, .04), (.6, .66, .42, .04), (1.3, .42, .3, .04), (1.6, .2, .16, .02))], 'paint_white')
-    m.box(0, .1, 1.34, .7, 1.4, .16, 'paint_orange', .06)
-    m.ball((0, -1.55, .86), .2, 'paint_window', 12)
-    m.box(0, .9, 1.45, .4, .4, .12, 'glow_cyan', .02)
-    for sx in (-1, 1):
-        m.box(sx * .55, -.2, .32, .12, 1.7, .5, 'paint_dark', .03)
-        m.box(sx * .62, -.2, .2, .3, 1.9, .14, 'paint_yellow', .03)
-        for sy in (-1, 1):
-            c = Vector((sx * 2.05, sy * 1.75, 1.15))
-            m.cyl((sx * .5, sy * .8, 1.05), c, .13, 'paint_steel', 8)
-            m.lathe([(1.0, -.17), (1.12, -.12), (1.12, .14), (1.04, .2), (.96, .14), (.96, -.12), (1.0, -.17)], 'paint_dark', 28, c=c)
-            m.lathe([(1.125, -.03), (1.125, .05)], 'glow_cyan', 28, c=c)
-            m.cyl(c + Vector((0, 0, -.16)), c + Vector((0, 0, .12)), .15, 'paint_steel', 10)
-            for k in range(3):
-                a = k * 2 * pi / 3
-                m.cyl(c + Vector((0, 0, -.1)), c + Vector((cos(a) * .98, sin(a) * .98, -.1)), .03, 'paint_steel', 5)
-    m.finish('drone')
-    f = Mesh()
+# ---------------------------------------------------------------- upper floors
+def shell(m, back='wall_dark', floor='plate_dark'):
+    """One 4.66 x 6.3 x 3.45 room, origin at the middle of its floor's front edge."""
+    m.box(0, 3.15, 0, 4.66, 6.3, .06, floor, 0); m.box(0, 3.15, 3.35, 4.66, 6.3, .1, 'wall_dark', 0)
+    m.box(0, 6.24, .06, 4.66, .12, 3.3, back, 0)
+    for s in (-1, 1):
+        m.box(s * 2.29, 3.15, .06, .08, 6.3, 3.3, 'wall', 0); m.box(s * 2.27, .06, .06, .14, .12, 3.3, 'plate', .02)
+    q = random.Random(len(back) * 7 + m.seed)
+    for i in range(4):
+        m.decal(*LEAK(q.randrange(4)), -1.7 + i * 1.15, 6.18, 2.3, .8, 2.0)
+    for s in (-1, 1):
+        f = '-x' if s > 0 else '+x'
+        m.decal(*POSTER(q.randrange(8)), s * 2.25, q.uniform(1.4, 2.2), 1.7, .6, 1.1, f); 0 and m.decal(*TAG(q.randrange(4)), s * 2.25, 4.0, 1.5, 1.7, 1.3, f); m.decal(*LEAK(q.randrange(4)), s * 2.25, 3.0, 2.4, .8, 1.9, f)
+        m.box(s * 2.2, q.uniform(2.6, 3.2), 1.2, .1, .4, .6, 'plate', .01); m.cyl((s * 2.2, 2.9, 1.8), (s * 2.2, 2.9, 3.3), .02, 'paint_black', 6); m.box(s * 2.14, 2.9, 1.6, .012, .06, .04, 'glow_green', 0)
+        m.cyl((s * 2.18, .2, 2.95), (s * 2.18, 6.1, 2.95), .035, q.choice(('rust_red', 'rust_teal', 'plate')), 8); m.cyl((s * 2.18, .2, .2), (s * 2.18, 6.1, .2), .025, 'paint_black', 6)
+    m.decal(*GRIME(0), -.8, 2.2, .066, 2.6, 2.6, 'up', 0); m.decal(*GRIME(1), 1.1, 3.6, .066, 2.2, 2.2, 'up', 0); m.decal(*SIGN(q.randrange(4)), -1.2, 6.17, 3.0, .8, .36)
+    for k in range(9):
+        cable(m, (-2 + k * .45, 4.3 + q.uniform(-.1, .1), 3.3), (-1.6 + k * .45, 4.45, 3.3), q.uniform(.03, .10), .013)
     for k in range(5):
-        a = k * 2 * pi / 5
-        f.at = Matrix.Rotation(a, 4, 'Z')
-        f.box(.5, 0, -.012, .85, .16, .024, 'paint_dark', 0, tilt=(rad(16), 0))
-    f.finish('drone_fan')
+        m.box(-2.0 + k * 1.0, .0, .02, .5, .01, .05, 'paint_line', 0)
+    m.box(0, 4.4, 3.2, 4.5, .35, .12, 'corr', .02); m.box(0, .05, 3.2, 4.6, .1, .16, 'plate', .02)
 
 
-def crates():
-    m = Mesh()
-    m.box(0, 0, .06, .92, .92, .88, 'hull_mid', .03)
-    for a in (-1, 1):
-        for b in (-1, 1):
-            m.box(a * .44, b * .44, 0, .14, .14, 1.0, 'hull_dark', .02)
-            m.box(0, a * .44, .43 + b * .43, .9, .14, .14, 'hull_dark', .02)
-            m.box(a * .44, 0, .43 + b * .43, .14, .9, .14, 'hull_dark', .02)
+def lamp(m, x, y, mat='glow_white', w=1.4):
+    m.box(x, y, 3.12, w, .16, .06, 'paint_dark', .01); m.box(x, y, 3.09, w - .1, .09, .03, mat, 0)
+
+
+def clutter(m, name):
+    r = random.Random(sum(map(ord, name)))
+    if name in ('empty', 'workshop', 'generator', 'cooler'):
+        shelf(m, -2.0 if name != 'workshop' else 2.0, 4.9 if name == 'empty' else 1.2, .06, 1.2, .36, 1.9, 4, r, pi / 2)
+    if name in ('workshop', 'empty', 'dispatch', 'lounge'):
+        for _ in range(9):
+            x, y = r.uniform(-1.9, 1.9), r.uniform(.5, 2.4); m.box(x, y, .06, r.uniform(.05, .14), r.uniform(.04, .1), .01, r.choice(('card', 'paint_white', 'rust_teal')), 0, rot=r.uniform(0, 3))
+    if name == 'workshop':
+        for k in range(3):
+            tyre(m, -1.75, 1.0, .36 + k * .22, .3, .5) if k == 0 else m.cyl((1.7, 2.4, .06 + k * .2), (1.7, 2.4, .24 + k * .2), .3, 'paint_black', 22, bevel=.03)
+        m.box(-1.0, 5.4, .93, .4, .3, .22, 'plate_dark', .02); m.cyl((.6, 5.4, .93), (.6, 5.4, 1.2), .05, 'paint_steel', 10); m.box(.9, 5.5, .93, .5, .3, .3, 'paint_dark', .02); m.box(.9, 5.34, .97, .42, .01, .22, 'glow_screen', 0)
+    if name == 'dispatch':
+        for x in (-1.2, .3, 1.25):
+            m.box(x, 3.2, .84, .34, .13, .02, 'paint_black', .004); m.cyl((x + .27, 3.25, .84), (x + .27, 3.25, .94), .035, r.choice(('paint_white', 'rust_red')), 10); m.box(x - .25, 3.15, .84, .16, .2, .012, 'paint_white', 0, rot=.2)
+        shelf(m, 1.95, 1.4, .06, 1.2, .34, 1.5, 3, r, pi / 2)
+    if name == 'server':
+        for k in range(10):
+            cable(m, (r.uniform(-1.9, 1.9), 2.6, .08), (r.uniform(-1.9, 1.9), 2.0, .08), -.01, .016)
+        m.box(1.7, 1.1, .06, .6, .5, .8, 'plate_dark', .02); m.box(1.7, .9, .9, .5, .03, .34, 'glow_screen', 0, tilt=(rad(-12), 0))
+    if name in ('lounge', 'empty', 'dispatch'):
+        ribbon(m, [(-2.3, 2.9), (2.3, 2.9)], 6.172, .03)
+    if name == 'lounge':
+        cabinet(m, .62, 5.75, .06, 'band_a', 'band_c')
+        for x, c in ((-1.3, 'cloth_blue'), (-.2, 'cloth_trim')):
+            m.puff((x, 4.76, .72), (.20, .10, .18), c, .55)
+        m.box(-.35, 3.2, .06, 2.6, 1.7, .012, 'cloth_blue', 0); m.box(-.35, 3.2, .062, 2.3, 1.4, .013, 'cloth_red', 0)
+        shelf(m, -2.0, 2.0, .06, 1.2, .3, 1.4, 3, r, pi / 2)
+
+
+def rooms():
+    out = []
+
+    def room(name, f, **k):
+        m = Mesh(); m.seed = len(out); shell(m, **k); f(m); clutter(m, name); out.append(m.finish('room_' + name))
+
+    def empty(m):
+        for x, y, s in ((-1.4, 5.2, .8), (-.6, 5.4, .6), (1.5, 5, .9), (1.5, 4.95, .5)):
+            m.box(x, y, .06 if s != .5 else .96, s, s * .8, s, 'card', .01, rot=random.uniform(-.3, .3))
+        m.cyl((0, 2.6, 2.5), (0, 2.6, 3.35), .012, 'paint_black', 5); m.ball((0, 2.6, 2.42), .09, 'glow_white', 12)
+        m.box(.9, 3, .06, 1.6, .5, .05, 'wall', .01, rot=.4); m.cyl((-1.8, 3.2, .06), (-1.8, 3.2, .5), .18, 'paint_white', 14)
+
+    def generator(m):
+        m.box(0, 4, .06, 3.2, 2.0, .35, 'plate_dark', .04); m.cyl((-1.35, 4, 1.35), (1.35, 4, 1.35), .95, 'rust_yellow', 32, bevel=.06)
+        for x in (-1.0, -.35, .35, 1.0):
+            m.cyl((x - .05, 4, 1.35), (x + .05, 4, 1.35), 1.02, 'plate', 32, bevel=.02)
+        m.cyl((-1.38, 4, 1.35), (-1.42, 4, 1.35), .55, 'glow_amber', 28); m.box(0, 2.93, 1.1, 1.0, .08, .5, 'glow_amber', .01)
+        for k in range(5):
+            m.box(0, 2.88, 1.13 + k * .1, 1.04, .04, .03, 'paint_dark', 0)
+        for x in (-1.6, 1.7):
+            pipe(m, [(x, 4.6, 1.3), (x, 5.4, 1.3), (x, 5.4, 3.3)], .16, 'rust_red')
+        m.box(1.85, 1.9, .06, .5, .7, 1.7, 'plate_dark', .03); m.box(1.59, 1.9, 1.1, .02, .5, .4, 'glow_red', 0); lamp(m, 0, 1.8, 'glow_amber')
+
+    def cooler(m):
+        for x in (-1.35, 0, 1.35):
+            m.cyl((x, 4.4, .06), (x, 4.4, 2.6), .55, 'paint_glass', 28); m.cyl((x, 4.4, .3), (x, 4.4, 2.3), .2, 'glow_cyan', 16)
+            for z in (.06, 1.25, 2.45):
+                m.cyl((x, 4.4, z), (x, 4.4, z + .18), .6, 'plate', 28, bevel=.03)
+            pipe(m, [(x, 4.4, 2.6), (x, 4.4, 3.0), (x + .3, 5.8, 3.0)], .1, 'rust_teal')
+        m.box(0, 2.6, .06, 2.4, .7, .9, 'plate', .04); m.box(0, 2.24, .5, 1.8, .02, .25, 'glow_screen', 0); lamp(m, 0, 2, 'glow_cyan')
+
+    def server(m):
+        for y in (3.1, 5.1):
+            for x in (-1.6, -.8, 0, .8, 1.6):
+                m.box(x, y, .06, .72, .9, 2.35, 'paint_dark', .02)
+                for k in range(11):
+                    m.box(x, y - .455, .25 + k * .19, .62, .012, .14, 'plate_dark', 0)
+                    for q in range(5):
+                        if random.random() < .7:
+                            m.box(x - .24 + q * .075, y - .465, .3 + k * .19, .03, .008, .03, random.choice(('glow_cyan', 'glow_cyan', 'glow_green', 'glow_violet', 'glow_pink')), 0)
+        for k in range(8):
+            cable(m, (-1.7 + k * .48, 3.1, 2.41), (-1.7 + k * .48 + random.uniform(-.2, .2), 5.1, 2.41), -.25, .02)
+        lamp(m, 0, 1.6, 'glow_violet', 2.6)
+
+    def lounge(m):
+        m.puff((-.5, 4.62, .22), (1.32, .48, .17), 'cloth_sofa', .3, 32)
+        for k in (-1, 0, 1):
+            m.puff((-.5 + k * .74, 4.55, .44), (.38, .42, .12), 'cloth_sofa', .5); m.puff((-.5 + k * .74, 4.98, .74), (.38, .16, .30), 'cloth_sofa', .5)
+        for x in (-1.75, .75):
+            m.puff((x, 4.62, .42), (.17, .50, .32), 'cloth_sofa', .5)
+        m.box(-.5, 3.3, .3, 1.3, .7, .06, 'plate', .02); m.box(-.5, 3.3, .06, .3, .3, .25, 'paint_dark', .01)
+        for x in (-.8, -.4, -.1):
+            m.cyl((x, 3.3, .36), (x, 3.3, .48), .04, 'paint_white', 10)
+        crt(m, -1.1, 5.85, 1.2, 1.0, 'paint_wood')
+        vending(m, 1.55, 5.6, .06, 'glow_soft', 'COFFEE'); m.text('BREAK ROOM', -.5, 6.12, 2.85, .24, 'glow_pink')
+        m.cyl((1.6, 2.2, .06), (1.6, 2.2, .5), .22, 'wall', 16, .28)
+        for k in range(16):  # arching leaves
+            a, out, up, w = k * 2.4, random.uniform(.25, .55), random.uniform(.5, 1.0), random.uniform(.05, .08)
+            C, D = Vector((cos(a), sin(a), 0)), Vector((-sin(a), cos(a), 0))
+            mid = lambda t: Vector((1.6, 2.2, .46)) + C * out * t + Vector((0, 0, up * (1.7 * t - t * t)))
+            m.loft([[mid(t) + D * q * (.012 + w * sin(pi * t ** .8)) + Vector((0, 0, h)) for q, h in ((-1, .012), (0, 0), (1, .012), (0, -.006))] for t in (i / 8 * .99 for i in range(9))], 'paint_leaf')
+        lamp(m, 0, 2.6, 'glow_amber')
+
+    def workshop(m):
+        m.box(0, 5.5, .85, 3.8, .8, .08, 'plate', .02)
+        for x in (-1.75, 1.75):
+            m.box(x, 5.5, .06, .1, .7, .8, 'plate_dark', .01)
+        m.box(-1, 5.5, .06, 1.1, .7, .75, 'rust_red', .02)
+        for k in range(14):
+            m.box(-1.7 + k * .26, 6.14, 1.5 + (k % 3) * .22, .05, .04, random.uniform(.2, .45), random.choice(('paint_steel', 'rust_red', 'paint_yellow')), .005)
+        m.box(.2, 3.1, .5, 2.2, .75, .28, 'paint_body', .1, segs=2); m.box(-.1, 3.1, .75, .8, .4, .2, 'paint_accent', .05)
+        for x in (-.9, 1.3):
+            m.cyl((x, 2.8, .4), (x, 3.4, .4), .3, 'paint_dark', 22, bevel=.03); m.cyl((x, 2.78, .4), (x, 2.8, .4), .2, 'glow_cyan', 20)
+        for x in (-.6, 1.0):
+            m.box(x, 3.1, .06, .16, .5, .45, 'rust_yellow', .02)
+        m.box(-1.8, 2.2, .06, .5, .6, 1.3, 'rust_teal', .03)
+        for z in (.4, .7, 1.0):
+            m.box(-1.54, 2.2, z, .02, .5, .04, 'paint_steel', 0)
+        lamp(m, 0, 3.1, 'glow_cool', 2.2)
+
+    def dispatch(m):
+        m.box(0, 3.4, .78, 3.2, .9, .06, 'plate_dark', .02)
+        for x in (-1.45, 1.45):
+            m.box(x, 3.4, .06, .08, .8, .72, 'plate', .01)
+        for x, r in ((-1.0, .3), (0, 0), (1.0, -.3)):
+            m.box(x, 3.65, 1.0, .85, .05, .5, 'paint_dark', .015, rot=r); m.box(x + sin(r) * .03, 3.615, 1.03, .79, .02, .44, 'glow_screen', 0, rot=r)
+        m.box(0, 6.13, 1.0, 3.9, .06, 1.75, 'paint_dark', .02); m.box(0, 6.09, 1.06, 3.76, .02, 1.63, 'glow_screen', 0)
+        for k in range(16):
+            x, z = random.uniform(-1.7, 1.7), random.uniform(1.2, 2.55)
+            m.box(x, 6.07, z, random.uniform(.05, .6), .012, .02, random.choice(('glow_pink', 'glow_amber', 'glow_cyan')), 0)
+            m.box(x, 6.07, z - .03, .07, .012, .08, 'glow_white', 0)
+        m.cyl((0, 2.55, .06), (0, 2.55, .5), .04, 'paint_steel', 8); m.box(0, 2.55, .5, .5, .5, .1, 'paint_dark', .04); m.box(0, 2.32, .6, .46, .08, .6, 'paint_dark', .04)
+        lamp(m, 0, 1.6, 'glow_cyan')
+
+    room('empty', empty, back='brick'); room('generator', generator); room('cooler', cooler, back='corr'); room('server', server); room('lounge', lounge, back='brick', floor='floor'); room('workshop', workshop, back='wall', floor='floor'); room('dispatch', dispatch)
+    return out
+
+
+def level():
+    m = Mesh()  # the frame round three rooms; origin on the slab below
+    m.box(0, 1.75, 3.45, 14.6, 7.1, .25, 'wall_dark', .02)
     for s in (-1, 1):
-        m.box(s * .47, 0, .3, .03, .5, .4, 'tier', 0)
-        m.box(0, s * .47, .3, .5, .03, .4, 'tier', 0)
-    m.box(0, 0, .93, .5, .5, .03, 'tier', 0)
-    m.finish('crate')
-    m = Mesh()
-    m.box(0, 0, .1, 2.5, 1.7, 1.6, 'hull_mid', .05)
-    for x in (-1.25, 1.25):
-        for y in (-.85, .85):
-            m.box(x, y, 0, .22, .22, 1.8, 'hull_dark', .04)
-        m.box(x, 0, 1.6, .2, 1.7, .2, 'hull_dark', .03)
-        m.box(x, 0, 0, .2, 1.7, .2, 'hull_dark', .03)
-    for y in (-.85, .85):
-        for z in (0, 1.6):
-            m.box(0, y, z, 2.5, .2, .2, 'hull_dark', .03)
-        for k in range(-3, 4):
-            m.box(k * .3, y * 1.01, .25, .12, .06, 1.3, 'hull', .01)
-        m.box(0, y * 1.06, .75, 2.2, .04, .32, 'tier', 0)
-    for x in (-1.27, 1.27):
-        m.box(x, 0, .5, .05, 1.0, .8, 'tier', 0)
-    m.box(0, 0, 1.7, 1.3, .8, .05, 'tier', 0)
-    m.finish('container')
+        m.box(s * 7.18, 1.7, 0, .24, 6.9, 3.45, 'brick', 0); m.box(s * 7.18, -1.68, 0, .32, .24, 3.45, 'plate_dark', .02)
+    m.box(0, 5.2, 0, 14.6, .24, 3.45, 'brick', 0)
+    m.box(0, -1.72, -.02, 14.6, .3, .1, 'plate', .02); m.box(0, -1.88, .0, 14.5, .02, .05, 'glow_cyan', 0)
+    pipe(m, [(7.42, -.4, 0), (7.42, -.4, 3.6)], .08, 'rust'); m.at = Matrix.Translation((7.6, 2.4, 1.2)) @ Matrix.Rotation(pi / 2, 4, 'Z'); ac(m, 0, 0, 0); m.at = Matrix()
+    m.box(7.75, -1.5, .3, .9, .14, 2.9, 'paint_dark', .03); m.text('DEPOT', 7.75, -1.6, 2.85, .5, 'glow_violet', .06, True)
+    return m.finish('level')
 
 
-def arm():
-    """Joint origins: base turntable, shoulder, elbow, wrist."""
+def roof():
     m = Mesh()
-    m.cyl((0, 0, 0), (0, 0, .35), 1.1, 'hull_dark', 24, bevel=.05)
-    m.cyl((0, 0, .35), (0, 0, .9), .8, 'paint_yellow', 24, bevel=.05)
+    for y, w, d, x in ((-1.72, 14.7, .2, 0), (5.2, 14.7, .2, 0)):
+        m.box(x, y, 0, w, d, .55, 'wall', .03)
     for s in (-1, 1):
-        m.box(s * .42, 0, .8, .22, .8, 1.0, 'paint_yellow', .08)
-    base = m.finish('arm_base')
-    m = Mesh()
-    m.cyl((-.5, 0, 0), (.5, 0, 0), .42, 'paint_dark', 18, bevel=.04)
-    m.loft([[(x, y, z) for x, y in ((-w, -d), (w, -d), (w, d), (-w, d))] for z, w, d in ((-.1, .26, .4), (.6, .26, .34), (2.5, .2, .24), (2.9, .2, .24))], 'paint_yellow', bevel=.05)
-    m.cyl((.3, .1, .3), (.3, .05, 2.2), .07, 'paint_steel', 8)
-    low = m.finish('arm_lower', (0, 0, 1.5), base)
-    m = Mesh()
-    m.cyl((-.34, 0, 0), (.34, 0, 0), .32, 'paint_dark', 18, bevel=.04)
-    m.loft([[(x, y, z) for x, y in ((-w, -d), (w, -d), (w, d), (-w, d))] for z, w, d in ((-.2, .22, .26), (.5, .2, .24), (2.3, .13, .15))], 'paint_yellow', bevel=.04)
-    m.box(0, -.2, 1.2, .1, .06, .7, 'glow_amber', 0)
-    up = m.finish('arm_upper', (0, 0, 2.8), low)
-    m = Mesh()
-    m.cyl((0, 0, -.1), (0, 0, .35), .2, 'paint_dark', 14, bevel=.03)
-    for k in range(4):
-        m.at = Matrix.Rotation(k * pi / 2 + pi / 4, 4, 'Z')
-        m.box(.32, 0, .28, .5, .14, .1, 'paint_steel', .02)
-        m.box(.56, 0, .3, .1, .14, .55, 'paint_steel', .02)
-    m.finish('arm_claw', (0, 0, 2.35), up)
-
-
-# ---------------------------------------------------------------- courier
-def courier():
-    m = Mesh()  # pelvis, origin at hip height
-    m.limb([(-.12, 0, .01, .125, .10), (-.05, 0, .012, .168, .122), (.02, 0, .008, .166, .118), (.10, 0, 0, .142, .10)], 'cloth_cargo', 20)
-    m.limb([(.055, 0, 0, .156, .113), (.105, 0, 0, .152, .108)], 'cloth_strap', 20)
-    m.box(0, -.112, .052, .07, .03, .055, 'paint_steel', .008)
-    for x, y, r in ((-.155, .02, pi / 2), (.155, .03, pi / 2), (-.08, .115, 0), (.075, .115, 0)):
-        m.box(x, y, -.005, .08, .045, .085, 'cloth_strap', .012, r)
-    root = m.finish('hero_pelvis')
-
-    m = Mesh()  # torso, origin at the waist
-    m.limb([(-.04, 0, 0, .142, .10), (.03, 0, 0, .134, .095), (.12, 0, -.004, .146, .106), (.24, 0, -.01, .172, .122), (.34, 0, -.004, .184, .116), (.405, 0, .004, .150, .092), (.44, 0, .008, .075, .068)], 'cloth_teal', 24)
-    m.limb([(-.03, 0, 0, .146, .104), (.035, 0, 0, .141, .101)], 'cloth_black', 24)
-    m.limb([(.40, 0, .006, .098, .086), (.455, 0, .006, .086, .08), (.485, 0, .01, .092, .086)], 'cloth_orange', 20)
-    m.loft([[(x, -.112 - k, z) for x, z in ((-.12, .2), (.12, .2), (.14, .3), (.10, .37), (-.10, .37), (-.14, .3))] for k in (-.02, .028)], 'paint_white', bevel=.012)
-    m.box(0, -.142, .25, .09, .02, .035, 'glow_cyan', .004)
-    for s in (-1, 1):  # harness
-        m.loft([[(s * x + k, y, z) for x, y, z in ((.085, -.13, .20), (.09, -.115, .36), (.095, 0, .425), (.09, .11, .36), (.085, .125, .16), (.085, .10, .16), (.09, .085, .34), (.095, 0, .405), (.09, -.09, .34), (.085, -.10, .20))] for k in (-.018, .018)], 'cloth_strap')
-        m.box(s * .135, -.02, .08, .02, .13, .10, 'cloth_orange', .008)
-    # backpack: shell, armour plates, power cores, tanks
-    m.box(0, .165, .09, .25, .11, .30, 'paint_teal', .035, segs=3)
-    m.box(0, .215, .12, .17, .05, .22, 'paint_white', .02, segs=2)
-    m.box(0, .238, .165, .10, .02, .12, 'paint_dark', .012)
-    m.box(0, .249, .185, .055, .01, .08, 'glow_amber', .004)
-    for s in (-1, 1):
-        m.box(s * .085, .228, .305, .05, .03, .05, 'paint_orange', .01)
-        m.box(s * .062, .243, .13, .014, .012, .19, 'glow_cyan', 0)
-        m.cyl((s * .145, .165, .10), (s * .145, .165, .32), .036, 'paint_orange', 14, bevel=.01)
-        m.cyl((s * .145, .165, .32), (s * .145, .165, .35), .022, 'paint_steel', 10)
-        m.cyl((s * .145, .165, .19), (s * .145, .165, .215), .0375, 'glow_cyan', 14)
-    m.box(0, .17, .385, .16, .06, .025, 'paint_dark', .008)
-    torso = m.finish('hero_torso', (0, 0, .10), root)
-
-    m = Mesh()  # head, origin at the neck
-    m.limb([(-.05, 0, .01, .05, .052), (.05, 0, .005, .048, .052)], 'cloth_black', 14)
-    m.limb([(.03, 0, -.03, .035, .035), (.06, 0, -.028, .062, .07), (.12, 0, -.022, .074, .088), (.19, 0, -.02, .078, .092)], 'cloth_skin', 18, 2.1)
-    m.ball((0, .012, .165), (.122, .140, .132), 'paint_teal', 28, lambda c: c.z > -.55 and (c.y > -.45 or c.z > .35))
-    m.ball((0, .012, .165), (.1235, .1415, .1335), 'paint_white', 28, lambda c: abs(c.x) < .24 and c.z > .1 and c.y > -.75)
-    m.ball((0, .012, .165), (.125, .143, .135), 'paint_orange', 28, lambda c: abs(c.x) < .1 and c.z > .1 and c.y > -.75)
-    m.ball((0, -.012, .152), (.117, .146, .130), 'paint_gold', 32, lambda c: c.y < -.2 and -.93 < c.z < .60)
-    for s in (-1, 1):
-        m.cyl((s * .105, .02, .14), (s * .142, .02, .14), .048, 'paint_orange', 20, bevel=.008)
-        m.cyl((s * .142, .02, .14), (s * .147, .02, .14), .030, 'glow_cyan', 20)
-        m.box(s * .115, -.055, .10, .02, .08, .03, 'paint_dark', .006)
-    m.cyl((.135, .05, .16), (.135, .075, .29), .005, 'paint_dark', 6)
-    m.box(0, .135, .055, .06, .04, .04, 'cloth_black', .01)
-    head = m.finish('hero_head', (0, .005, .455), torso)
-
-    m = Mesh()  # ponytail, origin where it leaves the helmet
-    tail = [(0, .0, .022), (.045, .045, .036), (.06, -.03, .042), (.055, -.12, .038), (.04, -.20, .026), (.03, -.265, .006)]
-    m.loft([[(cos(t) * r * .9, y + sin(t) * r, z) for t in (2 * pi * i / 12 for i in range(12))] for y, z, r in tail], 'cloth_hair')
-    m.finish('hero_tail', (0, .15, .075), head)
-
-    for s, side in ((-1, 'r'), (1, 'l')):
-        m = Mesh()
-        m.ball((0, 0, 0), (.062, .064, .064), 'cloth_teal', 16)
-        m.limb([(-.27, 0, 0, .043, .045), (-.12, 0, 0, .053, .056), (0, 0, 0, .056, .060)], 'cloth_teal', 16)
-        m.ball((s * .014, 0, -.005), (.078, .084, .088), 'paint_orange', 20, lambda c: c.z > -.35 and s * c.x > -.35)
-        m.box(s * .088, 0, -.022, .014, .05, .04, 'glow_cyan', .004)
-        m.limb([(-.19, 0, 0, .054, .057), (-.155, 0, 0, .056, .059)], 'cloth_orange', 16)
-        up = m.finish(f'hero_arm_{side}', (s * .205, .002, .365), torso)
-        m = Mesh()
-        m.ball((0, 0, 0), .047, 'cloth_black', 14)
-        m.limb([(-.235, 0, 0, .031, .034), (-.08, 0, 0, .046, .048), (0, 0, 0, .044, .046)], 'cloth_teal', 16)
-        m.limb([(-.215, 0, 0, .044, .048), (-.20, 0, 0, .050, .054), (-.085, 0, 0, .060, .063), (-.07, 0, 0, .054, .057)], 'paint_orange' if s < 0 else 'paint_teal', 16)
-        m.box(s * .058, .0, -.19, .016, .062, .115, 'paint_dark', .006)
-        m.box(s * .067, .0, -.18, .006, .048, .095, 'glow_cyan', 0)
-        m.box(0, -.005, -.325, .036, .078, .095, 'cloth_black', .014, segs=2)
-        m.box(-s * .012, -.012, -.375, .030, .066, .06, 'cloth_black', .013, segs=2, tilt=(0, -s * .45))
-        m.cyl((0, -.04, -.26), (-s * .02, -.062, -.325), .012, 'cloth_black', 8)
-        m.finish(f'hero_fore_{side}', (0, 0, -.27), up)
-
-        m = Mesh()
-        m.ball((0, 0, 0), (.088, .10, .09), 'cloth_cargo', 16)
-        m.limb([(-.44, 0, 0, .060, .068), (-.30, 0, 0, .075, .083), (-.12, 0, .003, .092, .102), (0, 0, .004, .090, .104)], 'cloth_cargo', 18)
-        m.box(s * .088, .005, -.29, .045, .12, .14, 'cloth_cargo', .014, segs=2)
-        m.box(s * .10, .005, -.185, .03, .125, .035, 'cloth_strap', .008)
-        m.limb([(-.155, 0, .003, .094, .104), (-.13, 0, .003, .095, .105)], 'cloth_black', 18)
-        th = m.finish(f'hero_leg_{side}', (s * .092, 0, -.03), root)
-        m = Mesh()
-        m.ball((0, 0, 0), (.060, .066, .062), 'cloth_cargo', 14)
-        m.limb([(-.24, 0, .01, .060, .066), (-.10, 0, .012, .066, .074), (0, 0, 0, .060, .068)], 'cloth_cargo', 16)
-        m.loft([[(x, -.062 - k, z) for x, z in ((-.04, -.07), (.04, -.07), (.05, 0), (.035, .06), (-.035, .06), (-.05, 0))] for k in (-.01, .022)], 'paint_orange', bevel=.008)
-        m.limb([(-.42, 0, .012, .050, .062), (-.36, 0, .010, .052, .060), (-.24, 0, .012, .064, .072), (-.19, 0, .012, .068, .076)], 'cloth_black', 16)
-        for z in (-.24, -.31):
-            m.limb([(z - .012, 0, .011, .066, .073), (z + .012, 0, .011, .067, .074)], 'cloth_strap', 16)
-        sh = m.finish(f'hero_shin_{side}', (0, 0, -.44), th)
-        m = Mesh()
-        m.loft([[(x * w, y, z0 + (z + 1) * .5 * h) for x, z in ((-1, -1), (1, -1), (1, .3), (.6, 1), (-.6, 1), (-1, .3))] for y, w, z0, h in ((.075, .042, -.045, .10), (.03, .049, -.045, .13), (-.06, .052, -.045, .10), (-.14, .050, -.045, .068), (-.18, .036, -.04, .05))], 'cloth_black', bevel=.008)
-        m.box(0, -.052, -.058, .096, .255, .02, 'paint_orange', .008)
-        m.finish(f'hero_foot_{side}', (0, .01, -.415), sh)
-
-
-# ---------------------------------------------------------------- city
-def roof(m, w, d, z):
-    m.box(0, 0, z, w + .6, d + .6, 1.2, 'hull_mid', .1)
-    if random.random() < .8:  # roof garden
-        gx, gy = w * random.choice((-.24, .24)), d * random.choice((-.2, .2))
-        m.box(gx, gy, z + 1.2, w * .46, d * .5, .5, 'leaf_light', 0)
-        for _ in range(12):
-            bush(m, gx + random.uniform(-.2, .2) * w, gy + random.uniform(-.22, .22) * d, z + 2.4, random.uniform(1.2, 2.4))
-    for _ in range(7):
-        a, b = random.uniform(2, w * .3), random.uniform(2, d * .3)
-        m.box(random.uniform(-.32, .32) * w, random.uniform(-.32, .32) * d, z + 1.2, a, b, random.uniform(1.5, 5), random.choice(('hull', 'hull_mid', 'hull_dark')), .1)
-
-
-def garden(m, r, z):
-    """A hedge of trees round a terrace."""
-    for i in range(22):
-        a = 2 * pi * i / 22
-        k = 1 / max(abs(cos(a)), abs(sin(a)))
-        bush(m, cos(a) * r * min(k, 1.15), sin(a) * r * min(k, 1.15), z + 1.2, random.uniform(1.3, 2.3))
+        m.box(s * 7.25, 1.75, 0, .2, 7.0, .55, 'wall', .03)
+    m.box(0, 1.75, 0, 14.3, 6.8, .03, 'asphalt', 0)
+    ac(m, -5.4, 3.6, .03, 1.7); ac(m, -3.2, 3.9, .03, 1.4)
+    m.cyl((5.2, 3.6, .8), (5.2, 3.6, 2.6), .95, 'rust', 28, bevel=.04); m.cyl((5.2, 3.6, 2.6), (5.2, 3.6, 3.1), 1.0, 'rust_red', 28, .1)
+    for a in range(4):
+        m.cyl((5.2 + cos(a * pi / 2 + .8) * .7, 3.6 + sin(a * pi / 2 + .8) * .7, 0), (5.2 + cos(a * pi / 2 + .8) * .7, 3.6 + sin(a * pi / 2 + .8) * .7, .85), .06, 'plate_dark', 8)
+    pipe(m, [(5.2, 2.6, .4), (1.0, 2.6, .4), (1.0, 4.6, .4), (-2, 4.6, .4)], .08, 'plate')
+    # billboard
+    for x in (-3.4, -1, 1.4, 3.8):
+        m.box(x - .2, .5, 0, .12, .12, 3.6, 'plate_dark', .01); m.cyl((x - .2, .55, 2.6), (x - .2, 2.1, .1), .04, 'plate_dark', 6)
+    m.box(0, .38, .95, 8.4, .16, 2.5, 'paint_dark', .05); ribbon(m, bend((-4.15, 1.05), (5.4, 2.45), .7)[:-1] + [(4.15, 2.45)], .293, .14); None
+    for z in (.95, 3.42):
+        m.box(0, .28, z, 8.2, .03, .05, 'glow_soft', 0)
+    m.text('NIGHT SHIFT', -2.1, .27, 2.6, .46, 'glow_pink', .1); m.text('ANYWHERE BY DAWN', 2.25, .27, 1.4, .22, 'glow_cyan', .04)
+    m.cyl((-6.3, 1, 0), (-6.3, 1, 5.5), .05, 'paint_steel', 8, .015); m.ball((-6.3, 1, 5.5), .07, 'glow_red', 10)
+    for z in (2.6, 3.4, 4.2):
+        m.cyl((-6.8, 1, z), (-5.8, 1, z), .015, 'paint_steel', 5)
+    m.lathe([(0, .1), (.5, .16), (.85, .38), (.9, .45)], 'plate', 24, c=Vector((-1.6, 2.6, .8))); m.cyl((-1.6, 2.6, 0), (-1.6, 2.6, .9), .06, 'plate_dark', 8)
+    return m.finish('roof')
 
 
 def city():
-    def b1(m):
-        m.box(0, 0, 0, 36, 36, 96, 'grid', 0); m.box(0, 0, 96, 28, 28, 60, 'grid', 0); m.box(0, 0, 96, 37, 37, 1.5, 'hull_mid', .1); garden(m, 16.2, 97.5); roof(m, 28, 28, 156)
-    def b2(m):
-        for z0, z1, r in ((0, 168, 22), (168, 216, 18), (216, 240, 13)):
-            m.prism(octagon(r), z0, z1, 'glass'); m.prism(octagon(r + .5), z1 - 1, z1 + .8, 'hull')
-        for x, y in octagon(20.4):
-            m.box(x, y, 0, 1.6, 1.6, 186, 'hull', .1)
-        m.cyl((0, 0, 240), (0, 0, 256), .8, 'hull', 8, .2)
-    def b3(m):
-        m.box(0, 0, 0, 44, 30, 72, 'band', 0); roof(m, 44, 30, 72)
-    def b4(m):
-        m.lathe([(18, 0), (18, 144)], 'glass', 40, c=Vector()); m.lathe([(18, 144), (20, 146), (20, 149), (12, 149), (11, 158), (0, 160)], 'hull', 40, c=Vector())
-        for z in (48, 96):
-            m.lathe([(18, z), (19.2, z + .4), (19.2, z + 2), (18, z + 2.4)], 'hull', 40, c=Vector())
-    def b5(m):
-        for s, h in ((-1, 192), (1, 168)):
-            m.box(s * 14, 0, 0, 20, 30, h, 'glass', 0); m.box(s * 14, 0, h, 21, 31, 2, 'hull', .1); m.box(s * 24.2, 0, 0, 1, 6, h + 14, 'hull', .1)
-        for z in (72, 132):
-            m.box(0, 0, z, 10, 12, 7, 'band', 0)
-    def b6(m):
-        for i in range(5):
-            w = 40 - i * 6; m.box(0, 0, i * 48, w, w, 48, 'band' if i % 2 else 'grid', 0); m.box(0, 0, i * 48 + 47, w + 1, w + 1, 1.6, 'hull', .1)
-        m.cyl((0, 0, 240), (0, 0, 262), 7, 'hull', 8, 2); m.cyl((0, 0, 262), (0, 0, 296), .8, 'hull', 6, .1)
-    def b7(m):
-        m.box(0, 0, 0, 46, 46, 36, 'grid', 0); m.box(8, 6, 36, 26, 30, 24, 'band', 0); roof(m, 26, 30, 60); m.box(-16, 0, 36, 10, 42, 1, 'leaf_light', 0); garden(m, 20.5, 37)
-    def b8(m):
-        m.prism(octagon(17), 0, 132, 'band'); m.prism(octagon(27), 132, 135, 'hull', .3); m.prism(octagon(26), 135, 135.2, 'deck'); m.prism(octagon(27.1), 133, 133.6, 'glow_cyan')
-        garden(m, 21, 135.2); m.prism(octagon(9), 135, 156, 'glass'); m.prism(octagon(10), 156, 158, 'hull')
-    for i, f in enumerate((b1, b2, b3, b4, b5, b6, b7, b8)):
+    """Backdrop, unlit by the bake: its windows and signs are the light."""
+    m = Mesh()
+    r = random.Random(21)
+    for row, (y0, h0, h1, n) in enumerate(((17, 5, 9, 11), (34, 9, 19, 9), (62, 18, 44, 9), (104, 35, 80, 10))):
+        span = 46 + row * 40
+        for i in range(n):
+            x, w, d, h = -span / 2 + (i + .5) * span / n + r.uniform(-2, 2) + 4, span / n * r.uniform(.75, 1.0), r.uniform(9, 15), r.uniform(h0, h1)
+            f = 'flats' if r.random() < (.75, .55, .3, .2)[row] else 'tower'
+            y = y0 + r.uniform(0, 8) + d / 2
+            m.box(x, y, -.2, w, d, h, f, 0); m.box(x, y, h - .2, w + .5, d + .5, .7, 'wall_dark', 0)
+            if r.random() < .6:
+                m.box(x + r.uniform(-.2, .2) * w, y, h, w * .45, d * .5, r.uniform(2, 9), f, 0)
+            for _ in range(2):
+                m.box(x + r.uniform(-.35, .35) * w, y - d * .2, h, r.uniform(.8, 2), 1, r.uniform(1, 3), 'plate_dark', 0)
+            if r.random() < .5:
+                m.cyl((x, y, h), (x, y, h + r.uniform(5, 14)), .12 + row * .06, 'plate_dark', 5); 
+            if row < 3 and r.random() < .75:
+                g, s = r.choice(('glow_pink', 'glow_cyan', 'glow_violet', 'glow_amber', 'glow_green')), (1.6, 3, 5)[row]
+                word = r.choice(('TRANSIT', 'HOTEL', 'ORBITAL', 'PORT 9', 'LEVEL 4', 'CLINIC'))
+                sx, z = x + r.choice((-.36, .36)) * w, h * r.uniform(.8, .98)
+                m.box(sx, y - d / 2 - .3 * s * .5, z - len(word) * s * 1.05 + s * .55, s * 1.25, .25, len(word) * s * 1.05 + s * .1, 'paint_dark', .04)
+                m.text(word, sx, y - d / 2 - .3 * s * .5 - .16, z, s, g, .06, True)
+    for x, y, h, k in ((-7, 40, 21, 2.0), (17, 62, 40, 3.6), (33, 48, 27, 2.4), (-30, 78, 48, 4.4)):  # saucer towers
+        m.lathe([(k * .75, 0), (k * .28, h * .35), (k * .20, h * .7), (k * .42, h)], 'paint_white', 20, c=Vector((x, y, 0)))
+        m.lathe([(k * .4, h - k * .2), (k * 1.9, h + k * .22), (k * 2.05, h + k * .36), (k * 1.9, h + k * .5)], 'band_c', 36, c=Vector((x, y, 0))); m.lathe([(k * 1.86, h + k * .5), (k * 1.6, h + k * .95)], 'glow_soft', 36, c=Vector((x, y, 0)))
+        m.lathe([(k * 1.7, h + k * .95), (k * .9, h + k * 1.35), (k * .1, h + k * 1.5), (.05, h + k * 3.4)], 'paint_white', 36, c=Vector((x, y, 0)))
+    for x, y, q in ((-30, 34, 9), (22, 36, 7)):  # domes
+        m.ball((x, y, 11), q, 'rust_teal' if x < 0 else 'paint_white', 28); m.cyl((x, y, 0), (x, y, 12), q * .99, 'wall', 32); m.cyl((x, y, 11.3), (x, y, 12), q * 1.04, 'band_c', 32)
+    m.box(4, 13.2, 10.2, 150, .7, .8, 'paint_white', .02); m.box(4, 12.83, 10.45, 150, .02, .25, 'band_c', 0)  # monorail beam
+    for k in range(9):
+        m.box(-56 + k * 15, 13.2, -.2, .8, .7, 10.4, 'paint_white', .04); m.box(-56 + k * 15, 13.2, 9.4, 1.8, .72, .8, 'paint_white', .04)
+    for s, x, y, h in ((1, -19, 13, 17), (1, 27.5, 12, 21)):  # close neighbours framing the shot
+        m.box(x, y, -.2, 10, 13, h, 'flats', 0); m.box(x, y, h - .2, 10.6, 13.6, .6, 'wall_dark', .05)
+    m.box(-19, -.5, -.2, 10.4, 14, 13, 'flats', 0); m.box(27, 1, -.2, 10, 9, 11, 'flats', 0)
+    m.finish('city')
+
+
+# ---------------------------------------------------------------- lanes, boxes, lifting gear
+def props():
+    m = Mesh()  # conveyor: x from 0 to 4.4, rollers at .5
+    for s in (-1, 1):
+        m.box(2.2, s * .6, .36, 4.4, .07, .16, 'rust_yellow', .015); m.box(2.2, s * .638, .42, 4.3, .01, .03, 'tag', 0)
+        for x in (.15, 1.5, 2.9, 4.25):
+            m.box(x, s * .56, 0, .09, .09, .38, 'plate_dark', .01); m.box(x, s * .56, 0, .18, .18, .02, 'plate_dark', 0)
+    for k in range(34):
+        m.cyl((.08 + k * .1285, -.56, .455), (.08 + k * .1285, .56, .455), .045, 'paint_steel', 10)
+    m.box(2.2, 0, .3, 4.2, 1.05, .05, 'plate_dark', 0)
+    m.finish('lane')
+
+    def carton(name, w, d, h):
         m = Mesh()
-        f(m)
-        m.finish(f'b{i + 1}')
+        m.box(0, 0, 0, w, d, h, 'card', .008); m.box(0, 0, h - .001, .055, d * 1.0, .003, 'paint_tape', 0)
+        for s in (-1, 1):
+            m.box(0, s * (d / 2), h - .09, .055, .003, .09, 'paint_tape', 0)
+        m.box(w * .24, -d / 2 - .001, h * .42, w * .34, .004, h * .34, 'tag', 0); m.box(-w * .22, d * .12, h, w * .3, d * .4, .003, 'tag', 0)
+        m.box(w * .24, -d / 2 - .003, h * .5, w * .26, .004, .012, 'paint_black', 0)
+        m.finish(name)
+
+    def case(name, w, d, h):
+        m = Mesh()
+        m.box(0, 0, 0, w, d, h * .62, 'paint_dark', .018, segs=2); m.box(0, 0, h * .64, w, d, h * .36, 'paint_dark', .018, segs=2); m.box(0, 0, h * .6, w * .96, d * .96, h * .07, 'paint_black', 0)
+        for x in (-.32, .32):
+            m.box(x * w, -d / 2 + .004, h * .52, .04, .012, .07, 'paint_steel', .003)
+            m.box(x * w, 0, h * .3, .03, d + .003, .02, 'plate', 0)
+        m.box(0, -d / 2 + .0, h * .2, w * .4, .006, h * .2, 'tag', 0); m.box(0, 0, h - .002, w * .5, d * .5, .004, 'tag', 0); m.box(w * .36, -d / 2, h * .78, .03, .006, .02, 'glow_green', 0)
+        m.finish(name)
+    carton('box_S0', .34, .28, .26); case('box_S1', .34, .28, .26); carton('box_M0', .5, .4, .36); case('box_M1', .5, .4, .36)
+
+    def crate(name, w, d, h, body, edge):
+        m = Mesh()
+        m.box(0, 0, .03, w - .05, d - .05, h - .05, body, .01)
+        t = .07 if w < .9 else .1
+        for a in (-1, 1):
+            for b in (-1, 1):
+                m.box(a * (w - t) / 2, b * (d - t) / 2, 0, t, t, h, edge, .012)
+                m.box(0, a * (d - t) / 2, (h - t) / 2 + b * (h - t) / 2, w - .01, t, t, edge, .012); m.box(a * (w - t) / 2, 0, (h - t) / 2 + b * (h - t) / 2, t, d - .01, t, edge, .012)
+        for s in (-1, 1):
+            m.box(0, s * (d / 2 - .022), h * .3, w * .44, .02, h * .36, 'tag', 0); m.box(s * (w / 2 - .022), 0, h * .3, .02, d * .44, h * .36, 'tag', 0)
+            for k in (-1, 1):
+                m.box(k * w * .33, s * (d / 2 - .02), h * .16, .03, .02, h * .68, edge, 0)
+        m.box(0, 0, h - .024, w * .5, d * .5, .02, 'tag', 0)
+        m.finish(name)
+    crate('box_L0', .72, .62, .62, 'rust_teal', 'plate_dark'); crate('box_L1', .72, .62, .62, 'rust_red', 'plate_dark'); crate('box_XL0', 1.0, .9, .85, 'corr', 'rust_yellow'); crate('box_XL1', 1.0, .9, .85, 'plate_dark', 'rust_red')
+
+    for name, w, body in (('dolly', .5, 'rust_yellow'), ('grav', .72, 'rust_red')):
+        m = Mesh()  # origin under the grip, load ahead at -y. Grip bar height 1.02, clamp face at .62
+        for s in (-1, 1):
+            m.cyl((s * .22, 0, 1.02), (s * .1, 0, 1.02), .017, 'paint_black', 12); m.cyl((s * .1, 0, 1.02), (s * .1, -.16, 1.02), .015, 'paint_steel', 10); m.box(s * .1, -.2, .98, .05, .1, .08, 'paint_dark', .01)
+        m.cyl((-.1, 0, 1.02), (.1, 0, 1.02), .015, 'paint_steel', 10)
+        m.box(0, -.33, .9, w * .85, .3, .3, body, .05, segs=2); m.box(0, -.175, 1.07, .16, .012, .08, 'glow_screen', 0)
+        for s in (-1, 1):
+            m.cyl((s * w * .42, -.33, .84), (s * w * .42, -.33, .92), .1, 'paint_dark', 18, bevel=.01); m.cyl((s * w * .42, -.33, .825), (s * w * .42, -.33, .842), .075, 'glow_thrust', 18)
+        for s in (-1, 1):
+            m.box(s * w * .28, -.47, .75, .06, .05, .85, 'plate_dark', .008)
+        g = m.finish(name)
+        m = Mesh()  # mast and clamp; origin level with the bottom of the load
+        for s in (-1, 1):
+            m.box(s * w * .28, -.52, .05, .04, .04, .95, 'paint_steel', .008)
+        m.box(0, -.56, .08, w, .07, .42, 'paint_dark', .02); m.box(0, -.6, .12, w * .9, .034, .34, body, .01); m.box(0, -.61, .27, w * .7, .02, .04, 'glow_cyan', 0)
+        m.finish(name + '_mast', (0, 0, 0), g)
 
 
-# ---------------------------------------------------------------- lightmap
-def bake(hub, detail, size=2048, samples=96):
-    lm = hub.data.uv_layers.new(name='lm')
-    hub.data.uv_layers.active = lm
-    bpy.context.view_layer.objects.active = hub
-    hub.select_set(True)
+# ---------------------------------------------------------------- vehicles: nose +x, tail at the origin
+def jet(m, x, y, z, r):
+    m.cyl((x, y, z), (x, y, z + .22), r, 'paint_dark', 22, bevel=.03); m.cyl((x, y, z - .015), (x, y, z), r * .74, 'glow_thrust', 22)
+
+
+def vehicles():
+    m = Mesh()  # van: open tail, bed at .62
+    m.box(1.75, 0, .5, 3.5, 1.9, .12, 'plate_dark', 0)
+    arch = lambda w, r, top: [(w, .42), *((w - r + cos(t) * r, top - r + sin(t) * r) for t in (pi / 2 * k / 8 for k in range(9)))]
+    out, in_ = arch(1.0, .30, 2.47), arch(.93, .24, 2.40)
+    ring = [*out, *((-y, z) for y, z in out[::-1]), *((y * -1, z) for y, z in in_), *in_[::-1]]
+    m.loft([[(x, y, z) for y, z in ring] for x in (-.02, 3.5)], 'paint_body')
+    for s in (-1, 1):
+        m.box(1.75, s * .922, .62, 3.4, .012, 1.5, 'corr', 0)
+        m.box(.0, s * .93, .55, .06, .1, .5, 'glow_red', .01); m.cyl((.1, s * .9, 2.5), (3.2, s * .9, 2.5), .03, 'paint_steel', 6)
+        for x in (.75, 4.35):
+            pod(m, x, s * .94, .28, 1.3, .2, .40); jet(m, x, s * .9, .14, .3)
+    m.box(3.46, 0, .5, .08, 1.85, 1.85, 'plate_dark', 0); m.box(1.7, 0, 2.36, 2.6, .1, .03, 'glow_white', 0)
+    m.box(-.02, 0, 2.42, .5, 1.9, .06, 'paint_body', .02, tilt=(0, rad(12)))  # tail door, lifted like an awning
+    b = Hull([(3.47, 1.0, .44, 2.47), (4.0, .998, .44, 2.47), (4.45, .985, .43, 2.36), (4.85, .96, .42, 1.98), (5.2, .92, .42, 1.46), (5.42, .84, .45, 1.14), (5.55, .68, .52, .95), (5.60, .40, .60, .84)], 5)
+    b.solid(m, 'paint_body', 56)
+    b.skin(m, 'paint_glass', 4.32, 5.08, 1.40, nt=40); b.skin(m, 'paint_glass', 3.76, 4.24, 1.40, 2.16)
+    b.skin(m, 'glow_cool', 5.12, 5.595, .80, .85, off=.008); b.skin(m, 'paint_dark', 4.95, 5.59, .46, .62)
+    m.box(3.8, 0, 2.44, .5, 1.2, .14, 'paint_dark', .04); m.box(4.055, 0, 2.48, .02, .95, .06, 'glow_pink', 0)
+    for s in (-1, 1):
+        f, Y = ('+y' if s > 0 else '-y'), s * 1.012
+        for x in (.6, 1.45, 2.3, 3.15):
+            m.box(x, s * 1.0, .5, .014, .012, 1.66, 'paint_black', 0)
+        for z in (.96, 2.02):
+            m.box(1.75, s * 1.0, z, 3.4, .012, .012, 'paint_black', 0)
+            for k in range(17):
+                m.cyl((.12 + k * .205, s * 1.0, z + .05), (.12 + k * .205, s * 1.011, z + .05), .011, 'paint_steel', 6)
+        m.text('NIGHT SHIFT', 1.75, s * 1.016, 1.82, .29, 'paint_dark', .008, rot=pi if s > 0 else 0); ribbon(m, bend((.05, .60), (3.45, 1.24), .32), s * 1.013, .06, s)
+        m.decal(*LABEL(1), .33, Y, 1.62, .3, .3, f); m.decal(*LABEL(0), 2.72, Y, .8, .34, .34, f); m.decal(*LABEL(2), 3.3, Y, 1.9, .24, .24, f)
+        for k in range(4):
+            m.decal(*LEAK(k + 1), .5 + k * .85, Y + s * .004, 1.95, .8, .95, f)
+        m.decal(*GRIME(1), 1.0, Y + s * .006, .85, 1.7, .9, f); m.decal(*GRIME(0), 2.6, Y + s * .006, .85, 1.7, .9, f)
+        m.box(3.66, s * .99, .6, .012, .03, 1.45, 'paint_black', 0); m.box(3.9, s * 1.0, 1.22, .18, .03, .035, 'paint_steel', .008); m.ball((4.62, s * 1.0, 1.30), (.15, .07, .045), 'paint_dark', 16)
+        for k in range(5):
+            m.box(4.3 + k * .09, s * .985, .82, .035, .02, .2, 'paint_black', 0)
+    for x in (.7, 1.7, 2.7):
+        m.box(x, 0, 2.46, .05, 1.8, .05, 'paint_steel', .01)
+    m.box(2.2, .35, 2.5, .9, .6, .26, 'paint_dark', .04); m.cyl((2.2, .35, 2.76), (2.2, .35, 2.78), .2, 'paint_steel', 18); m.cyl((3.2, -.7, 2.45), (3.2, -.7, 3.2), .01, 'paint_black', 5)
+    m.finish('van')
+
+    m = Mesh()  # bike: rack at .78, saddle at 1.62, pegs and bars placed for the rider
+    m.box(.5, 0, .73, 1.0, .82, .05, 'plate_dark', .01)
+    for s in (-1, 1):
+        m.box(.5, s * .4, .78, 1.0, .02, .06, 'paint_accent', .005); m.cyl((.2, s * .3, .72), (1.1, s * .16, .5), .025, 'paint_steel', 8); m.cyl((1.62, s * .16, .42), (1.62, s * .33, .42), .025, 'paint_steel', 8)
+        m.cyl((2.05, s * .05, 1.08), (1.98, s * .32, 1.12), .017, 'paint_black', 10); m.box(.0, s * .3, .72, .03, .12, .05, 'glow_red', 0)
+    m.loft([[(x, cos(t) * w, z + sin(t) * h) for t in (2 * pi * i / 14 for i in range(14))] for x, w, h, z in ((.95, .12, .12, .68), (1.25, .17, .15, .7), (1.7, .13, .14, .68), (2.05, .2, .2, .76), (2.45, .15, .16, .74), (2.75, .05, .06, .66))], 'paint_body')
+    m.loft([[(x, cos(t) * w, z + sin(t) * h) for t in (2 * pi * i / 12 for i in range(12))] for x, w, h, z in ((1.1, .1, .05, .86), (1.3, .15, .06, .87), (1.6, .13, .05, .86), (1.8, .07, .04, .9))], 'paint_black')
+    m.box(2.35, 0, .98, .24, .3, .24, 'paint_glass', .04, tilt=(0, rad(-35))); m.box(2.7, 0, .72, .06, .16, .05, 'glow_cool', 0); m.cyl((1.95, 0, .85), (2.05, 0, 1.1), .03, 'paint_steel', 8)
+    for x in (.7, 2.3):
+        m.cyl((x, 0, .3), (x, 0, .48), .34, 'paint_dark', 26, bevel=.04); m.cyl((x, 0, .27), (x, 0, .3), .26, 'glow_thrust', 26); m.cyl((x, 0, .38), (x, 0, .41), .35, 'glow_pink', 26); m.box(x, 0, .46, .16, .12, .2, 'paint_steel', .01)
+    m.box(1.45, 0, .5, 1.3, .16, .12, 'paint_dark', .03)
+    m.finish('bike')
+
+    m = Mesh()  # drone: tray at .5 between the skids
+    m.box(.5, 0, .45, 1.0, .82, .05, 'plate_dark', .01)
+    for s in (-1, 1):
+        m.box(.9, s * .62, .02, 1.5, .06, .06, 'paint_dark', .02)
+        for x in (.35, 1.45):
+            m.cyl((x, s * .62, .05), (x, s * .42, 1.12), .028, 'paint_steel', 8)
+        m.cyl((.1, s * .36, .5), (.1, s * .36, 1.1), .015, 'paint_steel', 6); m.cyl((.95, s * .36, .5), (.95, s * .36, 1.1), .015, 'paint_steel', 6)
+    m.loft([[(x, cos(t) * w, 1.28 + sin(t) * h) for t in (2 * pi * i / 18 for i in range(18))] for x, w, h in ((-.05, .22, .1), (.2, .46, .2), (.9, .52, .23), (1.6, .38, .2), (1.95, .14, .1))], 'paint_body')
+    m.box(.8, 0, 1.49, .9, .3, .05, 'paint_accent', .02); m.box(1.93, 0, 1.24, .06, .2, .05, 'glow_cyan', 0); m.ball((1.75, 0, 1.12), .1, 'paint_glass', 14)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            c = Vector((.85 + sx * .85, sy * 1.0, 1.4))
+            m.cyl((.85 + sx * .4, sy * .35, 1.32), c, .05, 'paint_dark', 8); m.cyl(c + Vector((0, 0, -.1)), c + Vector((0, 0, .08)), .07, 'paint_steel', 12)
+            m.lathe([(.5, -.07), (.56, -.05), (.56, .07), (.52, .09), (.48, .06), (.48, -.05), (.5, -.07)], 'paint_dark', 30, c=c); m.lathe([(.563, -.012), (.563, .02)], 'glow_cyan', 30, c=c)
+    m.finish('drone')
+    m = Mesh()
+    for k in range(4):
+        m.at = Matrix.Rotation(k * pi / 2, 4, 'Z'); m.box(.24, 0, 0, .44, .07, .012, 'paint_dark', 0, tilt=(rad(14), 0))
+    m.finish('fan')
+
+    m = Mesh()  # sled the porter android tows
+    m.box(1.4, 0, .37, 2.8, 1.24, .08, 'plate_dark', .02)
+    for s in (-1, 1):
+        m.box(1.4, s * .62, .36, 2.8, .05, .12, 'rust_yellow', .01); m.box(1.4, s * .648, .4, 2.6, .008, .03, 'glow_cyan', 0)
+        for x in (.5, 2.3):
+            jet(m, x, s * .4, .14, .19)
+    m.box(2.82, 0, .36, .06, 1.2, .8, 'plate_dark', .02); m.cyl((2.85, 0, .5), (3.25, 0, .92), .025, 'paint_steel', 8)
+    for s in (-1, 1):
+        f = '+y' if s > 0 else '-y'
+        m.decal(*LABEL(0), .3, s * .65, .42, .12, .1, f)
+        for k in range(12):
+            m.cyl((.12 + k * .235, s * .64, .39), (.12 + k * .235, s * .655, .39), .012, 'paint_steel', 6)
+    m.box(2.6, 0, .45, .3, .7, .22, 'paint_dark', .03); m.box(2.44, 0, .5, .01, .4, .06, 'glow_cyan', 0); m.decal(*GRIME(0), 1.3, 0, .452, 2.2, 1.1, 'up', 0); m.decal(*LABEL(2), 2.86, .3, .8, .3, .3, '+x')
+    m.finish('sled')
+
+    m = Mesh()  # hauler: reverses to the alley door and tips its bed
+    m.box(2.6, 0, .55, 5.0, 1.3, .22, 'plate_dark', .03)
+    b = Hull([(3.88, 1.055, .48, 2.52), (4.5, 1.055, .48, 2.52), (5.0, 1.04, .48, 2.47), (5.35, 1.0, .50, 2.16), (5.56, .92, .55, 1.62), (5.68, .72, .70, 1.12)], 5)
+    b.solid(m, 'rust_teal', 56)
+    b.skin(m, 'paint_glass', 4.96, 5.52, 1.46, nt=40); b.skin(m, 'paint_glass', 4.2, 4.86, 1.52, 2.2); b.skin(m, 'glow_white', 5.3, 5.67, .92, .99, off=.008); b.skin(m, 'paint_dark', 5.0, 5.67, .5, .74)
+    for s in (-1, 1):
+        for x in (.9, 2.4, 4.7):
+            pod(m, x, s * .92, .32, 1.1, .2, .36); jet(m, x, s * .9, .16, .3)
+    m.box(4.4, 0, 2.5, .3, 1.2, .12, 'glow_amber', .02)
+    for s in (-1, 1):
+        f, Y = ('+y' if s > 0 else '-y'), s * 1.062
+        m.decal(*SIGN(3), 4.65, Y, 1.2, .9, .4, f); m.decal(*LEAK(1), 4.4, Y, 1.7, .8, 1.3, f); m.decal(*GRIME(0), 4.7, Y + s * .003, .9, 1.3, .8, f); m.cyl((3.95, s * .9, 2.4), (3.95, s * .9, 3.2), .07, 'rust', 12); m.box(5.0, s * 1.12, 1.95, .08, .16, .4, 'paint_dark', .02)
+        for k in range(3):
+            m.box(4.2, s * 1.0, .55 + k * .28, .3, .16, .03, 'plate_dark', .005)
+        m.cyl((3.0, s * .55, .35), (3.8, s * .55, .35), .2, 'paint_steel', 16)
+    h = m.finish('hauler')
+    m = Mesh()
+    m.box(1.9, 0, 0, 3.8, 2.1, .1, 'rust', .01); m.box(3.75, 0, .1, .1, 2.1, 1.1, 'rust', .01)
+    for s in (-1, 1):
+        m.box(1.9, s * 1.02, .1, 3.8, .08, .8, 'rust_yellow', .01)
+        for k in range(5):
+            m.box(.35 + k * .8, s * 1.08, .05, .1, .05, .85, 'rust', .01)
+    for s in (-1, 1):
+        f = '+y' if s > 0 else '-y'
+        for k in range(4):
+            m.decal(*LEAK(k), .75 + k * .8, s * 1.065, .5, .7, .8, f)
+        0 and m.decal(*TAG(1 if s > 0 else 3), 1.95, s * 1.066, .5, 1.3, .7, f)
+    m.finish('hauler_bed', (0, 0, .82), h)
+
+
+# ---------------------------------------------------------------- people
+J = dict(pelvis=(0, 0, .96), spine=(0, 0, 1.06), chest=(0, 0, 1.21), head=(0, .005, 1.50))
+for s, k in ((1, 'l'), (-1, 'r')):
+    J.update({f'arm_{k}': (s * .185, .005, 1.405), f'fore_{k}': (s * .19, .01, 1.125), f'hand_{k}': (s * .19, .0, .865), f'fing_{k}': (s * .19, -.004, .775), f'thumb_{k}': (s * .176, -.036, .835),
+              f'leg_{k}': (s * .095, 0, .93), f'shin_{k}': (s * .095, .004, .505), f'foot_{k}': (s * .095, .012, .085)})
+PARENT = dict(spine='pelvis', chest='spine', head='chest', arm='chest', fore='arm', hand='fore', fing='hand', thumb='hand', leg='pelvis', shin='leg', foot='shin')
+
+
+def skeleton(name):
+    a = bpy.data.armatures.new(name)
+    o = bpy.data.objects.new(name, a)
+    scene.collection.objects.link(o)
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.mode_set(mode='EDIT')
+    for n, p in J.items():
+        b = a.edit_bones.new(n)
+        b.head, b.tail = p, Vector(p) + Vector((0, 0, .08))
+        k, _, side = n.partition('_')
+        if k in PARENT:
+            b.parent = a.edit_bones[PARENT[k] + ('_' + side if side and PARENT[k] not in ('chest', 'pelvis') else '')]
+    bpy.ops.object.mode_set(mode='OBJECT')
+    return o
+
+
+def blend(chain):
+    """Weights along a vertical chain: [(bone, z where it takes over from the one before, softness)], top first."""
+    def f(co):
+        w, left = {}, 1
+        for bone, z, soft in reversed(chain[1:]):
+            t = min(1, max(0, (z + soft - co.z) / (2 * soft)))
+            t = t * t * (3 - 2 * t)
+            w[bone] = left * t
+            left *= 1 - t
+        w[chain[0][0]] = left
+        return w
+    return f
+
+
+def person():
+    rig = skeleton('person')
+    solid = lambda b: (lambda co: {b: 1})
+    m = Mesh()
+    m.skin = blend([('chest', 9, 1), ('spine', 1.21, .07), ('pelvis', 1.05, .06)])
+    m.tube([(.90, 0, .006, .150, .112), (.94, 0, .006, .176, .132), (1.0, 0, .004, .170, .128), (1.08, 0, .0, .160, .118), (1.18, 0, -.004, .170, .124), (1.29, 0, -.006, .188, .132), (1.38, 0, .002, .182, .120), (1.435, 0, .008, .125, .092), (1.47, 0, .010, .072, .070)], 'cloth_jacket', 28, 2.35, 4, .012)
+    m.tube([(.885, 0, .006, .156, .118), (.93, 0, .006, .180, .136), (.955, 0, .006, .179, .135)], 'cloth_trim', 28, 2.35, 2)
+    m.skin = blend([('chest', 9, 1), ('spine', 1.2, .05)])
+    m.box(0, -.128, 1.08, .012, .016, .33, 'paint_steel', .002)
+    for s in (-1, 1):
+        m.box(s * .09, -.126, 1.235, .085, .022, .10, 'cloth_jacket', .008); m.box(s * .09, -.138, 1.31, .09, .012, .022, 'cloth_trim', .003)
+        m.loft([[(s * x + k, y, z) for x, y, z in ((.088, -.142, 1.16), (.094, -.128, 1.36), (.098, .0, 1.44), (.094, .124, 1.36), (.09, .134, 1.16), (.09, .115, 1.16), (.094, .10, 1.34), (.098, 0, 1.418), (.094, -.108, 1.34), (.088, -.122, 1.16))] for k in (-.016, .016)], 'paint_black')
+    m.skin = solid('chest')
+    m.box(-.09, -.146, 1.262, .03, .008, .03, 'cloth_trim', 0)
+    m.tube([(1.41, 0, .012, .098, .092), (1.455, 0, .014, .088, .086), (1.50, 0, .018, .094, .092)], 'cloth_trim', 24, 2.1, 3)
+    m.tube([(1.36, 0, .13, .10, .03), (1.42, 0, .125, .125, .05), (1.475, 0, .105, .115, .055), (1.50, 0, .095, .085, .035)], 'cloth_jacket', 22, 2.2, 4)  # hood lying on the back
+    m.box(0, .165, 1.10, .20, .075, .25, 'paint_dark', .03, segs=3); m.box(0, .207, 1.14, .13, .018, .16, 'cloth_trim', .012); m.box(0, .218, 1.19, .09, .006, .02, 'glow_pink', 0)
+    for s in (-1, 1):
+        m.box(s * .083, .206, 1.12, .012, .01, .2, 'cloth_trim', 0)
+    m.skin = solid('pelvis')
+    m.box(.165, .03, .86, .05, .12, .13, 'cloth_pants', .014, segs=2); m.box(-.17, .02, .88, .035, .08, .10, 'paint_dark', .01); m.box(-.189, .02, .92, .006, .05, .03, 'paint_yellow', 0)
+    m.tube([(.80, 0, .008, .125, .098), (.86, 0, .010, .160, .124), (.93, 0, .008, .160, .120)], 'cloth_pants', 24, 2.3, 3)
+    # legs and arms are single tubes, so elbows and knees bend instead of coming apart
+    for s, k in ((1, 'l'), (-1, 'r')):
+        x = s * .095
+        m.skin = blend([('pelvis', 9, 1), (f'leg_{k}', .915, .055), (f'shin_{k}', .505, .06)])
+        m.tube([(.09, x, .014, .062, .068), (.17, x, .014, .064, .070), (.28, x, .020, .066, .074), (.40, x, .014, .063, .069), (.46, x, .004, .066, .072), (.505, x, -.002, .067, .074), (.56, x, .0, .070, .078), (.70, x, .002, .080, .090), (.82, x, .004, .086, .101), (.92, x * .93, .006, .080, .104)], 'cloth_pants', 20, 2.25, 4, .016)
+        m.skin = solid(f'leg_{k}')
+        m.box(x + s * .083, .006, .64, .032, .12, .15, 'cloth_pants', .012, segs=2); m.box(x + s * .099, .006, .755, .012, .125, .035, 'cloth_trim', .004)
+        m.skin = solid(f'shin_{k}')
+        m.loft([[(x + a, -.064 - q, .505 + b) for a, b in ((-.040, -.075), (.040, -.075), (.052, 0), (.036, .06), (-.036, .06), (-.052, 0))] for q in (-.01, .022)], 'paint_dark', bevel=.008)
+        m.tube([(.075, x, .012, .056, .064), (.12, x, .012, .062, .070), (.20, x, .014, .070, .078), (.255, x, .016, .074, .082)], 'cloth_boot', 20, 2.3, 3)
+        m.box(x, -.066, .225, .06, .02, .03, 'cloth_trim', .004)
+        m.skin = solid(f'foot_{k}')
+        m.loft([[(x + a * w, y, z0 + (b + 1) * .5 * h) for a, b in ((-1, -1), (1, -1), (1, .3), (.6, 1), (-.6, 1), (-1, .3))] for y, w, z0, h in ((.088, .040, .012, .10), (.04, .050, .012, .13), (-.05, .053, .012, .105), (-.125, .052, .012, .072), (-.165, .036, .014, .05))], 'cloth_boot', bevel=.01, segs=2)
+        m.box(x, -.038, 0, .108, .27, .022, 'paint_black', .008); m.box(x, .094, .012, .07, .006, .012, 'cloth_trim', 0)
+        x = s * .19
+        m.skin = blend([('chest', 9, 1), (f'arm_{k}', 1.425, .05), (f'fore_{k}', 1.125, .055)])
+        m.tube([(.885, x, .002, .037, .040), (.95, x, .004, .044, .047), (1.04, x, .008, .050, .053), (1.125, x, .010, .052, .056), (1.22, x, .008, .056, .061), (1.33, x, .006, .064, .070), (1.40, x * .97, .006, .066, .076), (1.45, x * .82, .008, .045, .060)], 'cloth_jacket', 18, 2.2, 5, .02)
+        m.skin = solid(f'arm_{k}')
+        m.box(x + s * .058, .006, 1.27, .016, .075, .07, 'cloth_trim', .006); m.box(x + s * .067, .006, 1.285, .006, .05, .04, 'cloth_trim' if s > 0 else 'glow_pink', 0)
+        m.skin = solid(f'fore_{k}')
+        m.tube([(.872, x, .002, .041, .044), (.90, x, .002, .045, .048), (.925, x, .003, .043, .046)], 'cloth_trim', 18, 2.2, 2)
+        if s > 0:
+            m.box(x + .052, .003, .945, .014, .062, .09, 'paint_dark', .006); m.box(x + .060, .003, .955, .004, .048, .07, 'band_e', 0)
+        # hand: palm faces inward, fingers down
+        m.skin = blend([(f'fore_{k}', 9, 1), (f'hand_{k}', .872, .014)])
+        m.tube([(.775, x, -.004, .014, .040), (.80, x, -.004, .0155, .043), (.835, x, -.002, .0165, .040), (.865, x, 0, .021, .029), (.89, x, .002, .027, .031)], 'cloth_glove', 14, 2.6, 3)
+        m.skin = solid(f'hand_{k}'); m.box(x + s * .0155, -.004, .79, .006, .058, .035, 'paint_dark', .002)
+        m.skin = blend([(f'hand_{k}', 9, 1), (f'fing_{k}', .776, .012)])
+        for q, (y, l) in enumerate(((-.034, .070), (-.013, .080), (.008, .074), (.028, .058))):
+            m.tube([(.776 - l, x, y, .0065, .0075), (.776 - l * .85, x, y, .009, .0095), (.776 - l * .4, x, y, .0095, .0102), (.785, x, y, .0105, .0105)], 'cloth_glove', 8, 2, 2)
+        m.skin = solid(f'thumb_{k}')
+        m.cyl((x - s * .010, -.034, .838), (x - s * .016, -.058, .800), .0115, 'cloth_glove', 9, .0105); m.cyl((x - s * .016, -.058, .800), (x - s * .017, -.064, .768), .0105, 'cloth_glove', 9, .008); m.ball((x - s * .016, -.058, .800), .0108, 'cloth_glove', 9)
+    m.finish('person_body', rig=rig)
+
+    def head(name, f, neck=True):
+        m = Mesh(); m.skin = solid('head')
+        if neck:
+            m.skin = blend([('head', 9, 1), ('chest', 1.475, .025)]); m.tube([(1.44, 0, .012, .056, .058), (1.50, 0, .008, .051, .054), (1.56, 0, -.002, .054, .060)], 'cloth_skin', 16, 2, 3); m.skin = solid('head')
+        f(m); m.finish(name, rig=rig)
+
+    def face(m):
+        m.tube([(1.535, 0, -.040, .030, .034), (1.555, 0, -.032, .052, .062), (1.60, 0, -.018, .066, .084), (1.655, 0, -.006, .074, .096), (1.71, 0, .0, .076, .099), (1.755, 0, .004, .066, .086), (1.785, 0, .006, .040, .054), (1.795, 0, .006, .012, .016)], 'cloth_skin', 22, 2.1, 3)
+        m.loft([[(a, b, z) for a, b in ((-w, -.100), (w, -.100), (w * .55, -.100 - d), (-w * .55, -.100 - d))] for z, w, d in ((1.622, .015, .016), (1.638, .013, .018), (1.668, .007, .006))], 'cloth_skin', bevel=.003)
+        for s in (-1, 1):
+            m.ball((s * .078, .008, 1.655), (.010, .020, .030), 'cloth_skin', 10)
+
+    def visor(m, mat='glow_cyan'):
+        m.ball((0, -.006, 1.672), (.083, .106, .034), 'paint_glass', 28, lambda c: c.y < .05 and abs(c.z) < .72); m.box(0, -.110, 1.690, .10, .006, .006, mat, 0)
+        for s in (-1, 1):
+            m.box(s * .080, .012, 1.662, .010, .055, .022, 'paint_dark', .004)
+
+    def mask(m):
+        m.ball((0, -.022, 1.592), (.066, .092, .052), 'paint_dark', 24, lambda c: c.y < .25)
+        for s in (-1, 1):
+            m.cyl((s * .036, -.088, 1.578), (s * .050, -.116, 1.572), .020, 'paint_dark', 14, bevel=.004); m.cyl((s * .050, -.116, 1.572), (s * .051, -.118, 1.572), .013, 'glow_pink', 14)
+
+    def crop(m):  # shaved sides, long swept top
+        m.ball((0, .012, 1.690), (.0815, .102, .108), 'cloth_hair', 24, lambda c: c.z > .05 and (c.y > -.55 or c.z > .62))
+        for k in range(9):  # combed back in soft locks
+            x = (k - 4) * .0145
+            m.ball((x * 1.05, -.006 + abs(x) * .3, 1.776 - x * x * 7), (.0125, .092, .032), 'cloth_hair', 12)
+
+    def hood(m):
+        m.ball((0, .020, 1.672), (.108, .128, .140), 'cloth_jacket', 28, lambda c: c.y > -.52 or c.z > .80)
+        m.tube([(1.47, 0, .022, .092, .092), (1.53, 0, .024, .098, .108), (1.58, 0, .028, .100, .112)], 'cloth_jacket', 24, 2.1, 3)
+
+    def helmet(m):
+        m.ball((0, .008, 1.668), (.122, .142, .138), 'paint_body', 30, lambda c: c.y > -.62 or c.z > .52 or c.z < -.42)
+        m.ball((0, .002, 1.665), (.115, .137, .118), 'paint_glass', 30, lambda c: c.y < .1); m.box(0, .02, 1.795, .035, .2, .016, 'paint_accent', .006); m.box(0, -.128, 1.560, .08, .012, .012, 'cloth_trim', 0)
+
+    def cap(m):
+        m.ball((0, .010, 1.700), (.084, .106, .098), 'cloth_trim', 24, lambda c: c.z > -.02); m.box(0, -.128, 1.692, .13, .10, .010, 'cloth_trim', .004, tilt=(rad(10), 0)); m.ball((0, .02, 1.665), (.078, .092, .06), 'cloth_hair', 18, lambda c: c.y > .1)
+    def phones(m):  # foam headphones
+        arc = [(cos(t) * .099, .012, 1.672 + sin(t) * .137) for t in (pi * k / 14 for k in range(15))]
+        for a, b in zip(arc, arc[1:]):
+            m.cyl(a, b, .0055, 'paint_steel', 8)
+        for s in (-1, 1):
+            m.cyl((s * .080, .012, 1.662), (s * .106, .012, 1.662), .034, 'band_c', 18, bevel=.008); m.cyl((s * .106, .012, 1.662), (s * .112, .012, 1.662), .022, 'paint_dark', 14)
+    head('head_crop', lambda m: (face(m), visor(m), phones(m), crop(m))); head('head_hood', lambda m: (face(m), visor(m, 'glow_pink'), hood(m)))
+    head('head_cap', lambda m: (face(m), visor(m, 'paint_steel'), cap(m))); head('head_helmet', helmet)
+
+
+def android():
+    rig = skeleton('android')
+    m = Mesh()
+    on = lambda b: setattr(m, 'skin', lambda co: {b: 1})
+    on('pelvis'); m.tube([(.87, 0, 0, .10, .09), (.93, 0, 0, .145, .11), (1.0, 0, 0, .12, .10)], 'suit_shell', 20, 2.6, 3); m.cyl((0, 0, .98), (0, 0, 1.12), .07, 'suit_joint', 16)
+    on('spine'); m.cyl((0, 0, 1.05), (0, 0, 1.24), .085, 'suit_joint', 18)
+    for z in (1.08, 1.13, 1.18):
+        m.cyl((0, 0, z), (0, 0, z + .025), .098, 'paint_steel', 18)
+    on('chest'); m.tube([(1.19, 0, 0, .11, .10), (1.25, 0, -.004, .165, .125), (1.35, 0, -.006, .185, .135), (1.42, 0, 0, .15, .11), (1.45, 0, 0, .07, .07)], 'suit_shell', 24, 2.8, 4)
+    m.box(0, -.125, 1.27, .13, .03, .09, 'suit_joint', .012); m.cyl((0, -.135, 1.315), (0, -.146, 1.315), .032, 'glow_cyan', 20); m.box(0, .13, 1.22, .2, .06, .18, 'suit_joint', .02); m.box(0, .163, 1.27, .1, .008, .03, 'glow_amber', 0)
+    m.cyl((0, 0, 1.44), (0, 0, 1.54), .036, 'suit_joint', 14)
+    on('head'); m.tube([(1.52, 0, -.01, .045, .055), (1.57, 0, -.01, .072, .088), (1.66, 0, -.002, .082, .102), (1.73, 0, .004, .072, .092), (1.765, 0, .006, .03, .04)], 'suit_shell', 24, 2.4, 3)
+    m.ball((0, -.012, 1.65), (.076, .100, .040), 'paint_glass', 24, lambda c: c.y < 0); m.box(0, -.111, 1.645, .09, .006, .012, 'glow_cyan', 0)
+    for s, k in ((1, 'l'), (-1, 'r')):
+        x = s * .19
+        m.cyl((s * .085, .012, 1.65), (s * .096, .012, 1.65), .03, 'suit_joint', 16)
+        on(f'arm_{k}'); m.ball((x, .005, 1.405), .062, 'suit_joint', 16); m.tube([(1.16, x, .008, .038, .042), (1.22, x, .006, .050, .054), (1.36, x, .005, .056, .062), (1.44, x, .005, .046, .05)], 'suit_shell', 16, 2.6, 3)
+        on(f'fore_{k}'); m.ball((x, .01, 1.125), .046, 'suit_joint', 14); m.tube([(.885, x, .002, .034, .036), (.95, x, .004, .044, .048), (1.07, x, .008, .046, .050), (1.095, x, .009, .036, .04)], 'suit_shell', 16, 2.6, 3); m.box(x + s * .044, .006, .97, .008, .02, .08, 'glow_cyan', 0)
+        on(f'hand_{k}'); m.cyl((x, 0, .862), (x, 0, .892), .026, 'suit_joint', 12); m.box(x, -.003, .778, .030, .080, .085, 'suit_shell', .010, segs=2)
+        on(f'fing_{k}')
+        for y in (-.030, -.003, .024):
+            m.box(x, y, .705, .018, .019, .078, 'suit_joint', .005)
+        on(f'thumb_{k}'); m.cyl((x - s * .010, -.036, .836), (x - s * .017, -.062, .775), .011, 'suit_joint', 8)
+        x = s * .095
+        on(f'leg_{k}'); m.ball((x, 0, .925), .07, 'suit_joint', 16); m.tube([(.55, x, .002, .048, .054), (.62, x, .002, .062, .070), (.80, x, .002, .074, .088), (.90, x, .002, .062, .074)], 'suit_shell', 18, 2.6, 3)
+        on(f'shin_{k}'); m.cyl((x - .055, .004, .505), (x + .055, .004, .505), .048, 'suit_joint', 18); m.tube([(.11, x, .012, .036, .042), (.20, x, .014, .046, .054), (.36, x, .012, .056, .066), (.46, x, .006, .048, .056)], 'suit_shell', 18, 2.6, 3); m.box(x, -.052, .25, .02, .012, .14, 'glow_cyan', 0)
+        on(f'foot_{k}'); m.ball((x, .012, .088), .042, 'suit_joint', 12); m.box(x, -.035, 0, .1, .25, .055, 'suit_shell', .02, segs=2); m.box(x, -.02, .05, .07, .14, .03, 'suit_joint', .01)
+    m.finish('android_body', rig=rig)
+
+
+# ---------------------------------------------------------------- lightmaps
+RANGE = 3.0
+
+
+def bake(name, objs, size, samples, spots=(), near=()):
+    for o in scene.objects:
+        o.select_set(False)
+    for o in objs:
+        lm = o.data.uv_layers.new(name='lm')
+        o.data.uv_layers.active = lm
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.smart_project(angle_limit=rad(60), island_margin=.0007, area_weight=0, margin_method='FRACTION')
+    bpy.ops.uv.smart_project(angle_limit=rad(60), island_margin=.0008, area_weight=0, margin_method='FRACTION')
     bpy.ops.uv.select_all(action='SELECT')
-    bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method='FRACTION', margin=.0007, shape_method='CONCAVE')
+    bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method='FRACTION', margin=.0008, shape_method='CONCAVE')
     bpy.ops.object.mode_set(mode='OBJECT')
-    print('unwrapped', flush=True)
-
+    print('unwrapped', name, flush=True)
     scene.render.engine = 'CYCLES'
-    scene.cycles.samples, scene.cycles.max_bounces, scene.cycles.diffuse_bounces = samples, 5, 4
+    c = scene.cycles
+    c.samples, c.max_bounces, c.diffuse_bounces, c.sample_clamp_indirect = samples, 5, 4, 6
     w = scene.world = bpy.data.worlds.new('w')
     w.use_nodes = True
-    N, L = w.node_tree.nodes.new, w.node_tree.links.new
-    co, mp, env = N('ShaderNodeTexCoord'), N('ShaderNodeMapping'), N('ShaderNodeTexEnvironment')
-    env.image = bpy.data.images.load(f'{SRC}/sky4k.hdr')
-    mp.inputs['Rotation'].default_value[2] = SKY_TURN
-    L(co.outputs['Generated'], mp.inputs[0]); L(mp.outputs[0], env.inputs[0])
-    clamp = N('ShaderNodeVectorMath')  # the lamp is the sun, so take it out of the sky
-    clamp.operation = 'MINIMUM'
-    clamp.inputs[1].default_value = (3, 3, 3)
-    L(env.outputs[0], clamp.inputs[0])
-    sep, mix = N('ShaderNodeSeparateXYZ'), N('ShaderNodeMix')
-    mix.data_type = 'RGBA'
-    step = N('ShaderNodeMath')
-    step.operation = 'GREATER_THAN'
-    step.inputs[1].default_value = 0
-    L(co.outputs['Generated'], sep.inputs[0]); L(sep.outputs[2], step.inputs[0]); L(step.outputs[0], mix.inputs[0])
-    mix.inputs[6].default_value = (.42, .46, .5, 1)  # sunlit city haze below the horizon
-    L(clamp.outputs[0], mix.inputs[7])
-    bg = w.node_tree.nodes['Background']
-    L(mix.outputs[2], bg.inputs[0])
-
-    sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN'))
-    sun.data.energy, sun.data.color, sun.data.angle = 7.5, (1, .9, .76), rad(.6)
-    to = Vector((cos(SUN_AZ) * cos(SUN_EL), sin(SUN_AZ) * cos(SUN_EL), sin(SUN_EL)))
-    sun.rotation_euler = to.to_track_quat('Z', 'Y').to_euler()
-    scene.collection.objects.link(sun)
-
+    w.node_tree.nodes['Background'].inputs[0].default_value, w.node_tree.nodes['Background'].inputs[1].default_value = (.30, .44, .85, 1), .42
+    lamps = []
+    for loc, power, col, r in spots:
+        l = bpy.data.objects.new('l', bpy.data.lights.new('l', 'POINT'))
+        l.data.energy, l.data.color, l.data.shadow_soft_size, l.location = power, col, r, loc
+        scene.collection.objects.link(l)
+        lamps.append(l)
     for o in scene.objects:
-        o.hide_render = o.type == 'MESH' and o not in (hub, detail)
+        o.hide_render = o.type == 'MESH' and o not in objs and o not in near
+    nt = bpy.data.materials['decal'].node_tree  # paint casts no shadow on what it is painted on
+    end = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL'); skin = end.inputs[0].links[0].from_socket
+    ray, any_, mix, clear = (nt.nodes.new('ShaderNode' + n) for n in ('LightPath', 'Math', 'MixShader', 'BsdfTransparent'))
+    any_.operation = 'MAXIMUM'
+    for a, b_ in ((ray.outputs['Is Shadow Ray'], any_.inputs[0]), (ray.outputs['Is Diffuse Ray'], any_.inputs[1]), (any_.outputs[0], mix.inputs[0]), (skin, mix.inputs[1]), (clear.outputs[0], mix.inputs[2]), (mix.outputs[0], end.inputs[0])):
+        nt.links.new(a, b_)
     img = bpy.data.images.new('lm', size, size, float_buffer=True)
-    for m in hub.data.materials:
+    for m in bpy.data.materials:
         t = m.node_tree.nodes.new('ShaderNodeTexImage')
         t.image = img
         m.node_tree.nodes.active = t
-    total = np.zeros(size * size * 4, np.float32)
-    buf = np.empty_like(total)
-    scene.render.bake.margin = 3
-    for sun_on, what in ((False, {'DIRECT', 'INDIRECT'}), (True, {'INDIRECT'})):
-        sun.hide_render = not sun_on
-        bg.inputs[1].default_value = 0 if sun_on else 1
-        for n in MATS:  # emitters are counted once, in the first pass
-            if MATS[n][3]:
-                bpy.data.materials[n].node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = 0 if sun_on else MATS[n][3]
-        bpy.ops.object.bake(type='DIFFUSE', pass_filter=what, use_clear=True, margin=3)
-        img.pixels.foreach_get(buf)
-        total += buf
-        print('baked', what, 'mean', buf.mean(), flush=True)
-    img.pixels.foreach_set(total)
+    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, use_clear=True, margin=4)
+    px = np.empty(size * size * 4, np.float32)
+    img.pixels.foreach_get(px)
+    for n in (ray, any_, mix, clear):
+        nt.nodes.remove(n)
+    nt.links.new(skin, end.inputs[0])
+    print('baked', name, 'mean', px.reshape(-1, 4)[:, :3].mean(), 'p99', np.percentile(px, 99), flush=True)
     img.pack()
-
-    # denoise in the compositor, then store linear/4 as sRGB
     scene.use_nodes = True
     ct = scene.node_tree
     ct.nodes.clear()
-    i, dn, out = ct.nodes.new('CompositorNodeImage'), ct.nodes.new('CompositorNodeDenoise'), ct.nodes.new('CompositorNodeComposite')
-    mul = ct.nodes.new('CompositorNodeMixRGB')
-    mul.blend_type = 'MULTIPLY'
-    mul.inputs[2].default_value = (.25, .25, .25, 1)
+    i, dn, mul, out = (ct.nodes.new('CompositorNode' + n) for n in ('Image', 'Denoise', 'MixRGB', 'Composite'))
+    mul.blend_type, mul.inputs[2].default_value = 'MULTIPLY', (1 / RANGE, 1 / RANGE, 1 / RANGE, 1)
     i.image = img
     ct.links.new(i.outputs[0], dn.inputs[0]); ct.links.new(dn.outputs[0], mul.inputs[1]); ct.links.new(mul.outputs[0], out.inputs[0])
-    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
-    scene.collection.objects.link(cam)
-    scene.camera = cam
+    if not scene.camera:
+        scene.camera = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
+        scene.collection.objects.link(scene.camera)
     for o in scene.objects:
         o.hide_render = True
     r = scene.render
     r.resolution_x = r.resolution_y = size
-    scene.cycles.samples = 1
+    c.samples = 1
     scene.view_settings.view_transform = 'Standard'
-    r.image_settings.file_format, r.image_settings.quality = 'WEBP', 90
-    r.filepath = f'{OUT}/lightmap.webp'
+    r.image_settings.file_format, r.image_settings.quality, r.filepath = 'WEBP', 92, f'{OUT}/light_{name}.webp'
     bpy.ops.render.render(write_still=True)
-    for n in MATS:
-        if MATS[n][3]:
-            bpy.data.materials[n].node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = MATS[n][3]
-    for m in hub.data.materials:
+    scene.use_nodes = False
+    for m in bpy.data.materials:
         m.node_tree.nodes.remove(m.node_tree.nodes.active)
-    bpy.data.objects.remove(sun)
-    bpy.data.objects.remove(cam)
+    for l in lamps:
+        bpy.data.objects.remove(l)
+    for o in objs:
+        o.data.uv_layers.active_index = 0
 
 
-h, hd = hub()
-for f in (pad, van, car, drone, crates, arm, courier, city):
+b, small = base(), dress()
+upper = [*rooms(), level(), roof()]
+for i, o in enumerate(upper):  # far apart, so rooms don't light each other
+    o.location.x = 100 + i * 40
+for f in (city, car, props, vehicles, person, android):
     f()
 if 'nobake' not in FLAGS:
-    bake(h, hd)
-h.data.uv_layers.active_index = 0
-bpy.ops.export_scene.gltf(filepath=f'{OUT}/world.glb', export_format='GLB', export_apply=False, export_animations=False, export_yup=True, export_image_format='NONE', export_extras=False, export_cameras=False, export_lights=False)
-bpy.ops.wm.save_as_mainfile(filepath='/dev/shm/world.blend') if 'keep' in FLAGS else None
+    q = 'quick' in FLAGS
+    sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); scene.collection.objects.link(sun)
+    sun.data.energy, sun.data.color, sun.data.angle = .8, (.86, .92, 1), rad(3); sun.rotation_euler = Vector((.62, .70, -.36)).to_track_quat('-Z', 'Y').to_euler()
+    lamps = [((16.6, 6.6, 2.3), 110, (1, .74, .46), .3), ((-9.6, -5.7, 5.8), 130, (.72, .87, 1), .2), ((13.2, -5.7, 5.8), 130, (.72, .87, 1), .2), ((10.5, 6.9, 3.4), 50, (.45, .8, 1), .1), ((-10.5, .2, 7.5), 40, (.5, .65, 1), .2), ((-10.2, 3.5, 3.4), 40, (1, .55, .28), .1)]
+    lamps += [((x, y, 2.85), 19, (.88, .94, 1), .12) for x in (-5.2, -1.8, 1.7, 5.3) for y in (.2, 3.2)]
+    bake('base', [b], 1024 if q else 3072, 16 if q else 144, lamps, [small])
+    bake('dress', [small], 1024 if q else 2048, 16 if q else 112, lamps, [b])
+    tint = [(.85, .93, 1), (1, .62, .32), (.45, .85, 1), (.6, .74, 1), (1, .84, .68), (.88, .94, 1), (.55, .85, 1)]
+    bake('upper', upper, 1024 if q else 3072, 16 if q else 112, [((100 + i * 40 + dx, y, z), pw, c, .12) for i, c in enumerate(tint) for dx, y, z, pw, c in ((0, 2.0, 2.9, 74, c), (-1.2, 4.6, 2.7, 34, c))])
+for o in upper:
+    o.location.x = 0
+if scene.camera:
+    bpy.data.objects.remove(scene.camera)
+bpy.ops.export_scene.gltf(filepath=f'{OUT}/world.glb', export_format='GLB', export_apply=False, export_animations=False, export_yup=True, export_image_format='NONE', export_extras=False, export_cameras=False, export_lights=False, export_skins=True, export_influence_nb=4)
+print('done', flush=True)

@@ -1,372 +1,501 @@
-// The whole game as numbers: no DOM, no three.js. main.js draws it, ui.js talks to it, sim.test.js plays it.
-import { SOCKETS, CONSOLES } from './layout.js';
+// Night Shift rules. No graphics here: the 3D layer moves the people and calls move() when a box is actually put down.
+export const SHIFT = 300;      // seconds in a shift, and between paydays
+export const MIN = 2;          // game minutes per second
+export const LANE_LEN = 4.4;   // metres of conveyor
 
-export const TIERS = [
-  { name: 'Standard', pad: 'Amber', color: '#ff9a1f', pay: 90, due: 170 },
-  { name: 'Fragile', pad: 'Teal', color: '#19e0c8', pay: 150, due: 165 },
-  { name: 'Priority', pad: 'Magenta', color: '#ff3fc0', pay: 190, due: 135 },
-  { name: 'Hazmat', pad: 'Cobalt', color: '#4d7dff', pay: 230, due: 175 },
-];
-export const SECTORS = [
-  { code: 'S7', name: 'Sky-Spires', length: 520 },
-  { code: 'S3', name: 'Solar Terraces', length: 560 },
-  { code: 'S5', name: 'Transit Ring', length: 540 },
-];
-// wind: how hard gusts push it. Only the drone lifts containers.
-export const FLEET = {
-  van: { name: 'Hover-Van', slots: 6, kg: 800, speed: 27, wind: 0.5 },
-  car: { name: 'Courier Car', slots: 2, kg: 200, speed: 46, wind: 0.8 },
-  drone: { name: 'Heavy Drone', slots: 2, kg: 3000, speed: 22, wind: 1.3 },
+// dims are width, height, depth in metres. need = equipment that must be owned before such a contract can be taken
+export const SIZES = {
+  S: { name: 'Parcel', vol: 1, dims: [.34, .26, .28], kg: [1, 5], pay: 25 },
+  M: { name: 'Carton', vol: 2, dims: [.5, .36, .4], kg: [5, 14], pay: 42 },
+  L: { name: 'Crate', vol: 4, dims: [.72, .62, .62], kg: [35, 70], pay: 102, need: 'dolly' },
+  XL: { name: 'Freight', vol: 8, dims: [1.0, .85, .9], kg: [140, 280], pay: 245, need: 'grav' },
 };
-export const LANES = ['Low', 'Mid', 'High'];
-
-export const SHIFTS = [
-  { name: 'First Light', sectors: [0], tiers: [0, 1], secs: 200, every: 24, quota: 350, events: [], box: 0, quirk: 'Sky-Spires opens its docks. Learn the floor.' },
-  { name: 'Penthouse Rush', sectors: [0], tiers: [0, 1, 2], secs: 220, every: 23, quota: 450, events: ['rush', 'flash'], box: 0, vip: 0.35, due: 0.85, quirk: 'Spire clients pay VIP rates and hate waiting.' },
-  { name: 'Harvest Lift', sectors: [0, 1], tiers: [0, 1, 2], secs: 230, every: 22, quota: 550, events: ['wind', 'flash'], box: 0.25, bias: 1, quirk: 'Solar Terraces ships soft fruit and heavy planters. Crosswinds.' },
-  { name: 'Heat Haze', sectors: [0, 1], tiers: [0, 1, 2, 3], secs: 240, every: 21, quota: 600, events: ['wind', 'nofly', 'flash'], box: 0.3, drain: 1.8, quirk: 'Hot air. Drone batteries drain almost twice as fast.' },
-  { name: 'Interchange', sectors: [0, 1, 2], tiers: [0, 1, 2, 3], secs: 250, every: 20, quota: 650, events: ['rush', 'rush', 'nofly', 'flash'], box: 0.22, bulk: true, quirk: 'Transit Ring orders in bulk, and its lanes jam at rush hour.' },
-  { name: 'Overbooked', sectors: [0, 1, 2], tiers: [0, 1, 2, 3], secs: 260, every: 18, quota: 700, events: ['rush', 'wind', 'nofly', 'flash', 'convoy'], box: 0.25, vip: 0.2, due: 0.9, quirk: 'Every client at once, and a VIP convoy closing lanes.' },
+const RANK = ['S', 'M', 'L', 'XL'];
+export const EQUIP = {
+  dolly: { name: 'Grav-clamp', cost: 160, text: 'Grips and floats crates up to 70 kg. Opens crate contracts.' },
+  grav: { name: 'Freight rig', cost: 1100, text: 'A bigger clamp for freight up to 280 kg. Opens freight contracts.' },
+};
+// x, y in km from the garage. slow: time multiplier per vehicle
+export const DISTRICTS = [
+  { id: 'strip', name: 'Neon Strip', tag: 'NS', x: 1.5, y: .6, stage: 0, pay: 1, slow: { van: 1.35 }, text: 'Close by. Vans crawl through the crowds.', color: '#f0592b' },
+  { id: 'stacks', name: 'Kowloon Stacks', tag: 'KS', x: -1.3, y: 1.5, stage: 0, pay: 1.05, slow: { van: 1.5, android: .8 }, text: 'Stairwells and alleys. Good for bikes and androids.', color: '#2fb3a6' },
+  { id: 'docks', name: 'Drydocks', tag: 'DD', x: 2.7, y: -1.9, stage: 0, pay: 1.1, scan: 2, text: 'Customs scanners. Risky for hot cargo.', color: '#f2b233' },
+  { id: 'rust', name: 'Rustyards', tag: 'RY', x: -3.1, y: -1.5, stage: 1, pay: 1.3, ambush: 3, text: 'Good pay, bad neighbours. Ambushes.', color: '#b5303a' },
+  { id: 'crown', name: 'Arcology Crown', tag: 'AC', x: .8, y: 3.9, stage: 2, pay: 1.7, slow: { drone: .75 }, text: 'Rich and far away. Air traffic gets priority.', color: '#8f6bb8' },
 ];
-export const BLITZ = { name: 'Corporate Blitz', sectors: [0, 1, 2], tiers: [0, 1, 2, 3], secs: 180, every: 14, quota: 1500, events: ['rush', 'flash', 'wind'], box: 0.2, payX: 2, jam: 10, stake: 400, quirk: 'Double pay. A misrouted crate jams the pad for ten seconds.' };
-export const SANDBOX = { name: 'Sandbox', sectors: [0, 1, 2], tiers: [0, 1, 2, 3], secs: Infinity, every: 18, quota: 0, events: ['rush', 'wind', 'nofly', 'flash'], box: 0.25, quirk: 'No clock, no failing. Tune the floor for zero delay.' };
-
+// fee, km and min are hire prices. own is the running cost per km once it's yours
+export const CARRIERS = {
+  bike: { name: 'Bike courier', own: 'Hoverbike', cap: 4, max: 'M', speed: .16, fee: 9, km: 2.1, min: .1, run: .5, price: 520, stage: 1, driver: true, text: 'Cheap and quick. Four small parcels.' },
+  van: { name: 'Van courier', own: 'Hover-van', cap: 16, max: 'XL', speed: .125, fee: 26, km: 3.3, min: .16, run: 1.1, price: 2100, stage: 1, driver: true, text: 'Carries anything, but only pays off when full.' },
+  drone: { name: 'Drone', own: 'Cargo drone', cap: 2, max: 'M', speed: .3, fee: 12, km: 1.3, min: .1, run: .35, price: 1300, stage: 2, power: 1, air: true, text: 'Flies straight and fast. Grounded in storms.' },
+  android: { name: 'Android', own: 'Porter android', cap: 8, max: 'L', speed: .085, fee: 15, km: 1.2, min: .09, run: .3, price: 1700, stage: 2, power: 1, text: 'Slow, strong and cheap. Watch the deadline.' },
+};
+export const STAGES = [
+  { name: 'Garage', lanes: 2, docks: 1, slots: 8, cost: 0, need: 0, text: 'One room, one dock, one of you.' },
+  { name: 'Shopfront', lanes: 3, docks: 2, slots: 12, cost: 900, need: 20, power: 4, rooms: 3, text: 'A floor of rooms, a second dock, staff and your own vehicles.' },
+  { name: 'Depot', lanes: 4, docks: 3, slots: 16, cost: 5000, need: 90, power: 6, rooms: 6, text: 'Another floor, a third dock, drones and androids.' },
+];
+// hot rooms cripple a server or lounge next door, unless a cooler touches the hot room or its victim
+export const ROOMS = {
+  generator: { name: 'Generator', cost: 500, power: 8, hot: true, text: '+8 power. Runs hot: halves a server or lounge next door.' },
+  cooler: { name: 'Coolant plant', cost: 350, power: -1, text: 'Cancels heat for the rooms on either side, above and below.' },
+  server: { name: 'Server room', cost: 900, power: -3, frail: true, text: 'Route software. Trips are driven 20% shorter.' },
+  lounge: { name: 'Crew lounge', cost: 450, power: -1, frail: true, text: 'Staff ask for 15% less pay and cheer up faster.' },
+  workshop: { name: 'Workshop', cost: 800, power: -2, text: 'Your own vehicles run 30% cheaper and 10% faster.' },
+  dispatch: { name: 'Dispatch desk', cost: 1500, power: -2, text: 'Calls vehicles and sends full lanes by itself. Better beside a server.' },
+};
 export const UPGRADES = {
-  van: { name: 'Hover-Van', info: 'One more van in the hangar', cost: [700, 1300] },
-  car: { name: 'Courier Car', info: 'One more car in the hangar', cost: [600, 1100] },
-  drone: { name: 'Heavy Drone', info: 'One more drone in the hangar', cost: [900, 1600] },
-  pad: { name: 'Cantilevered pad', info: 'Adds a second Amber pad, then a second Teal', cost: [1000, 1500] },
-  crane: { name: 'Faster lines', info: 'Crane and arm move 30% faster', cost: [500, 900, 1500] },
-  sorter: { name: 'Auto-sorter', info: 'The arm routes crates by itself', cost: [1200, 2000] },
-  battery: { name: 'Drone cells', info: 'Drones drain 25% slower', cost: [400, 800] },
-  boots: { name: 'Mag-boots', info: 'Run 12% faster', cost: [350, 700] },
-  rack: { name: 'Buffer rack', info: 'A pad with a rack stages 4 more crates', cost: [300, 600, 900] },
+  grip: { name: 'Grip gloves', cost: 60, max: 6, text: 'Pick up and put down 12% faster.' },
+  boots: { name: 'Mag boots', cost: 70, max: 6, text: 'Walk 10% faster.' },
+  haggle: { name: 'Haggling', cost: 120, max: 10, text: 'Contracts pay 6% more.' },
+  broker: { name: 'Data broker', cost: 200, max: 3, text: 'One more contract on the board.' },
+  clean: { name: 'Clean plates', cost: 260, max: 4, text: 'Police trace fades 40% faster.' },
 };
+export const TRAITS = {
+  steady: { name: 'Steady', text: 'Keeps a cool head. Fewer incidents.', risk: .5 },
+  fast: { name: 'Lead foot', text: 'Drives 15% faster, draws more attention.', speed: 1.15, risk: 1.4 },
+  loyal: { name: 'Loyal', text: 'Slow to complain about pay.', mood: .45 },
+  hungry: { name: 'Ambitious', text: 'Learns twice as fast, and wants paying for it.', xp: 2, ask: 1.15 },
+  local: { name: 'Street kid', text: 'Knows shortcuts. Trips 8% shorter.', km: .92 },
+};
+const NAMES = ['Juno Vale', 'Kaz Oduya', 'Mika Renn', 'Dex Halloran', 'Suri Tan', 'Ro Castellan', 'Ines Quill', 'Teo Marsh', 'Nyx Adeyemi', 'Bram Solis', 'Yuki Arden', 'Pax Moreau', 'Lio Ferreira', 'Zed Okafor', 'Remy Volk', 'Asha Dorn'];
+const CLIENTS = ['Halcyon Noodle', 'Mirrorbyte', 'Ohm & Daughters', 'Pale Lotus Clinic', 'Vantablack Records', 'Kestrel Optics', 'Saltwater Bank', 'Tin Saint Prosthetics', 'Nightjar Florist', 'Copperline Tools', 'Umbra Tailors', 'Little Mercury Pharmacy'];
+const SHADY = ['No Name Given', 'The Quiet Room', 'Red Thread', 'A Friend of a Friend'];
+
+const hyp = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+export const fits = (kind, size) => RANK.indexOf(size) <= RANK.indexOf(CARRIERS[kind].max);
+export const volume = list => list.reduce((n, p) => n + SIZES[p.size].vol, 0);
 
 export const newSave = () => ({
-  cash: 0, shift: 0, best: {}, up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])),
-  // pads: socket -> tier. racks: sockets with a buffer rack. express: the socket the crane reaches in half the time.
-  layout: { pads: { A: 0, B: 1, C: 2, D: 3 }, racks: [], express: 'A' },
+  cash: 60, stage: 0, delivered: 0, rep: 1, trace: 0, time: 0, shift: 1, nextId: 1, equip: {}, up: {}, rooms: [], crew: [], fleet: [], offers: [], applicants: [],
+  contracts: [], packages: [], docks: [null], trips: [], storm: 0, weatherIn: 150, offerIn: 0, event: null, stats: { earned: 0, spent: 0, late: 0, lost: 0 }, income: 0, seen: 0,
 });
 
-export function buy(save, key) {
-  const cost = UPGRADES[key].cost[save.up[key]];
-  if (cost === undefined || save.cash < cost) return false;
-  save.cash -= cost;
-  save.up[key]++;
-  if (key === 'pad') save.layout.pads[Object.keys(SOCKETS).find(s => !(s in save.layout.pads))] = save.up.pad - 1;
-  if (key === 'rack') save.layout.racks.push(Object.keys(SOCKETS).find(s => s in save.layout.pads && !save.layout.racks.includes(s)));
-  return true;
-}
-
-/** Swap whatever stands on two sockets, racks included. */
-export function swapSockets(layout, a, b) {
-  const p = layout.pads, pa = p[a], pb = p[b];
-  delete p[a]; delete p[b];
-  if (pb !== undefined) p[a] = pb;
-  if (pa !== undefined) p[b] = pa;
-  layout.racks = layout.racks.map(s => (s === a ? b : s === b ? a : s));
-  if (!(layout.express in p)) layout.express = layout.express === a ? b : a;
-}
-
-export const gradeOf = sla => (sla >= 0.95 ? 'S' : sla >= 0.85 ? 'A' : sla >= 0.7 ? 'B' : sla >= 0.5 ? 'C' : 'D');
-
 export class Sim {
-  constructor(shift, save, { rnd = Math.random, emit = () => {} } = {}) {
-    Object.assign(this, { shift, up: save.up, rnd, emit, t: 0, earned: 0, rep: 4, combo: 0, bestCombo: 0, over: null, nextId: 1 });
-    this.orders = [];
-    this.held = null;
-    this.stations = { arm: { queue: [], move: null, auto: 0 }, crane: { queue: [], move: null } };
-    this.pads = Object.entries(save.layout.pads).map(([socket, tier]) => ({
-      socket, tier, crates: [], vehicle: null, jam: 0, load: 0,
-      max: save.layout.racks.includes(socket) ? 10 : 6, express: save.layout.express === socket,
-    }));
-    this.fleet = [];
-    for (const [type, n] of [['van', 2], ['car', 2], ['drone', 1]])
-      for (let i = 0; i < n + save.up[type]; i++) this.fleet.push({ id: this.nextId++, type, state: 'hangar', battery: 1, cargo: [], p: 0, lane: 1, hp: 100 });
-    this.lanes = SECTORS.map(() => LANES.map(() => ({ base: 0.15 + 0.2 * rnd(), c: 0.2, spike: 0, closed: 0, why: '' })));
-    this.wind = { x: 0, z: 0, power: 0, left: 0 };
-    this.stats = { onTime: 0, late: 0, lost: 0, delivered: 0, misroutes: 0, fines: 0, delay: 0 };
-    this.spawnIn = 2;
-    this.eventIn = 22;
-  }
+  constructor(save, rnd = Math.random) { this.s = save; this.rnd = rnd; this.log = []; if (!save.offers.length) this.refill(); if (!save.applicants.length) this.recruit(); }
+  get stage() { return STAGES[this.s.stage]; }
+  emit(type, data = {}) { this.log.push({ type, ...data }); }
+  pick(a) { return a[Math.floor(this.rnd() * a.length)]; }
+  between(a, b) { return a + (b - a) * this.rnd(); }
+  up(k) { return this.s.up[k] || 0; }
+  pay(n, why) { this.s.cash += n; this.s.stats[n > 0 ? 'earned' : 'spent'] += Math.abs(n); if (n) this.emit('cash', { n, why }); }
+  find(id) { return this.s.packages.find(p => p.id === id); }
+  at(where, n) { return this.s.packages.filter(p => p.where === where && (n === undefined || p.n === n)).sort((a, b) => a.seq - b.seq); }
 
-  get sla() { const s = this.stats, n = s.onTime + s.late + s.lost; return n ? s.onTime / n : 1; }
-  get multiplier() { return 1 + Math.min(this.combo, 10) * 0.1; }
-  get lineSpeed() { return 1 + this.up.crane * 0.3; }
-  pick_(a) { return a[Math.floor(this.rnd() * a.length)]; }
-  rate(d) { this.rep = Math.min(5, this.rep + d); }
-  fine(n, why) { this.earned -= n; this.stats.fines += n; this.emit('fine', { n, why }); }
-
-  // ---------------------------------------------------------------- orders
-  spawn(flash = false) {
-    const s = this.shift, box = !flash && this.rnd() < s.box;
-    const q = this.stations[box ? 'crane' : 'arm'].queue;
-    const bulk = !box && !flash && this.rnd() < (s.bulk ? 0.55 : 0.3);
-    const n = box ? 1 : bulk ? 3 + Math.floor(this.rnd() * 2) : 1 + Math.floor(this.rnd() * 2);
-    if (q.length + n > (box ? 3 : 12)) return false;
-    const tier = flash ? 2 : s.bias !== undefined && this.rnd() < 0.3 ? s.bias : this.pick_(s.tiers);
-    const T = TIERS[tier], vip = !flash && this.rnd() < (s.vip || 0);
-    const due = T.due * (s.due || 1) * (flash ? 0.7 : 1) + (bulk ? 15 : 0) + (box ? 15 : 0);
-    const o = {
-      id: this.nextId++, tier, sector: this.pick_(s.sectors), n, box, vip, flash, left: due, due, done: 0,
-      pay: Math.round(T.pay * (box ? 2.4 : 0.55 + 0.45 * n) * (flash ? 2.5 : 1) * (vip ? 1.6 : 1) * (s.payX || 1)),
-    };
-    this.orders.push(o);
-    for (let i = 0; i < n; i++) q.push({ id: this.nextId++, order: o, tier, box, kg: box ? 900 + Math.round(this.rnd() * 6) * 100 : 40 + Math.round(this.rnd() * 6) * 10, hp: 100 });
-    this.emit('order', o);
-    return true;
-  }
-
-  dropOrder(o) {
-    const keep = c => c.order !== o;
-    for (const s of Object.values(this.stations)) { s.queue = s.queue.filter(keep); if (s.move && !keep(s.move.crate)) s.move = null; }
-    for (const p of this.pads) p.crates = p.crates.filter(keep);
-    for (const v of this.fleet) if (v.state === 'docked') v.cargo = v.cargo.filter(keep);
-    if (this.held && !keep(this.held)) this.held = null;
-    this.orders.splice(this.orders.indexOf(o), 1);
-  }
-
-  // ---------------------------------------------------------------- floor work
-  take(crate) {
-    if (this.held || crate.box) return false;
-    const q = this.stations.arm.queue, i = q.indexOf(crate);
-    if (i < 0) return false;
-    this.held = q.splice(i, 1)[0];
-    this.emit('take', crate);
-    return true;
-  }
-
-  /** Put a crate on a pad. A wrong colour goes back to its line with a fine. */
-  place(crate, pad) {
-    if (crate.tier !== pad.tier) {
-      this.stats.misroutes++;
-      this.combo = 0;
-      if (this.shift.jam) pad.jam = this.shift.jam;
-      this.stations[crate.box ? 'crane' : 'arm'].queue.push(crate);
-      this.fine(20, 'Misroute');
-      this.emit('misroute', pad);
-      return false;
+  // ------------------------------------------------------------ contracts
+  makeOffer() {
+    const s = this.s, open = DISTRICTS.filter(d => d.stage <= s.stage), first = s.nextId === 1;
+    const shady = !first && s.delivered > 8 && this.rnd() < .18;
+    // sizes on offer run one step ahead of the equipment, so there's always a reason to buy it
+    const top = s.stage > 0 || s.equip.dolly ? 3 : s.delivered > 5 ? 2 : 1;
+    const heavy = this.rnd() < (top === 3 ? .45 : .3), n = first ? 3 : 2 + Math.floor(this.rnd() * (3 + s.stage * 2));
+    const ds = first ? [open[0]] : this.rnd() < .5 ? [this.pick(open)] : [this.pick(open), this.pick(open)];
+    const items = [];
+    let kg = 0, pay = 0, far = 0;
+    for (let i = 0; i < n; i++) {
+      const size = first ? ['S', 'M', 'S'][i] : heavy && i === 0 ? (top === 3 && this.rnd() < .4 ? 'XL' : top >= 2 ? 'L' : 'M') : heavy && top >= 2 && this.rnd() < .25 ? 'L' : this.rnd() < .55 ? 'S' : 'M';
+      const d = ds[i % ds.length], z = SIZES[size];
+      const it = { size, kg: Math.round(this.between(...z.kg)), d: d.id, x: +(d.x + this.between(-.55, .55)).toFixed(2), y: +(d.y + this.between(-.55, .55)).toFixed(2), look: Math.floor(this.rnd() * 4) };
+      const km = Math.hypot(it.x, it.y);
+      it.pay = Math.round(z.pay * (.62 + .2 * km) * d.pay * (shady ? 2 : 1));
+      items.push(it); kg += it.kg; pay += it.pay; far = Math.max(far, km);
     }
-    pad.crates.push(crate);
-    this.emit('place', { crate, pad });
+    const rush = !first && this.rnd() < .2;
+    return { id: s.nextId++, client: this.pick(shady ? SHADY : CLIENTS), items, kg, shady, rush, bonus: Math.round(pay * (rush ? .6 : .25)), pay,
+      secs: Math.round((190 + n * 28 + far * 24) * (rush ? .6 : 1)), ttl: first ? Infinity : this.between(70, 160) };
+  }
+  refill() { const s = this.s, want = 3 + this.up('broker'); while (s.offers.length < want) s.offers.push(this.makeOffer()); }
+  needs(offer) { return [...new Set(offer.items.map(i => SIZES[i.size].need).filter(n => n && !this.s.equip[n]))]; }
+  freeSlots() { const used = new Set(this.at('floor').map(p => p.n)); return [...Array(this.stage.slots).keys()].filter(i => !used.has(i)); }
+  /** null when the contract can be taken, otherwise the reason it can't */
+  blocked(offer) {
+    const need = this.needs(offer);
+    if (need.length) return `Needs ${need.map(n => EQUIP[n].name).join(' and ')}`;
+    if (this.freeSlots().length < offer.items.length) return 'No room on the floor';
+    return null;
+  }
+  accept(id) {
+    const s = this.s, i = s.offers.findIndex(o => o.id === id), o = s.offers[i];
+    if (!o || this.blocked(o)) return false;
+    s.offers.splice(i, 1);
+    const free = this.freeSlots(), pay = 1 + .06 * this.up('haggle');
+    s.contracts.push({ id: o.id, client: o.client, shady: o.shady, bonus: Math.round(o.bonus * pay), left: o.items.length, clean: true, due: s.time + o.secs, secs: o.secs });
+    // heavy boxes take the roomy slots by the aisle
+    const items = [...o.items].sort((a, b) => RANK.indexOf(b.size) - RANK.indexOf(a.size));
+    for (const it of items) s.packages.push({ ...it, pay: Math.round(it.pay * pay), id: s.nextId++, contract: o.id, where: 'floor', n: free.shift(), seq: s.nextId, due: s.time + o.secs, job: null });
+    this.emit('dump', { contract: o.id, ids: s.packages.filter(p => p.contract === o.id).map(p => p.id) });
+    if (s.offerIn <= 0) s.offerIn = 14;
     return true;
   }
 
-  room(pad) { return pad.jam <= 0 && pad.crates.length < pad.max; }
-
-  drop(pad) {
-    if (!this.held || !this.room(pad)) return false;
-    const c = this.held;
-    this.held = null;
-    return this.place(c, pad);
+  // ------------------------------------------------------------ handling
+  laneCols(n) { // length of each column. A box keeps its side of the lane for good
+    let a = 0, b = 0;
+    for (const p of this.at('lane', n).concat(this.s.packages.filter(p => p.job && p.job.to === 'lane' && p.job.n === n))) [a, b] = layLane(a, b, p.size, p.col);
+    return [a, b];
   }
-
-  /** Fragile crates suffer when you run with them. */
-  jostle(dt) {
-    if (this.held?.tier === 1) this.held.hp = Math.max(20, this.held.hp - 9 * dt);
-  }
-
-  route(key, pad) {
-    const s = this.stations[key];
-    if (s.move || !s.queue.length || !this.room(pad)) return false;
-    const base = key === 'crane' ? (pad.express ? 3.5 : 7) : 2.6;
-    s.move = { crate: s.queue.shift(), pad, t: 0, secs: base / this.lineSpeed };
-    this.emit('route', { key, pad });
-    return true;
-  }
-
-  // ---------------------------------------------------------------- fleet
-  free(type) { return this.fleet.filter(v => v.type === type && v.state === 'hangar').length; }
-
-  call(pad, type) {
-    const old = pad.vehicle;
-    if (pad.jam > 0 || (old && (old.type === type || old.state !== 'docked' || old.cargo.length))) return false;
-    const v = this.fleet.find(v => v.type === type && v.state === 'hangar');
-    if (!v) return false;
-    if (old) Object.assign(old, { state: 'hangar', pad: null });
-    Object.assign(v, { state: 'arriving', wait: 2.6, pad, p: 0, hp: 100, cargo: [], sector: null });
-    pad.vehicle = v;
-    this.emit('call', v);
-    return true;
-  }
-
-  fits(v, c) {
-    const F = FLEET[v.type];
-    return (!c.box || v.type === 'drone') && (v.sector == null || v.sector === c.order.sector) && v.cargo.length < F.slots && v.cargo.reduce((k, c) => k + c.kg, c.kg) <= F.kg;
-  }
-
-  dispatch(pad, lane) {
-    const v = pad.vehicle;
-    if (!v || v.state !== 'docked' || !v.cargo.length) return false;
-    Object.assign(v, { state: 'flying', lane, p: 0, boost: 1, piloted: false, stall: 0, fined: false });
-    pad.vehicle = null;
-    this.emit('launch', v);
-    return true;
-  }
-
-  hit(v, dmg, why = 'Collision') {
-    const haz = v.cargo.some(c => c.tier === 3) ? 2 : 1;
-    v.hp = Math.max(0, v.hp - dmg);
-    for (const c of v.cargo) c.hp = Math.max(0, c.hp - dmg * (c.tier === 1 ? 1.8 : 1));
-    if (haz > 1) this.fine(30, 'Hazmat shaken');
-    this.emit('hit', { v, why });
-  }
-
-  fly(v, dt) {
-    const F = FLEET[v.type], L = SECTORS[v.sector].length, lane = this.lanes[v.sector][v.lane];
-    if (v.stall > 0) { v.stall -= dt; return; }
-    let k = v.piloted ? v.boost : 1 - 0.55 * lane.c;
-    k *= 1 - 0.18 * this.wind.power * F.wind;
-    if (v.type === 'drone') {
-      v.battery = Math.max(0, v.battery - dt * 0.026 * (this.shift.drain || 1) * (1 - 0.25 * this.up.battery) * (v.piloted ? v.boost : 1));
-      if (!v.battery) k *= 0.4;
+  /** Why this box can't go there, or null. Boxes leave a lane from the front, in the order they went in. */
+  cant(p, to, n) {
+    const s = this.s;
+    if (!p || p.job) return 'Already being moved';
+    if (p.where === 'lane' && this.at('lane', p.n).filter(q => !q.job)[0] !== p) return 'Boxes leave the lane from the front';
+    if (p.where === 'lane' && this.at('lane', p.n).some(q => q.job && q.seq > p.seq)) return 'Wait for the box behind it';
+    if (!['floor', 'lane'].includes(p.where)) return 'Already loaded';
+    if (to === 'lane') {
+      if (p.where === 'lane') return 'Already in a lane';
+      if (n >= this.stage.lanes) return 'No such lane';
+      return Math.max(...layLane(...this.laneCols(n), p.size)) <= LANE_LEN ? null : 'Lane is full';
     }
-    v.p += (k * F.speed * dt) / L;
-    if (!v.piloted && lane.c > 0.72 && this.rnd() < 0.07 * dt * 2) { v.stall = 2.5; this.hit(v, 10, 'Stalled in traffic'); }
-    if (lane.closed > 0 && v.p > 0.45 && v.p < 0.55 && !v.fined) { v.fined = true; this.fine(120, `Airspace breach: ${lane.why}`); this.rate(-0.15); }
-    if (v.p >= 1) this.deliver(v);
+    const v = s.docks[n];
+    if (!v || v.state !== 'ready') return 'No vehicle there yet';
+    if (!fits(v.kind, p.size)) return `Too big for a ${CARRIERS[v.kind].name.toLowerCase()}`;
+    const load = this.at('dock', n).concat(s.packages.filter(q => q.job && q.job.to === 'dock' && q.job.n === n));
+    return volume(load) + SIZES[p.size].vol > CARRIERS[v.kind].cap ? 'It would not fit' : null;
   }
+  claim(p, to, n, who = 'you') { const no = this.cant(p, to, n); if (!no) { if (to === 'lane') { const [a, b] = this.laneCols(n); p.col = a <= b ? 0 : 1; } p.job = { to, n, who }; } return no; }
+  release(p) { p.job = null; }
+  /** The box has been put down. */
+  move(p, to = p.job.to, n = p.job.n) { p.job = null; p.where = to; p.n = n; p.seq = this.s.nextId++; this.emit('placed', { id: p.id, to, n }); }
 
-  deliver(v) {
-    let pay = 0, late = false, hurt = false;
-    for (const c of v.cargo) {
-      const o = c.order, on = o.left > 0;
-      late ||= !on;
-      hurt ||= c.hp < 50;
-      pay += (o.pay / o.n) * (0.3 + 0.7 * c.hp / 100) * (on ? 1 : 0.4);
-      this.stats.delivered++;
-      if (++o.done === o.n) {
-        this.stats[on ? 'onTime' : 'late']++;
-        this.stats.delay += Math.max(0, -o.left);
-        this.rate(on ? (o.vip || o.flash ? 0.25 : 0.12) : -0.1);
-        this.orders.splice(this.orders.indexOf(o), 1);
+  // ------------------------------------------------------------ vehicles
+  route(kind, list, v = {}) {
+    const c = CARRIERS[kind], who = v.driver && this.s.crew.find(m => m.id === v.driver), trait = who ? TRAITS[who.trait] : {};
+    let at = { x: 0, y: 0 }, km = 0, secs = 0;
+    const speed = c.speed * (who ? .82 + .035 * who.skill : 1) * (trait.speed || 1) * (v.owned ? 1 + .1 * this.room('workshop') : 1) * (this.s.storm > 0 ? .85 : 1);
+    const wind = c.air ? 1.04 : 1.3 , cut = (1 - .2 * this.room('server')) * (trait.km || 1), stops = [];
+    for (const p of [...list, { x: 0, y: 0 }]) {
+      const d = DISTRICTS.find(d => d.id === p.d), leg = hyp(at, p) * wind * cut;
+      km += leg; secs += leg / speed * (d?.slow?.[kind] || 1);
+      if (p.d) { secs += 2; stops.push(secs); }
+      at = p;
+    }
+    const run = c.run * (1 - .3 * this.room('workshop'));
+    const cost = v.owned ? km * run : c.fee + km * c.km + secs * MIN * c.min;
+    return { km, secs, cost: Math.round(cost), stops };
+  }
+  /** The same boxes in the cheapest order, to show what better sorting would save. */
+  best(kind, list, v) {
+    if (list.length < 2) return this.route(kind, list, v);
+    const left = [...list], out = [];
+    let at = { x: 0, y: 0 };
+    while (left.length) { left.sort((a, b) => hyp(at, a) - hyp(at, b)); out.push(at = left.shift()); }
+    for (let better = true; better;) { // 2-opt
+      better = false;
+      for (let i = 0; i < out.length - 1; i++) for (let j = i + 1; j < out.length; j++) {
+        const t = [...out.slice(0, i), ...out.slice(i, j + 1).reverse(), ...out.slice(j + 1)];
+        if (this.route(kind, t, v).km < this.route(kind, out, v).km - 1e-6) { out.splice(0, out.length, ...t); better = true; }
       }
     }
-    if (hurt) this.rate(-0.12);
-    if (late || hurt) this.combo = 0;
-    else this.bestCombo = Math.max(this.bestCombo, ++this.combo);
-    pay = Math.round(pay * this.multiplier);
-    this.earned += pay;
-    this.emit('paid', { v, pay, late, hurt, combo: this.combo });
-    Object.assign(v, { state: 'returning', wait: 5, cargo: [], piloted: false });
+    const a = this.route(kind, out, v), b = this.route(kind, list, v);
+    return a.cost <= b.cost ? a : b;
   }
-
-  // ---------------------------------------------------------------- city pressure
-  event(kind = this.pick_(this.shift.events)) {
-    const s = this.pick_(this.shift.sectors), l = Math.floor(this.rnd() * 3), lane = this.lanes[s][l], at = `${SECTORS[s].code} ${LANES[l]}`;
-    if (kind === 'flash') return this.spawn(true);
-    if (kind === 'wind') {
-      const a = this.rnd() * Math.PI * 2;
-      this.wind = { x: Math.cos(a), z: Math.sin(a), power: 0.6 + 0.4 * this.rnd(), left: 14 };
-      this.emit('event', { kind, text: 'Crosswind. Drones slow, cars drift.' });
-    } else if (kind === 'rush') {
-      lane.spike = 18;
-      this.emit('event', { kind, text: `Rush hour in ${at} lane` });
-    } else {
-      if (this.lanes[s].some(x => x.closed > 0)) return false; // always leave two lanes open
-      lane.closed = kind === 'convoy' ? 16 : 24;
-      lane.why = kind === 'convoy' ? 'VIP convoy' : 'no-fly zone';
-      this.emit('event', { kind, text: `${lane.why === 'VIP convoy' ? 'VIP convoy closes' : 'No-fly zone over'} ${at} lane` });
+  cantCall(kind, fleetId) {
+    const s = this.s, c = CARRIERS[kind];
+    if (!s.docks.includes(null)) return 'Every dock is taken';
+    if (c.air && s.storm > 0) return 'Grounded by the storm';
+    if (fleetId) {
+      const f = s.fleet.find(f => f.id === fleetId);
+      if (!f || f.busy) return 'Out on a job';
+      if (c.driver && !s.crew.some(m => m.id === f.driver)) return 'Needs a driver';
+      if (c.power && this.power().free < 0) return 'Not enough power';
     }
+    return null;
+  }
+  call(kind, fleetId) {
+    if (this.cantCall(kind, fleetId)) return -1;
+    const s = this.s, n = s.docks.indexOf(null), f = s.fleet.find(f => f.id === fleetId);
+    if (f) f.busy = true;
+    s.docks[n] = { id: s.nextId++, kind, state: 'arriving', t: 4.5, owned: !!f, fleet: fleetId || null, driver: f?.driver || null };
+    this.emit('arrive', { n, kind });
+    return n;
+  }
+  dismiss(n) {
+    const v = this.s.docks[n];
+    if (!v || this.at('dock', n).length || this.s.packages.some(p => p.job?.to === 'dock' && p.job.n === n)) return false;
+    const f = this.s.fleet.find(f => f.id === v.fleet);
+    if (f) f.busy = false;
+    this.s.docks[n] = null;
+    this.emit('leave', { n, id: v.id });
     return true;
   }
+  cantSend(n) {
+    const v = this.s.docks[n];
+    if (!v || v.state !== 'ready') return 'No vehicle';
+    const load = this.at('dock', n);
+    if (!load.length) return 'Nothing loaded';
+    if (this.s.packages.some(p => p.job?.to === 'dock' && p.job.n === n)) return 'Still loading';
+    return CARRIERS[v.kind].air && this.s.storm > 0 ? 'Grounded by the storm' : null;
+  }
+  send(n) {
+    if (this.cantSend(n)) return false;
+    const s = this.s, v = s.docks[n], list = this.at('dock', n), r = this.route(v.kind, list, v);
+    this.pay(-r.cost, v.owned ? 'fuel' : 'courier'); // hire goes on account, so a broke player can still send the load that pays
+    list.forEach((p, i) => { p.where = 'trip'; p.n = v.id; p.eta = r.stops[i]; });
+    // one roll per trip, for the riskiest district on the route
+    const ds = list.map(p => DISTRICTS.find(d => d.id === p.d)), hot = list.some(p => s.contracts.find(c => c.id === p.contract)?.shady);
+    const who = s.crew.find(m => m.id === v.driver), calm = who ? TRAITS[who.trait].risk || 1 : 1;
+    const ambush = .035 * Math.max(...ds.map(d => d.ambush || 0)) * calm, scan = ((hot ? .12 : .01) * Math.max(...ds.map(d => d.scan || 1)) + s.trace * .0025) * calm;
+    const x = this.rnd(), ev = s.delivered < 6 ? null : x < ambush ? 'ambush' : x < ambush + scan ? 'scan' : null;
+    s.trips.push({ ...v, t: 0, secs: r.secs, km: r.km, cost: r.cost, load: list.length, ev, evAt: r.secs * .3, hold: 0 });
+    s.docks[n] = null;
+    this.emit('depart', { n, id: v.id });
+    return true;
+  }
+  drop(trip, p) {
+    const s = this.s, c = s.contracts.find(c => c.id === p.contract), over = s.time - p.due, got = over <= 0 ? p.pay : Math.round(p.pay * Math.max(.35, 1 - over / 160));
+    s.packages.splice(s.packages.indexOf(p), 1);
+    s.delivered++;
+    if (over > 0) { s.stats.late++; if (c) c.clean = false; }
+    s.rep = Math.max(0, Math.min(5, s.rep + (over <= 0 ? .025 : -.05)));
+    this.pay(got, over > 0 ? 'late' : 'delivery');
+    if (c?.shady) s.trace = Math.min(100, s.trace + 4);
+    this.closeOut(c);
+  }
+  closeOut(c) {
+    if (!c || --c.left > 0) return;
+    this.s.contracts.splice(this.s.contracts.indexOf(c), 1);
+    if (c.clean) this.pay(c.bonus, 'bonus');
+    this.emit('contract', { client: c.client, clean: c.clean, bonus: c.bonus });
+  }
+  lose(p) { const s = this.s, c = s.contracts.find(c => c.id === p.contract); s.packages.splice(s.packages.indexOf(p), 1); s.stats.lost++; s.rep = Math.max(0, s.rep - .2); if (c) c.clean = false; this.emit('lost', { id: p.id }); this.closeOut(c); }
 
-  step(dt) {
-    if (this.over) return;
-    this.t += dt;
-    const s = this.shift, left = s.secs - this.t;
-    if ((this.spawnIn -= dt) <= 0) {
-      const ramp = 1 - 0.3 * Math.min(1, this.t / (Number.isFinite(s.secs) ? s.secs : 300));
-      this.spawnIn = left < 35 || !this.spawn() ? 3 : s.every * ramp * (0.8 + 0.4 * this.rnd());
-    }
-    if (s.events.length && (this.eventIn -= dt) <= 0) { this.eventIn = 13 + 9 * this.rnd(); if (left > 30) this.event(); }
-
-    for (const row of this.lanes) for (const l of row) {
-      l.spike = Math.max(0, l.spike - dt);
-      l.closed = Math.max(0, l.closed - dt);
-      l.c += ((l.spike ? 0.95 : l.base + 0.12 * Math.sin(this.t * 0.2 + l.base * 40)) - l.c) * Math.min(1, dt * 0.6);
-    }
-    if ((this.wind.left -= dt) <= 0) this.wind.power = Math.max(0, this.wind.power - dt * 0.5);
-
-    for (const o of [...this.orders]) {
-      o.left -= dt;
-      const flying = this.fleet.some(v => v.state === 'flying' && v.cargo.some(c => c.order === o));
-      if (o.left < -40 && !flying) {
-        this.stats.lost++;
-        this.combo = 0;
-        this.rate(-0.25);
-        this.fine(30, 'Order lost');
-        this.dropOrder(o);
-      }
-    }
-
-    const arm = this.stations.arm;
-    if (this.up.sorter && !arm.move && arm.queue.length && (arm.auto -= dt) <= 0) {
-      arm.auto = this.up.sorter > 1 ? 1.5 : 4;
-      const pad = this.pads.filter(p => p.tier === arm.queue[0].tier && this.room(p)).sort((a, b) => a.crates.length - b.crates.length)[0];
-      if (pad) this.route('arm', pad);
-    }
-    for (const st of Object.values(this.stations)) if (st.move && (st.move.t += dt / st.move.secs) >= 1) {
-      const { crate, pad } = st.move;
-      st.move = null;
-      this.place(crate, pad);
-    }
-
-    for (const p of this.pads) {
-      p.jam = Math.max(0, p.jam - dt);
-      const v = p.vehicle;
-      if (v?.state !== 'docked' || (p.load -= dt) > 0) continue;
-      const i = p.crates.findIndex(c => this.fits(v, c));
-      if (i < 0) continue;
-      p.load = 0.45;
-      const c = p.crates.splice(i, 1)[0];
-      v.cargo.push(c);
-      v.sector = c.order.sector;
-      this.emit('load', { v, c, pad: p });
-    }
-
-    for (const v of this.fleet) {
-      if (v.state === 'flying') this.fly(v, dt);
-      else if (v.state === 'arriving' && (v.wait -= dt) <= 0) { v.state = 'docked'; this.emit('dock', v); }
-      else if (v.state === 'returning' && (v.wait -= dt) <= 0) v.state = v.type === 'drone' && v.battery < 0.5 ? 'charging' : 'hangar';
-      else if (v.state === 'hangar') v.battery = Math.min(1, v.battery + dt * 0.03);
-      else if (v.state === 'charging' && (v.battery = Math.min(1, v.battery + dt * 0.07)) >= 1) v.state = 'hangar';
-    }
-
-    if (this.rep <= 0 && Number.isFinite(s.secs)) this.finish('fired');
-    else if (left <= 0) this.finish('time');
+  // ------------------------------------------------------------ trouble
+  choices(e) {
+    return e.kind === 'ambush'
+      ? [['pay', `Pay the toll, $${e.fee}`], ['reroute', 'Turn back round, much slower'], ['risk', 'Drive through, may lose a box']]
+      : [['pay', `Bribe them, $${e.fee}`], ['reroute', 'Take the long way, much slower'], ['risk', 'Get scanned, may be fined']];
+  }
+  answer(choice) {
+    const s = this.s, e = s.event, trip = e && s.trips.find(t => t.id === e.trip);
+    s.event = null;
+    if (!trip) return;
+    const load = this.at('trip', trip.id);
+    let text = 'Paid. The road is clear.';
+    if (choice === 'pay') this.pay(-e.fee, 'trouble');
+    else if (choice === 'reroute') { const more = trip.secs * .4; trip.secs += more; for (const p of load) p.eta += more; text = 'Taking the long way round.'; }
+    else if (this.rnd() < .5) text = 'Got away with it.';
+    else if (e.kind === 'ambush') { const p = this.pick(load); if (p) this.lose(p); text = 'They took a box.'; }
+    else { const fine = Math.round(e.fee * 2.2); this.pay(-fine, 'fine'); s.trace = Math.min(100, s.trace + 12); text = `Fined $${fine}.`; }
+    this.emit('answer', { text });
   }
 
-  finish(why) {
-    if (this.over) return;
-    const sla = this.sla, won = why !== 'fired' && this.earned >= this.shift.quota;
-    this.over = { why, won, sla, grade: won ? gradeOf(sla) : 'F', earned: this.earned, stats: this.stats, bestCombo: this.bestCombo };
-    this.emit('over', this.over);
+  // ------------------------------------------------------------ building
+  cantGrow() { const next = STAGES[this.s.stage + 1]; return !next ? 'Top floor for now' : this.s.delivered < next.need ? `Deliver ${next.need - this.s.delivered} more` : this.s.cash < next.cost ? `Costs $${next.cost}` : null; }
+  grow() { if (this.cantGrow()) return false; const s = this.s; this.pay(-STAGES[s.stage + 1].cost, 'building'); s.stage++; while (s.docks.length < this.stage.docks) s.docks.push(null); this.emit('stage', { stage: s.stage }); return true; }
+  buyEquip(k) { const s = this.s; if (s.equip[k] || s.cash < EQUIP[k].cost) return false; this.pay(-EQUIP[k].cost, 'equipment'); s.equip[k] = true; this.emit('equip', { k }); return true; }
+  upCost(k) { return Math.round(UPGRADES[k].cost * 1.75 ** this.up(k)); }
+  buyUp(k) { if (this.up(k) >= UPGRADES[k].max || this.s.cash < this.upCost(k)) return false; this.pay(-this.upCost(k), 'upgrade'); this.s.up[k] = this.up(k) + 1; this.refill(); return true; }
+  setRoom(i, k) {
+    const s = this.s, had = s.rooms[i];
+    if (i >= (this.stage.rooms || 0) || (k && (s.rooms.includes(k) && k !== 'generator' && k !== 'cooler' || s.cash < ROOMS[k].cost))) return false;
+    if (had) this.pay(Math.round(ROOMS[had].cost * .5), 'sold');
+    if (k) this.pay(-ROOMS[k].cost, 'room');
+    s.rooms[i] = k || null;
+    this.emit('room', { i });
+    return true;
+  }
+  beside(i) { return [i % 3 > 0 ? i - 1 : -1, i % 3 < 2 ? i + 1 : -1, i - 3, i + 3].filter(j => j >= 0 && this.s.rooms[j]); }
+  overheated(i) {
+    const r = this.s.rooms, cooled = j => this.beside(j).some(q => r[q] === 'cooler');
+    return !!ROOMS[r[i]]?.frail && !cooled(i) && this.beside(i).some(j => ROOMS[r[j]].hot && !cooled(j));
+  }
+  /** 0 to 1: how well a room is working */
+  room(k) {
+    const i = this.s.rooms.indexOf(k);
+    if (i < 0) return 0;
+    return (this.power().free < 0 ? .5 : 1) * (this.overheated(i) ? .5 : 1);
+  }
+  power() {
+    let made = this.stage.power || 0, used = 0;
+    for (const k of this.s.rooms) if (k) { const w = ROOMS[k].power; if (w > 0) made += w; else used -= w; }
+    for (const f of this.s.fleet) used += CARRIERS[f.kind].power || 0;
+    return { made, used, free: made - used };
+  }
+
+  // ------------------------------------------------------------ people and fleet
+  recruit() {
+    const s = this.s, taken = new Set(s.crew.map(m => m.name));
+    s.applicants = [0, 1, 2].map(i => {
+      const name = this.pick(NAMES.filter(n => !taken.has(n)));
+      taken.add(name);
+      const m = { id: s.nextId++, name, role: i === 0 ? 'handler' : this.rnd() < .7 ? 'driver' : 'handler', trait: this.pick(Object.keys(TRAITS)), skill: Math.round(this.between(1, 2.6 + s.stage * 1.6) * 10) / 10, mood: 80, look: Math.floor(this.rnd() * 6) };
+      m.wage = this.ask(m);
+      return m;
+    });
+  }
+  ask(m) { return Math.round((26 + 15 * m.skill) * (TRAITS[m.trait].ask || 1) * (1 - .15 * this.room('lounge'))); }
+  hire(id) {
+    const s = this.s, i = s.applicants.findIndex(m => m.id === id);
+    if (i < 0 || s.stage < 1 || s.crew.length >= 4 + s.stage * 3) return false;
+    const m = s.applicants.splice(i, 1)[0];
+    if (m.role === 'handler' && s.crew.filter(c => c.role === 'handler').length >= 1 + s.stage) { s.applicants.splice(i, 0, m); return false; }
+    s.crew.push(m);
+    const f = m.role === 'driver' && s.fleet.find(f => CARRIERS[f.kind].driver && !s.crew.some(c => c.id === f.driver));
+    if (f) f.driver = m.id;
+    this.emit('hired', { id: m.id });
+    return true;
+  }
+  raise(id) { const m = this.s.crew.find(m => m.id === id); if (!m) return; const to = Math.max(m.wage + 5, this.ask(m)); m.wage = to; m.mood = Math.min(100, m.mood + 18); }
+  fire(id, quit) { const s = this.s, i = s.crew.findIndex(m => m.id === id); if (i < 0) return; const m = s.crew.splice(i, 1)[0]; for (const f of s.fleet) if (f.driver === id) f.driver = null; for (const p of s.packages) if (p.job?.who === id) p.job = null; this.emit(quit ? 'quit' : 'fired', { id, name: m.name }); }
+  assign(fleetId, crewId) { const f = this.s.fleet.find(f => f.id === fleetId); if (!f || f.busy || this.s.fleet.some(g => g.driver === crewId && g.busy)) return false; for (const g of this.s.fleet) if (g.driver === crewId) g.driver = f.driver; f.driver = crewId; return true; }
+  buyVehicle(kind) {
+    const s = this.s, c = CARRIERS[kind];
+    if (s.stage < c.stage || s.cash < c.price || s.fleet.length >= 3 + s.stage * 2) return false;
+    this.pay(-c.price, 'vehicle');
+    const spare = c.driver && s.crew.find(m => m.role === 'driver' && !s.fleet.some(f => f.driver === m.id));
+    s.fleet.push({ id: s.nextId++, kind, driver: spare ? spare.id : null, busy: false, km: 0 });
+    return true;
+  }
+  learn(id, n) { const m = this.s.crew.find(m => m.id === id); if (m) m.skill = Math.min(10, m.skill + n * (TRAITS[m.trait].xp || 1) / (1 + m.skill * .35)); }
+  payday() {
+    const s = this.s;
+    let bill = 0;
+    for (const m of [...s.crew]) {
+      const ask = this.ask(m), broke = s.cash - bill < m.wage;
+      if (!broke) bill += m.wage;
+      const short = broke ? .6 : Math.max(0, 1 - m.wage / ask);
+      m.mood = Math.min(100, m.mood + (short > .03 ? -(8 + short * 110) * (TRAITS[m.trait].mood || 1) : 6 + 8 * this.room('lounge')));
+      if (m.mood <= 0) this.fire(m.id, true);
+    }
+    if (bill) this.pay(-bill, 'wages');
+    s.shift++;
+    this.recruit();
+    this.emit('payday', { bill });
+  }
+
+  // ------------------------------------------------------------ automation
+  /** Next box for a hired handler: load waiting vehicles first, then sort the floor. */
+  chore(who) {
+    const s = this.s;
+    for (let n = 0; n < s.docks.length; n++) {
+      const v = s.docks[n];
+      if (!v || v.state !== 'ready' || v.lane === undefined) continue;
+      const p = this.at('lane', v.lane).find(q => !q.job);
+      if (p && !this.claim(p, 'dock', n, who)) return p;
+    }
+    for (const p of this.at('floor').filter(p => !p.job).sort((a, b) => a.due - b.due)) {
+      const lanes = [...Array(this.stage.lanes).keys()].map(n => ({ n, has: this.at('lane', n).concat(s.packages.filter(q => q.job?.to === 'lane' && q.job.n === n)) }));
+      const go = lanes.find(l => l.has.length && l.has.every(q => q.d === p.d) && !this.cant(p, 'lane', l.n)) || lanes.find(l => !l.has.length);
+      if (go && !this.claim(p, 'lane', go.n, who)) return p;
+    }
+    return null;
+  }
+  options() { // everything that could be called right now: hire or own
+    const s = this.s, out = Object.keys(CARRIERS).filter(k => s.stage >= (CARRIERS[k].air ? 1 : 0)).map(kind => ({ kind }));
+    for (const f of s.fleet) out.push({ kind: f.kind, fleet: f.id, owned: true, driver: f.driver });
+    return out;
+  }
+  /** The cheapest way to move the front of a lane, per box. */
+  advise(list) {
+    let win = null;
+    for (const o of this.options()) {
+      if (this.cantCall(o.kind, o.fleet)) continue;
+      const load = [];
+      for (const p of list) { if (!fits(o.kind, p.size) || volume(load) + SIZES[p.size].vol > CARRIERS[o.kind].cap) break; load.push(p); }
+      if (!load.length) continue;
+      const r = this.route(o.kind, load, o), late = load.filter((p, i) => this.s.time + 12 + load.length * 6 + r.stops[i] > p.due).length;
+      const score = (r.cost + late * 25) / load.length;
+      if (!win || score < win.score) win = { ...o, load: load.length, cost: r.cost, late, score };
+    }
+    return win;
+  }
+  autoDispatch(dt) {
+    const s = this.s, eff = this.room('dispatch');
+    if (!eff || s.stage < 1) return;
+    s.think = (s.think || 0) - dt * eff * (this.beside(s.rooms.indexOf('dispatch')).some(j => s.rooms[j] === 'server') ? 2 : 1);
+    if (s.think > 0) return;
+    s.think = 4;
+    for (let n = 0; n < s.docks.length; n++) {
+      const v = s.docks[n];
+      if (v?.auto && v.state === 'ready') {
+        const p = this.at('lane', v.lane)[0];
+        if (this.at('dock', n).length >= Math.min(v.want, 99) || !p || (!p.job && this.cant(p, 'dock', n))) { if (!this.send(n) && !p) this.dismiss(n); }
+      }
+    }
+    if (!s.docks.includes(null)) return;
+    for (let n = 0; n < this.stage.lanes; n++) {
+      if (s.docks.some(v => v?.lane === n)) continue;
+      const list = this.at('lane', n);
+      if (!list.length) continue;
+      const more = this.at('floor').some(p => p.d === list[0].d), urgent = Math.min(...list.map(p => p.due)) - s.time < 110;
+      if (volume(list) < 8 && more && !urgent) continue;
+      const a = this.advise(list);
+      if (!a) continue;
+      const k = this.call(a.kind, a.fleet);
+      if (k >= 0) Object.assign(s.docks[k], { lane: n, auto: true, want: a.load });
+      return;
+    }
+  }
+
+  // ------------------------------------------------------------ clock
+  tick(dt) {
+    const s = this.s, cash0 = s.cash;
+    const was = Math.floor(s.time / SHIFT);
+    s.time += dt;
+    if (Math.floor(s.time / SHIFT) > was) this.payday();
+    s.trace = Math.max(0, s.trace - dt * .06 * (1 + .4 * this.up('clean')));
+    if ((s.weatherIn -= dt) <= 0) { s.storm = s.storm > 0 ? 0 : 1; s.weatherIn = s.storm ? this.between(35, 60) : this.between(120, 240); this.emit('weather', { storm: s.storm }); }
+    for (const o of [...s.offers]) if ((o.ttl -= dt) <= 0) { s.offers.splice(s.offers.indexOf(o), 1); s.offerIn = Math.max(s.offerIn, 3); }
+    if (s.offers.length < 3 + this.up('broker') && (s.offerIn -= dt) <= 0) { s.offers.push(this.makeOffer()); s.offerIn = 14; }
+    s.docks.forEach((v, n) => { if (v?.state === 'arriving' && (v.t -= dt) <= 0) { v.state = 'ready'; this.emit('docked', { n }); } });
+    for (const t of [...s.trips]) {
+      if (s.event?.trip === t.id) continue; // waiting for an answer
+      t.t += dt;
+      if (t.ev && t.t >= t.evAt && !s.event) { s.event = { kind: t.ev, trip: t.id, fee: Math.round(18 + this.at('trip', t.id).reduce((n, p) => n + p.pay, 0) * .22), left: 25 }; t.ev = null; this.emit('event', s.event); continue; }
+      for (const p of this.at('trip', t.id)) if (t.t >= p.eta) this.drop(t, p);
+      if (t.t >= t.secs) {
+        s.trips.splice(s.trips.indexOf(t), 1);
+        const f = s.fleet.find(f => f.id === t.fleet);
+        if (f) { f.busy = false; f.km += t.km; this.learn(t.driver, t.km * .03); }
+      }
+    }
+    if (s.event && (s.event.left -= dt) <= 0) this.answer('reroute');
+    this.autoDispatch(dt);
+    s.income += ((s.cash - cash0) / dt - s.income) * Math.min(1, dt / 240); // rolling average for time away
+  }
+  /** Earnings while closed: only what the staff can do without you. */
+  away(secs) {
+    const s = this.s, runs = s.rooms.includes('dispatch') && s.crew.some(m => m.role === 'handler');
+    return runs ? Math.round(Math.max(0, s.income) * .3 * Math.min(secs, 4 * 3600)) : 0;
   }
 }
 
-/**
- * One sensible move by a computer dispatcher; returns where it had to stand, or null. Runs the depot behind the title screen, and the tests.
- * Given a position it does the nearest job first, as a person on foot would.
- */
-export function autoplay(sim, from) {
-  const jobs = [];
-  for (const p of sim.pads) {
-    const v = p.vehicle, at = SOCKETS[p.socket];
-    if (v?.state === 'docked' && v.cargo.length && !p.crates.some(c => sim.fits(v, c)) && (v.cargo.length >= 2 || v.cargo[0].box || v.cargo[0].order.n === 1 || v.cargo[0].order.left < 45)) {
-      const lanes = sim.lanes[v.sector], open = [0, 1, 2].filter(i => !lanes[i].closed).sort((a, b) => lanes[a].c - lanes[b].c);
-      jobs.push([at, () => sim.dispatch(p, open[0])]);
-    } else if (p.crates.length && (!v || (v.state === 'docked' && !v.cargo.length))) {
-      const want = p.crates[0].box ? ['drone'] : p.crates.length > 2 ? ['van', 'car'] : ['car', 'van'];
-      jobs.push([at, () => want.some(t => sim.call(p, t))]);
-    }
+/** Two columns of small boxes, or one big box across both. Returns the new column lengths. */
+export function layLane(a, b, size, col = a <= b ? 0 : 1) {
+  const d = SIZES[size].dims[2] + .06;
+  if (size === 'L' || size === 'XL') { const m = Math.max(a, b) + d; return [m, m]; }
+  return col === 0 ? [a + d, b] : [a, b + d];
+}
+
+/** Plays by the rules at walking pace, for tests. sloppy sends boxes in whatever order they landed. */
+export function autoplay(sim, bot) {
+  const s = sim.s, step = (secs, then) => { bot.busy = secs; bot.then = then; };
+  if (bot.busy > 0) return;
+  if (bot.then) { const f = bot.then; bot.then = null; f(); return; }
+  if (s.event) sim.answer(s.cash > s.event.fee ? 'pay' : 'reroute');
+  if (!sim.cantGrow()) sim.grow();
+  for (const k in EQUIP) if (s.cash > EQUIP[k].cost * 1.3) sim.buyEquip(k);
+  for (const k in UPGRADES) if (s.cash > sim.upCost(k) * 3 && s.cash - sim.upCost(k) > 150) sim.buyUp(k);
+  for (const m of s.crew) if (m.wage < sim.ask(m) && s.cash > 400) sim.raise(m.id);
+  if (s.stage > 0 && s.cash > 900) {
+    for (const m of [...s.applicants]) if (m.role === 'handler' || s.fleet.some(f => CARRIERS[f.kind].driver && !f.driver)) sim.hire(m.id);
+    if (s.fleet.length < 2) sim.buyVehicle(s.fleet.length ? 'van' : 'bike');
   }
-  for (const k of ['arm', 'crane']) {
-    const c = sim.stations[k].queue[0];
-    if (c) jobs.push([CONSOLES[k], () => sim.pads.some(p => p.tier === c.tier && sim.route(k, p))]);
+  if (s.stage > 0 && s.cash > 2600) ['dispatch', 'generator', 'server'].forEach((k, i) => { if (!s.rooms[i]) sim.setRoom(i, k); });
+  const offer = s.offers.filter(o => !sim.blocked(o)).sort((a, b) => (b.pay + b.bonus) / b.items.length - (a.pay + a.bonus) / a.items.length)[0];
+  if (offer && sim.at('floor').length < sim.stage.slots * .4) { sim.accept(offer.id); return step(3); }
+  const n = s.docks.findIndex(v => v && v.state === 'ready' && !v.auto);
+  const floor = sim.at('floor').filter(p => !p.job);
+  if (n >= 0) {
+    const pool = bot.sloppy ? floor : floor.filter(p => p.d === (sim.at('dock', n)[0] || floor[0])?.d);
+    const p = pool.find(p => !sim.cant(p, 'dock', n));
+    if (p) { sim.claim(p, 'dock', n); const heavy = SIZES[p.size].need ? 11 : 8; return step(heavy, () => sim.move(p)); }
+    if (!sim.send(n)) sim.dismiss(n);
+    return step(1);
   }
-  const far = at => Math.hypot(at.x - from.x, at.z - from.z);
-  if (from) jobs.sort((a, b) => far(a[0]) - far(b[0]));
-  return jobs.find(([, run]) => run())?.[0] || null;
+  if (floor.length && !s.docks.some(v => v && !v.auto)) {
+    const near = floor.filter(p => p.d === floor[0].d), a = sim.advise(bot.sloppy ? floor : near);
+    if (a) { sim.call(a.kind, a.fleet); return step(5); }
+  }
+  step(1);
 }
