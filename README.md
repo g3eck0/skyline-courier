@@ -2,9 +2,65 @@
 
 **[Play it in your browser](https://g3eck0.github.io/skyline-courier/)**
 
-An incremental delivery-company game in a clean sci-fi port city. **This is a test build**. You start alone in a garage: accept a contract, watch it get dumped on your floor, choose what a courier should take and send it off. Later come lifting gear, staff, your own vehicles, a rack warehouse with goods lifts, standing orders for each dock and two floors of units.
+An incremental delivery-company game in a clean sci-fi port city. **This is a test build**. You start alone in a garage: accept a contract, watch it get dumped on your floor, choose what a courier should take and send it off. Later come lifting gear, trolleys, staff who work shifts, your own vehicles, a rack warehouse with goods lifts, standing orders for each dock and two office floors.
 
 Everything is in one self-contained file, `index.html`, which also opens straight from disk. It needs WebGL 2. Designed for a 1080p landscape screen with mouse, keyboard, gamepad or touch. "How it works" in the menu covers the rules and controls. Progress is kept in the browser's local storage, and in Supabase once that is set up.
+
+## Design
+
+### The way of a box
+
+    floor -> lift up -> racks -> lift down -> vehicle
+
+1. **Floor.** A signed contract is dumped here. Sorters scan each box and put it on the belt of the lift up.
+2. **Lift up.** Warehouse workers take boxes off the belt upstairs and rack them by zone, heavy ones on the bottom shelf.
+3. **Lift down.** Once a vehicle has an order, loaders pick its boxes from the racks and send them down.
+4. **Vehicle.** Loaders carry them aboard, or put them on the floor bay in front of the dock until a vehicle is there. Leftovers go back up only if the next order doesn't want them.
+
+There are shortcuts. A box that a waiting vehicle has asked for skips sorting and the racks, and so does one that finds the racks full. The Garage has no racks, so everything goes straight from the floor. Drones land on the roof, so a loader takes their boxes up from the rack floor.
+
+### Goods lifts
+
+- Each lift has a belt at both ends, on both floors. A belt is two wide and three rows long, so it holds 6 small boxes. A crate takes 2 places, freight takes 4.
+- The lift carries two rows (4 places) a trip. It leaves when full, or a moment after the last box was put on.
+- At the far end boxes roll out one by one as soon as there is room. A box left on the belt doesn't hold up the rest.
+- At most 10 places' worth of boxes can be on, in or on the way to one lift (`FLOW` in `src/sim.js`). That much always finds room, so the crew can't all get stuck at one end with a box in hand.
+- People carrying a box get a place on the belt when they arrive, first come, first served. Heavy boxes get theirs just before they are picked up.
+
+### Contracts
+
+| Service | Due | Pay | |
+|---|---|---|---|
+| Standard, 1–3 days | closing time three days on | 0.7x | the most common |
+| Next day | closing time tomorrow | 0.85x | |
+| Same day | closing time today, or tomorrow if signed late in the day | 1.1x | tips for speed |
+| 2-hour rush | two hours | 1.7x | biggest tips, half pay if late |
+
+Cold and illegal goods, crates and freight are variations on these. Fixed-term contracts bring a batch every day. A manager who is allowed to sign contracts signs nothing while any box is late. The player still can.
+
+### The day
+
+- A day lasts 20 minutes of play. Vehicles deliver from 06:00 to 22:00.
+- The crew works from 05:00 to midnight, then rides the lift down and walks home. At night only the player's character works, and automation stops. Payday is every 6 hours.
+- Crew with nothing to do rest in the lounge, if there is one. It holds 8 and is always beside the office, where the crew's lift stops.
+
+### Crew and gear
+
+Sorters, warehouse workers, loaders, drivers, mechanics, an operator for the automation desk, sales reps and a manager. Idle people help out elsewhere. The player can take on a job or do whatever needs doing.
+
+Trolleys follow whoever is sorting, racking, picking or loading and take four light boxes at once. Crates need the grav-clamp and freight needs the freight rig.
+
+### Vehicles and orders
+
+- An order says what to load (rush only, due today, or everything) and for which zones. The player picks the load first, then compares vehicles.
+- Bikes and vans can be hired from the start, androids once the agency is bought. Drones can only be bought, and need servicing by a mechanic from the workshop.
+- The automation desk gives each dock a standing order and sends vehicles by rule: when full, before a box would be late, when nothing is left to load, or at a set time.
+
+### Growing
+
+Garage, then Shopfront (racks, both lifts and one warehouse worker), then Depot, which should take about three hours to reach. Docks, drone pads, office floors, racks and trolleys are bought one at a time.
+
+Planned: bots at the Depot that can replace warehouse workers and loaders, and need maintenance the way drones do.
 
 ## Working on it
 
@@ -13,7 +69,7 @@ Everything is in one self-contained file, `index.html`, which also opens straigh
     npm test         # rules, balance, and a check that no worker's body passes through a box
 
 - `src/sim.js`: all the rules and tuning numbers, with no graphics code
-- `src/layout.js`, `src/nav.js`: floor plan and path finding
+- `src/layout.js`, `src/nav.js`: floor plan and path finding. Sizes and places in `layout.js` must match `tools/build_assets.py`: change both, then rebuild the models
 - `src/body.js`, `src/worker.js`: how people stand, walk, lift and carry
 - `src/stage.js`, `src/street.js`: everything on screen, kept in step with the rules
 - `src/gfx.js`, `src/fx.js`, `src/decals.js`, `src/camera.js`: rendering, particles, signs, camera
