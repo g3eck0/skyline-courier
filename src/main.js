@@ -43,7 +43,7 @@ const sys = {
     enterFull().catch(() => { ui.toast('Tap the screen once to go fullscreen'); addEventListener('pointerup', () => enterFull().catch(() => {}), { once: true }); });
   },
   pause: v => { paused = v; }, hurry: v => { hurry = v; }, get hurried() { return hurry; }, quality: () => QUALITY[gfx.level].name, nextQuality: () => gfx.setLevel((gfx.level + 1) % 3),
-  cloud, save() { store(); return upload(); },
+  cloud, save() { store(); return upload(); }, reload() { store(); location.reload(); },
   async useCode(code) { // null when it worked; the page then reloads into that game
     let got; try { got = await cloud.use(code); } catch { return 'No connection. Try again in a moment.'; }
     if (!got || !usable(got.save)) return 'That code doesn’t match a saved game.';

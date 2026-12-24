@@ -54,10 +54,10 @@ function touches(x, z, hx, hz, yaw, o) {
   return Math.abs(dx * c - dz * s) < hx + o.hx * same + o.hz * cross && Math.abs(dx * s + dz * c) < hz + o.hx * cross + o.hz * same
     && Math.abs(dx * d - dz * t) < o.hx + hx * same + hz * cross && Math.abs(dx * t + dz * d) < o.hz + hx * cross + hz * same;
 }
-/** rig: { half, load: [width, depth] or null, low: the clamp is down, so it can't pass over anything } */
+/** rig: { half, load: [width, depth] or null, low: the clamp is down, so it can't pass over anything, far: how far ahead it reaches when it isn't a lifter } */
 export function rigHits(p, solids, rig, gap = GAP) {
-  const s = Math.sin(p.yaw), c = Math.cos(p.yaw), mid = (RIG.near + RIG.far) / 2, at = f => [p.x + s * f, p.z + c * f];
-  return solids.some(o => (!o.over && near2(o, p.x, p.z) < .25 + gap) || ((o.top ?? 9) > (rig.low ? .02 : RIG.low) && touches(...at(mid), rig.half + gap, (RIG.far - RIG.near) / 2 + (rig.low ? 0 : gap), p.yaw, o))
+  const s = Math.sin(p.yaw), c = Math.cos(p.yaw), far = rig.far || RIG.far, mid = (RIG.near + far) / 2, at = f => [p.x + s * f, p.z + c * f];
+  return solids.some(o => (!o.over && near2(o, p.x, p.z) < .25 + gap) || ((o.top ?? 9) > (rig.low ? .02 : RIG.low) && touches(...at(mid), rig.half + gap, (far - RIG.near) / 2 + (rig.low && !rig.far ? 0 : gap), p.yaw, o))
     || (rig.load && (o.top ?? 9) > RIG.carry && touches(...at(RIG.far + rig.load[1] / 2), rig.load[0] / 2 + gap, rig.load[1] / 2 + gap, p.yaw, o)));
 }
 // walking forwards is easiest, then sideways, then backwards
@@ -74,7 +74,7 @@ export function* planRig(from, to, solids, rig) {
   const push = e => { let i = heap.push(e) - 1; while (i) { const u = (i - 1) >> 1; if (heap[u][0] <= e[0]) break; heap[i] = heap[u]; i = u; } heap[i] = e; };
   const pop = () => { const top = heap[0], e = heap.pop(); if (heap.length) { let i = 0; for (;;) { let k = i * 2 + 1; if (k >= heap.length) break; if (k + 1 < heap.length && heap[k + 1][0] < heap[k][0]) k++; if (heap[k][0] >= e[0]) break; heap[i] = heap[k]; i = k; } heap[i] = e; } return top; };
   while (heap.length) {
-    const n = pop()[1]; if (done.has(n)) continue; done.add(n); if (done.size % 250 === 0) yield;
+    const n = pop()[1]; if (done.has(n)) continue; done.add(n); if (done.size % 100 === 0) yield;
     if (n === g) {
       const pts = [to]; for (let q = g; q !== undefined; q = prev.get(q)) pts.push(pose(q)); pts.push(from); pts.reverse();
       const out = [], sum = [0]; for (let i = 1; i < pts.length; i++) sum.push(sum[i - 1] + effort(pts[i - 1], pts[i]));

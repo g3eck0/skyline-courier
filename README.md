@@ -17,7 +17,7 @@ Everything is in one self-contained file, `index.html`, which also opens straigh
 3. **Lift down.** Once a vehicle has an order, loaders pick its boxes from the racks and send them down.
 4. **Vehicle.** Loaders carry them aboard, or put them on the floor bay in front of the dock until a vehicle is there. Leftovers go back up only if the next order doesn't want them.
 
-There are shortcuts. A box that a waiting vehicle has asked for skips sorting and the racks, and so does one that finds the racks full. The Garage has no racks, so everything goes straight from the floor. Drones land on the roof, so a loader takes their boxes up from the rack floor.
+Whatever the job, the crew takes the box that is due soonest first. There are shortcuts. A box that a waiting vehicle has asked for skips sorting and the racks, and so does one that finds the racks full. Priority (2-hour rush) boxes never go to the racks: one with no vehicle yet waits on a dock's floor bay, at an empty dock if there is one. The Garage has no racks, so everything goes straight from the floor. Drones land on the roof, so a loader takes their boxes up from the rack floor.
 
 ### Goods lifts
 
@@ -48,11 +48,11 @@ Cold and illegal goods, crates and freight are variations on these. Fixed-term c
 
 Sorters, warehouse workers, loaders, drivers, mechanics, an operator for the automation desk, sales reps and a manager. Idle people help out elsewhere. The player can take on a job or do whatever needs doing.
 
-Trolleys follow whoever is sorting, racking, picking or loading and take four light boxes at once. They ride the crew's lift with their user, to load drones on the roof, or between the garage and the racks when a goods lift is full. Crates need the grav-clamp and freight needs the freight rig. The first of each comes with one for either floor. After that they're bought one at a time, up to three of each on a floor.
+Trolleys take four light boxes at once. Whoever is sorting, racking, picking or loading pushes one along, puts each box on and takes it off by hand, and brings it back to its place. They ride the crew's lift with their user, to load drones on the roof, or between the garage and the racks when a goods lift is full. Crates need the grav-clamp and freight needs the freight rig. The first of each comes with one for either floor. After that they're bought one at a time, up to three of each on a floor.
 
 ### Vehicles and orders
 
-- An order says what to load (rush only, due today, or everything) and for which zones. The player picks the load first, then compares vehicles.
+- An order says what to load (rush only, due today, or everything) and for which zones. The player picks the load first, then compares vehicles. Load until full takes what was picked first, then any box that comes in, and is there for a dock's automation too.
 - Bikes and vans can be hired from the start, androids once the agency is bought. Drones can only be bought, and need servicing by a mechanic from the workshop.
 - The automation desk gives each dock a standing order and sends vehicles by rule: when full, before a box would be late, when nothing is left to load, or at a set time.
 

@@ -10,7 +10,7 @@ import { createHolo } from './holo.js';
 import { createTrolleys } from './trolley.js';
 import { flash } from './gfx.js';
 import { SIZES, DISTRICTS, STAGES, RACKS, CELLS, YARD, arriving, IN, level as skill } from './sim.js';
-import { slotAt, GOODS, cageZ, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, LANE_OUT, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, roomAt, LIFT, WAY, REST, HOMEWARD, OFFICE, CONSOLE, quay, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
+import { slotAt, GOODS, cageZ, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, LANE_OUT, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, roomAt, LIFT, WAY, REST, HOMEWARD, OFFICE, CONSOLE, quay, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { lerp, clamp, damp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const COATS = [[.035, .035, .045, .95, .58, .08], [.06, .10, .18, .30, .72, .90], [.84, .32, .05, .70, .74, .80], [.05, .24, .36, .80, .84, .88], [.70, .74, .80, .06, .30, .45], [.20, .23, .30, .86, .50, .10]];
@@ -55,13 +55,14 @@ export function createStage(gfx, sim, sound) {
     rigs, target: null,
     level, travel,
     solids(me, skip) {
+      if (me.pos && level(me.pos) === 3) return [...ROOF, ...docks.flatMap((v, n) => v && sim.pad(n) ? perch(PADS[n - YARD]) : []), ...carts.on(3).filter(c => c !== me.trolley).map(c => c.solid())];
       const f = me.pos && level(me.pos) === 1 ? 1 : 0, out = f ? [...hall] : me.rig ? [...WALLS, SHELF] : [...WALLS];
       if (!f) for (const b of boxes.values()) if (b.landed && (b.where === 'floor' || b.where === 'bay') && !b.by && b !== skip) out.push({ x: b.pos.x, z: b.pos.z, hx: b.dims[0] / 2, hz: b.dims[2] / 2, yaw: b.yaw, top: b.dims[1] });
-      for (const c of carts.on(f)) out.push(c.solid());
+      for (const c of carts.on(f)) if (c !== me.trolley) out.push(c.solid());
       if (sim.stage.store) for (const way of WAYS) out.push({ x: GOODS[way].x, z: GOODS.z, hx: GOODS.w / 2, hz: GOODS.d / 2, top: 1.4 });
       for (const bay of Object.values(rigs[f])) for (const r of bay.parked) out.push(...parkedRig(r.home));
       for (const w of workers.values()) if (w !== me && (!w.busy || w.still) && level(w.pos) === f && w.pos.x < 20) out.push({ x: w.pos.x, z: w.pos.z, hx: .16, hz: .16, top: 1.8, moves: true }); // people with nothing to do
-      if (!f) docks.forEach((v, n) => { if (!v || sim.pad(n)) return; out.push({ x: DOCK.x + 1.5, z: DOCK.z[n], hx: 1.5, hz: 1.0, top: 0 }); const [a, l, w, top] = HULLS[v.kind]; if (me.rig) out.push({ x: DOCK.x + a + l / 2, z: DOCK.z[n], hx: l / 2, hz: w, top }); });
+      if (!f) docks.forEach((v, n) => { if (!v || sim.pad(n)) return; out.push({ x: DOCK.x + 1.5, z: DOCK.z[n], hx: 1.5, hz: 1.0, top: 0 }); const [a, l, w, top] = HULLS[v.kind]; if (me.rig || me.trolley) out.push({ x: DOCK.x + a + l / 2, z: DOCK.z[n], hx: l / 2, hz: w, top }); });
       return out;
     },
     standable(at, box, me = {}) { return standable(at, this.solids({ pos: me.pos }, box)); },
@@ -69,7 +70,7 @@ export function createStage(gfx, sim, sound) {
       if (me.push > 0) return false; // waited long enough
       const free = me.pos.y > TOP - .3 || me.pos.z > 3.4 || me.trip, ax = Math.sin(Math.atan2(me.vel.x, me.vel.z)), az = Math.cos(Math.atan2(me.vel.x, me.vel.z));
       if (carts.rolling(me, ax, az)) return true;
-      for (const w of workers.values()) { if (w === me || w.still || w.home || Math.abs(w.pos.y - me.pos.y) > .5) continue; const dx = w.pos.x - me.pos.x, dz = w.pos.z - me.pos.z, along = free && w.speed > .05 && w.vel.x * ax + w.vel.z * az > 0, ahead = dx * ax + dz * az; if (along ? ahead < 0 || ahead < .02 && w.rank > me.rank : w.rank > me.rank) continue; const big = w.rig || me.rig, both = w.box && me.box; if (Math.hypot(dx, dz) < (big ? 1.7 : both ? 1.25 : .85) && ahead >= 0 && Math.abs(dx * az - dz * ax) < (big ? .85 : both ? .75 : me.pos.y > TOP - .3 && me.pos.z > .5 ? .38 : .56)) return true; } // a lifter needs more room
+      for (const w of workers.values()) { if (w === me || w.still || w.home || Math.abs(w.pos.y - me.pos.y) > .5) continue; const dx = w.pos.x - me.pos.x, dz = w.pos.z - me.pos.z, along = free && w.speed > .05 && w.vel.x * ax + w.vel.z * az > 0, ahead = dx * ax + dz * az; if (along ? ahead < 0 || ahead < .02 && w.rank > me.rank : w.rank > me.rank) continue; const big = w.rig || me.rig || w.trolley || me.trolley, both = w.box && me.box; if (Math.hypot(dx, dz) < (big ? 1.7 : both ? 1.25 : .85) && ahead >= 0 && Math.abs(dx * az - dz * ax) < (big ? .85 : both ? .75 : me.pos.y > TOP - .3 && me.pos.z > .5 ? .38 : .56)) return true; } // a lifter needs more room
       return false;
     },
     clear({ to, n }, b, me) { // two can work side by side when each keeps to its own column, and only once the last box has rolled on
@@ -84,7 +85,7 @@ export function createStage(gfx, sim, sound) {
     side: (where, n) => where === 'dock' ? Math.PI / 2 : (where === 'bay' ? BAY.face[n] : where === 'store' ? RACK_AT[CELLS[n].bay].face : 1) > 0 ? Math.PI : 0,
     take(b, by) { b.by = by; b.settled = false; stow(b, false); sound?.('grab', b.size); if (SIZES[b.size].need) fx.sparks(b.pos.clone().setY(b.pos.y + .3), 10, [.6, 1.8, 2.6], 1.6); },
     drop(b) { b.by = null; b.where = b.dest.to; b.n = b.dest.n; const p = sim.find(b.id); if (p?.job) sim.move(p); b.col = p?.col; if (b.where === 'store') { stow(b, true); paint(); } sound?.('drop', b.size); },
-    spot({ to, n }, b, air) { const d = b.dims[2] / 2 + .02; if (to !== 'dock') { const s = sim.find(b.id).job?.spot, q = to === 'store' ? cellAt(n, b.size) : to === 'bay' ? baySpot(n, b.size, s) : deckSpot(to, to === 'up' ? 0 : 1, b.size, s, air ? undefined : 'front'); // by hand it's set down at the edge and rolls on; a trolley puts it straight in its place
+    spot({ to, n }, b) { const d = b.dims[2] / 2 + .02; if (to !== 'dock') { const s = sim.find(b.id).job?.spot, q = to === 'store' ? cellAt(n, b.size) : to === 'bay' ? baySpot(n, b.size, s) : deckSpot(to, to === 'up' ? 0 : 1, b.size, s, 'front'); // it's set down at the edge and rolls on
       return V(q.x, q.y, q.z); } const bed = BEDS[docks[n].kind], on = sim.at('dock', n), q = pack([...on.map(p => p.size), b.size], bed.off, bed.wide, [...on.map(p => p.col), sim.find(b.id).job.col], bed.top).at(-1); const o = berth(sim, n); return V(o.x + Math.min(d, Math.max(d - .075, bed.len - q.s)), o.y + bed.y, o.z + q.off); },
     aloft: d => d.to === 'dock' && sim.pad(d.n), rise, descend, ferry,
     floorOf: d => d.to === 'dock' ? sim.pad(d.n) ? 3 : 0 : d.to === 'store' || d.to === 'down' ? 1 : 0,
@@ -92,7 +93,9 @@ export function createStage(gfx, sim, sound) {
     /** A place to stand and wait for a goods lift, or null. */
     queue(me, to) { const l = QUEUE[to] || [], i = l.findIndex((_, k) => ![...workers.values()].some(w => w !== me && w.waits === to + k)); if (i < 0) return null; me.waits = to + i; return { x: l[i][0], z: l[i][1] }; },
     /** Someone else is at that lift or vehicle with a trolley, or on the way there. */
-    taken: (me, to, n) => [...workers.values()].some(w => w !== me && (w.airing === to || w.placing?.cart && w.placing.to === to && (to !== 'dock' || w.placing.n === n))) || carts.at(me, quay(to, n)),
+    taken: (me, to, n) => [...workers.values()].some(w => w !== me && (w.airing === to || w.placing?.cart && w.placing.to === to && (to !== 'dock' || w.placing.n === n))) || carts.at(me, quay(to, n), to === 'dock' ? sim.pad(n) ? 3 : 0 : level(me.pos)),
+    /** A box on a belt has rolled up to the front, where someone can take it. */
+    ready: b => { const p = sim.find(b.id); return !!p && handy(p); },
     barred: (w, dx, dz, d) => carts.barred(w, dx, dz, d), carting: w => carts.on(level(w.pos)).some(c => c.by),
   };
   const carts = createTrolleys(gfx, world, workers, stops);
@@ -227,22 +230,18 @@ export function createStage(gfx, sim, sound) {
   function* claim(w, at) { while (hoist.by && hoist.by !== w || at < 2 && lifters(at)) yield; hoist.by = w; hoist.to = at; hoist.want = at; } // it's called while you walk over
   /** From the floor someone is on to another one. They let go of the lift as soon as they're out of it. */
   function* travel(w, to) {
-    const at = level(w.pos), door = { x: LIFT.x, z: LIFT.out }; if (at === to) return;
+    const at = level(w.pos), door = { x: LIFT.x + (at === 3 || to === 3 ? LIFT.side : 0), z: LIFT.out }; if (at === to) return; // on the roof a trolley may be standing beside it
     if (at < 2) yield* w.walk(LIFT.wait[at]); yield* claim(w, at); yield* (at < 2 ? w.walk(door) : w.follow([door]));
     yield* board(w); yield* shift(w, to); for (let t = 0; to < 2 && t < 8 && lifters(to);) t += yield;
     yield* w.follow([door], 0, 1.8); free();
   }
-  /** To another floor with a trolley: it goes in first and stands beside its user. n: the pad, if the roof is one of the two. */
-  function* ferry(w, cart, to, n) {
-    const at = cart.floor, x = LIFT.x + LIFT.cart, side = LIFT.x + LIFT.side, gate = { x, z: LIFT.out, yaw: Math.PI }, deck = -2.5, parked = function* () { while (!cart.there) yield; };
-    if (at < 2) yield* w.walk(LIFT.wait[at]); yield* claim(w, at);
-    if (at === 3) { cart.roll([{ x: cart.pos.x, z: deck }, { x, z: deck }, gate]); while (cart.pos.x - beside(n) > -.8 && cart.pos.x - beside(n) < .8) yield; yield* w.follow([{ x: beside(n), z: deck }]); yield* parked(); yield* w.follow([{ x: side, z: deck }, { x: side, z: LIFT.out }]); }
-    else { cart.send(gate); yield* parked(); yield* w.walk({ x: side, z: LIFT.out }); }
-    yield* gateOpen(); cart.roll([{ x, z: LIFT.z + .07 }]); yield* parked(); yield* w.follow([{ x: side, z: LIFT.stand + .15 }], null, 1.7); yield* w.turn(0);
+  /** To another floor with a trolley: pushed in from outside the gate, then they step in beside it. At the other end they get out first and pull it after them. */
+  function* ferry(w, cart, to) {
+    const at = cart.floor, side = LIFT.x + LIFT.side, grip = LIFT.z + .07 + CART.push; yield* claim(w, at);
+    yield* w.hold(cart); yield* w.drive({ x: MOUTH.x, z: MOUTH.z + CART.push, yaw: Math.PI }); yield* gateOpen(); yield* w.straight({ x: MOUTH.x, z: grip }, Math.PI); yield* w.letGo();
+    yield* w.follow([{ x: side, z: grip + .1 }, { x: side, z: LIFT.stand + .15 }], null, 1.7); yield* w.turn(0);
     yield* shift(w, to, cart); cart.floor = to; cart.lift = null; for (let t = 0; to < 2 && t < 8 && lifters(to);) t += yield;
-    if (to === 3) { yield* w.follow([{ x: side, z: deck }], null, 1.8); const q = quay('dock', n); cart.roll([{ x, z: deck }, { x: q.x, z: deck }, q]); yield* w.follow([{ x: beside(n), z: deck }, q.by]); yield* parked(); }
-    else { cart.roll([gate]); yield* parked(); yield* w.follow([{ x: side, z: LIFT.out }], 0, 1.8); }
-    free();
+    yield* w.follow([{ x: side, z: grip + .2 }, { x: MOUTH.x, z: grip }], null, 1.7); yield* w.hold(cart); yield* w.back(MOUTH.z + CART.push - grip); yield* w.letGo(); free();
   }
   /** Take a place in the lift for a trip with others: one that hasn't left yet, or a new one if the lift is free. False if there's neither. */
   function join(w, to) {
@@ -261,8 +260,8 @@ export function createStage(gfx, sim, sound) {
     p.pass = w; yield* w.follow([{ x: LIFT.x, z: LIFT.out }], 0, 1.8); leave(w);
   }
   const beside = n => PADS[n - YARD].x - 1, BACK = -2.75; // along the back of the deck, clear of the fans
-  function* rise(w, n) { yield* travel(w, 3); yield* w.follow([{ x: LIFT.x, z: BACK }, { x: beside(n), z: BACK }, { x: beside(n), z: PADS[n - YARD].z }]); }
-  function* descend(w, n) { yield* w.straight({ x: beside(n), z: w.pos.z }, Math.PI / 2); yield* w.follow([{ x: beside(n), z: BACK }, { x: LIFT.x, z: BACK }]); yield* travel(w, sim.stage.store ? 1 : 0); }
+  function* rise(w, n) { yield* travel(w, 3); yield* w.follow([{ x: LIFT.x + LIFT.side, z: BACK }, { x: beside(n), z: BACK }, { x: beside(n), z: PADS[n - YARD].z }]); }
+  function* descend(w, n) { yield* w.straight({ x: beside(n), z: w.pos.z }, Math.PI / 2); yield* w.follow([{ x: beside(n), z: BACK }, { x: LIFT.x + LIFT.side, z: BACK }]); yield* travel(w, sim.stage.store ? 1 : 0); }
 
   // ---------------------------------------------------------------- building. Whatever is above the floor being looked at is left out, so you see straight into it
   const strips = [], stripGeo = new THREE.BoxGeometry(CELL_W - .12, .07, .03), stripMats = Object.fromEntries(DISTRICTS.map(d => [d.id, new THREE.MeshBasicMaterial({ color: new THREE.Color(d.color).multiplyScalar(1.5) })]));
@@ -346,16 +345,16 @@ export function createStage(gfx, sim, sound) {
     cheer: () => { for (const [x, rgb] of [[-1.6, [2.4, 1.3, .3]], [-.5, [2.4, 1.9, .6]], [.5, [.4, 2, 1.7]], [1.6, [.6, 1.6, 2.6]]]) fx.sparks(me.pos.clone().add(V(x, 1.3, .3)), 40, rgb, 4.2); },
     job: e => { removeWorker(e.id); }, placed: () => {}, lift: () => sound?.('lift'), quit: e => removeWorker(e.id), fired: e => removeWorker(e.id),
   };
-  function removeWorker(id) { const gone = workers.get(id) || desks.get(id); if (gone) leave(gone); if (gone && hoist.by === gone) free(); const d = desks.get(id); if (d) { scene.remove(d.model); desks.delete(id); } const w = workers.get(id); if (!w) return; for (const bay of bays) if (bay.by === w) bay.by = null; if (w.rig) { const { all } = w.rig.bay; scene.remove(w.rig.model); all.splice(all.indexOf(w.rig), 1); } if (w.box) spill(w.box); if (w.cart) { for (const b of w.cart.items.splice(0)) spill(b); if (w.target?.by === w) spill(w.target); w.cart.free(); } scene.remove(w.model); workers.delete(id); }
+  function removeWorker(id) { const gone = workers.get(id) || desks.get(id); if (gone) leave(gone); if (gone && hoist.by === gone) free(); const d = desks.get(id); if (d) { scene.remove(d.model); desks.delete(id); } const w = workers.get(id); if (!w) return; for (const bay of bays) if (bay.by === w) bay.by = null; if (w.rig) { const { all } = w.rig.bay; scene.remove(w.rig.model); all.splice(all.indexOf(w.rig), 1); } if (w.box) spill(w.box); if (w.cart) { w.trolley = null; for (const b of w.cart.items.splice(0)) spill(b); if (w.target?.by === w) spill(w.target); w.cart.free(); } scene.remove(w.model); workers.delete(id); }
   function spill(b) { const p = sim.find(b.id); b.by = null; if (!p) return; p.job = null; sim.toFloor(p); const s = slotAt(p.n); b.where = 'floor'; b.n = p.n; b.landed = true; b.pos.set(s.x, 0, s.z); }
 
   const handy = p => { const b = boxes.get(p.id); return !!b?.landed && !b.by && (!['up', 'down', 'dock'].includes(p.where) || !!b.settled && (p.where === 'dock' || p.spot > (p.size === 'XL' ? 1 : 3))); }; // on a belt only at the front: the ones behind are about to roll up
   sim.handy = handy; // work waits until a box has landed, or rolled to where it can be reached
   function begin(w, p, solo) { // solo: a box you picked yourself is carried by hand
-    const b = boxes.get(p.id); b.dest = { ...p.job }; w.target = b; const f = p.where === 'up' || p.where === 'store' ? 1 : 0, cart = !solo && carts.idle(f), all = cart ? sim.more(p, w.id) : [p]; if (all.length > 1) { cart.by = w; w.start(w.haul(all.map(q => { const box = boxes.get(q.id); return { box, dest: box.dest = { ...q.job } }; }), cart)); } else w.start(w.carry(b, b.dest)); }
+    const b = boxes.get(p.id); b.dest = { ...p.job }; w.target = b; const f = p.where === 'up' || p.where === 'store' ? 1 : 0, cart = !solo && (w.cart ? w.cart.base === f && w.cart : carts.idle(f)), all = cart ? sim.more(p, w.id) : [p]; if (all.length > 1) { cart.by = w; w.start(w.haul(all.map(q => { const box = boxes.get(q.id); return { box, dest: box.dest = { ...q.job } }; }), cart)); } else w.start(w.carry(b, b.dest)); }
   /** Up to the roof to see to a drone. */
   function* repair(w, f, k) {
-    if (w.rig) yield* w.park(); const n = f.bay; yield* rise(w, n); while (f.fix === w.id && !docks[n]?.ready) yield; yield* w.straight({ x: PADS[n - YARD].x - .74, z: PADS[n - YARD].z }, Math.PI / 2);
+    if (w.gear) yield* w.park(); const n = f.bay; yield* rise(w, n); while (f.fix === w.id && !docks[n]?.ready) yield; yield* w.straight({ x: PADS[n - YARD].x - .74, z: PADS[n - YARD].z }, Math.PI / 2);
     let done = false; const work = w.desk(.92, () => done); work.next(); for (let t = 0; ;) { const dt = yield; if (f.fix !== w.id || sim.mend(f, dt, k)) done = true; if ((t -= dt) < 0 && !done) { t = .5 + Math.random(); fx.sparks(V(w.pos.x + .5, w.pos.y + 1, w.pos.z + (Math.random() - .5) * .5), 5, [2.4, 1.6, .5], 1.4); } if (work.next(dt).done) break; }
     yield* descend(w, n); if (w.id !== 'you') sim.learn(w.id, .15);
   }
@@ -381,7 +380,7 @@ export function createStage(gfx, sim, sound) {
   /** Out through the garage and away along the pavement, back just before five. gone: they already left. */
   function* night(w, gone) {
     const { far, y } = HOMEWARD, z = HOMEWARD.z[w.rank % 3], pace = () => STROLL / w.walkRate; // all at one speed, so nobody catches up with anyone
-    if (!gone) { if (w.rig) yield* w.park(); yield* share(w, 0); const q = world.layby(w); yield* w.walk(q); w.base = y; const go = w.follow([{ x: q.x - .5, z }, { x: far - 9, z }], null, pace()); go.next(); while (w.pos.x > far) go.next(yield); }
+    if (!gone) { if (w.gear) yield* w.park(); yield* share(w, 0); const q = world.layby(w); yield* w.walk(q); w.base = y; const go = w.follow([{ x: q.x - .5, z }, { x: far - 9, z }], null, pace()); go.next(); while (w.pos.x > far) go.next(yield); }
     w.home = true; put(w, { x: far, y, z }); while (away()) yield; yield* w.wait(1 + (w.rank % 100) * 1.4 + (w.rank >= 100 ? .7 : 0));
     w.home = false; w.yaw = Math.PI / 2; const q = world.layby(w); yield* w.follow([{ x: q.x - .5, z }, { x: q.x, z: 3.7 }], null, pace()); w.base = 0; yield* w.walk(q);
   }
@@ -411,7 +410,7 @@ export function createStage(gfx, sim, sound) {
       else if (queue.length) me.rest = 0;
       else if (fixer() && sim.worn) { me.rest = 0; me.start(repair(me, sim.service('you'), 4)); }
       else if (lend(want === null)) me.rest = 0;
-      else if (me.rig) me.start(me.park());
+      else if (me.gear) me.start(me.park());
       else if (want) { if ((me.rest = (me.rest || 0) + dt) > 1.5) { me.rest = 0; me.start(goUp(want)); } }
       else if (ride()) { if (Math.hypot(me.pos.x - 6.7, me.pos.z - 1.2) > .3) me.start(me.walk({ x: 6.7, z: 1.2 })); }
       else if ((level(me.pos) ? sim.duty !== 'warehouse' : Math.hypot(me.pos.x - HOME.x, me.pos.z - HOME.z) > 1.2) && (me.rest = (me.rest || 0) + dt) > 5) { me.rest = 0; me.start((function* () { yield* travel(me, 0); yield* me.walk(HOME); yield* me.turn(.3); })()); }
@@ -422,7 +421,7 @@ export function createStage(gfx, sim, sound) {
       let w = workers.get(m.id); if (!w) w = addWorker(m.id, 1 + m.look % 5, ['hood', 'cap', 'helmet'][m.look % 3], m.role === 'warehouse' || m.role === 'mechanic' ? { x: (1 + i) % 5 * .55, y: HALL, z: -1.2, yaw: 2.6 } : { x: 5.9, z: 1.4 + i * .5, yaw: -1.2 }, 1 + i), away() && w.start(night(w, true));
       i++; const k = skill(m), push = sim.s.upstairs ? 1.08 : 1; w.walkRate = (.95 + .04 * k) * push; w.handRate = (1.3 + .05 * k) * push; // you on the phones keep things moving
       if (!w.busy && away()) w.start(night(w)); if (!w.busy && m.role === 'mechanic' && sim.onShift && sim.worn) w.start(repair(w, sim.service(m.id), k));
-      if (!w.busy) { w.target = null; const p = sim.chore(m.id, m.role, false, on2(w)); if (p && handy(p) && (p.job.to !== 'dock' || docks[p.job.n]?.ready)) { w.rest = w.slack = 0; begin(w, p); } else { if (p) sim.release(p); w.slack = p ? 0 : (w.slack || 0) + dt; const seat = w.slack > 12 && sim.onShift && !w.rig ? rest() : -1; if (w.rig) w.start(w.park()); else if (seat >= 0 && join(w, 2)) w.start(unwind(w, seat)); else if ((w.rest = (w.rest || 0) + 1) > 30 && m.role !== 'warehouse' && m.role !== 'mechanic' && level(w.pos) === 1 && join(w, 0)) { w.rest = 0; w.start(share(w, 0)); } // they're of more use by the docks
+      if (!w.busy) { w.target = null; const p = sim.chore(m.id, m.role, false, on2(w)); if (p && handy(p) && (p.job.to !== 'dock' || docks[p.job.n]?.ready)) { w.rest = w.slack = 0; begin(w, p); } else { if (p) sim.release(p); w.slack = p ? 0 : (w.slack || 0) + dt; const seat = w.slack > 12 && sim.onShift && !w.gear ? rest() : -1; if (w.gear) w.start(w.park()); else if (seat >= 0 && join(w, 2)) w.start(unwind(w, seat)); else if ((w.rest = (w.rest || 0) + 1) > 30 && m.role !== 'warehouse' && m.role !== 'mechanic' && level(w.pos) === 1 && join(w, 0)) { w.rest = 0; w.start(share(w, 0)); } // they're of more use by the docks
       else if (w.rest > 60) { const q = world.layby(w); w.rest = 0; if (Math.hypot(w.pos.x - q.x, w.pos.z - q.z) > .3) w.start((function* () { yield* w.walk(q); yield* w.turn(-1.2); })()); } } if (p) sim.learn(m.id, .012); }
     }
     call(dt);
@@ -448,7 +447,7 @@ export function createStage(gfx, sim, sound) {
   function* sit(at) { me.seated = true; yield* me.desk(at === 'office' ? OFFICE.desk : CONSOLE.top, () => place() !== at); me.seated = false; }
   const land = p => beam(me, { ...p, yaw: Math.PI });
   function* goUp(at) {
-    if (me.rig) yield* me.park();
+    if (me.gear) yield* me.park();
     me.at = at; yield* share(me, 2);
     if (at !== 'office') { const c = console(); if (c) land(c); else me.at = 'office'; return; } // set down at the desk
     const b = OFFICE.boss; yield* me.straight({ x: LIFT.x - .3, z: b.z }, -Math.PI / 2); me.base = top + b.y; yield* me.straight(b, -Math.PI / 2); yield* me.turn(0);
@@ -475,8 +474,9 @@ export function createStage(gfx, sim, sound) {
   function update(dt) {
     haulage(dt); office();
     street.update(dt);
-    goods(dt); staff(dt); hoisting(dt); carts.update(dt); mark(); // boxes roll first, so nobody sets off for one that's about to move
+    goods(dt); staff(dt); hoisting(dt); mark(); // boxes roll first, so nobody sets off for one that's about to move
     for (const w of [...workers.values(), ...desks.values()]) { w.patience = w.speed < .05 && w.busy && !w.still ? (w.patience || 0) + dt : 0; w.push = w.patience > 2.5 ? 1.5 : (w.push || 0) - dt; w.update(dt); }
+    carts.update(dt); // after whoever is pushing them
     docks.forEach((it, n) => {
       if (!it) return;
       if (it.t < 1) { it.t = Math.min(1, it.t + dt / it.T); arrivePath(it, it.t); if (!it.bot && it.t > .6 && it.t < .95 && Math.random() < .5) fx.wash(it.o.position.clone().add(V(1.5, 0, 0)), 2); if (it.t >= 1) { it.ready = true; sound?.('dock'); } } else it.ready = true;

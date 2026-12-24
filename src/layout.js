@@ -46,11 +46,16 @@ export const SHELF = { x: 3.95, z: -5.2, hx: 1.0, hz: .76, top: 9, over: true };
 export const HULLS = { van: [-.27, 5.9, 1.21, 3.2], bike: [0, 2.8, .42, 1.23], drone: [-.56, 2.9, 1.56, 1.54], android: [0, 3.9, .66, 1.9] };
 export const HOME = { x: -.52, z: 2.35 };
 /** Trolleys: where each stands when nobody needs it, on the ground and among the racks. yaw is the way its handle points. Size of the bed and its height; two boxes along it and two on top. */
-export const CARTS = [[{ x: -1.3, z: 1.95, yaw: Math.PI }, { x: 2.5, z: 1.95, yaw: Math.PI }], [{ x: -.98, z: -.75, yaw: Math.PI }, { x: 3.04, z: -.98, yaw: Math.PI }]], CART = { w: .46, l: 1.12, y: .5, off: .275 };
+export const CARTS = [[{ x: -1.3, z: 1.95, yaw: Math.PI }, { x: 2.5, z: 1.95, yaw: Math.PI }], [{ x: -.98, z: -.75, yaw: Math.PI }, { x: 3.04, z: -.98, yaw: Math.PI }]], CART = { w: .46, l: 1.12, y: .5, off: .275, bar: .955, push: 1.097 }; // bar: height of the handle. push: from the middle of the bed to whoever is pushing it
 /** Where people with a box wait until a goods lift has room for it, or for whoever is just loading at a dock. */
-export const QUEUE = { up: [[-1.2, -2.7], [-1.1, -1.8], [.2, -1.0], [1.2, -.6]], down: [[1.8, -.75], [1.2, -.75], [.6, -.75], [0, -.75]], cart: [[3.1, -1.8]], ...Object.fromEntries(DOCK.z.map((z, n) => ['dock' + n, n === 1 ? [[5.95, z + 1.0], [5.3, z + .75]] : [[5.95, z + .95], [5.95, z - .95]]])) };
-/** Where a trolley stands to hand boxes over by itself, and where its user stands meanwhile. At the belts both keep towards the middle, so others can get past on the outside. */
-export const quay = (where, n) => where === 'dock' && n >= YARD ? { x: PADS[n - YARD].x - .95, z: -1.75, yaw: Math.PI, by: { x: PADS[n - YARD].x - 1, z: PADS[n - YARD].z, yaw: Math.PI / 2 } } : where === 'dock' ? { x: 6.95, z: DOCK.z[n], yaw: 0, by: { x: 6.05, z: DOCK.z[n] + (n === 1 ? .8 : 0), yaw: Math.PI / 2 } } : { x: where === 'up' ? 0 : 1.9, z: GOODS.z + GOODS.d / 2 + .6, yaw: Math.PI / 2, by: { x: where === 'up' ? .25 : 1.65, z: -1.55, yaw: Math.PI } };
+export const QUEUE = { up: [[-1.2, -2.7], [-1.3, -1.1], [.2, -1.0], [1.2, -.6]], down: [[1.8, -.75], [1.2, -.75], [.6, -.75], [0, -.75]], cart: [[2.9, -2.0]], ...Object.fromEntries(DOCK.z.map((z, n) => ['dock' + n, n === 1 ? [[5.95, z + 1.0], [5.3, z + .75]] : [[5.95, z + .95], [5.95, z - .95]]])) };
+/** Where a trolley stands while its user works at a belt, a vehicle or, on the roof, by the lift: the deck is too narrow to turn one. There's room to walk between it and the belt or the tail. */
+export const MOUTH = { x: LIFT.x + LIFT.cart, z: -3.5, yaw: 0 };
+export const quay = (where, n) => where === 'dock' ? n >= YARD ? MOUTH : { x: 6.6, z: DOCK.z[n] + (n === 2 ? -.8 : .8), yaw: -Math.PI / 2 } : { x: where === 'up' ? -.1 : 2.15, z: -1.75, yaw: -Math.PI / 2 };
+/** Fixed things on the roof: the rails, the top of the lift, and round a drone its fans and the body between them. */
+const block = ([a, b, c, d]) => ({ x: (a + b) / 2, z: (c + d) / 2, hx: (b - a) / 2, hz: (d - c) / 2, top: 9 });
+export const ROOF = [[3, 4.36, -4, 2], [3, 13, 1.2, 2], [3, 5.55, -6, -3.23], [6.7, 13, -6, -3.23], [5.45, 6.9, -6, -4.36]].map(block);
+export const perch = ({ x, z }) => [[x - .56, x + 2.34, z - 1.56, z - .5], [x - .56, x + 2.34, z + .5, z + 1.56], [x + .05, x + 2.34, z - .5, z + .5]].map(block);
 /** The way along the front of an office floor, through the gaps in the units' walls: one lane out from the lift and one back to it. Then the middle of the clear strip to the lift. Must match shell() in tools/build_assets.py */
 export const WAY = { out: 1.22, back: .8, x: 6.05 };
 // y is above the second floor. The office is the right-hand room, where the lift comes up
