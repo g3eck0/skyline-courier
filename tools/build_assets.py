@@ -842,13 +842,18 @@ def slab(m, z, h, d=7.1, w=14.6, mat='wall_dark'):
         m.box((a + b) / 2, (4.35 + y1) / 2, z, b - a, y1 - 4.35, h, mat, 0)
 
 
-def shell(m, back='wall_dark', floor='plate_dark'):
+def shell(m, name, back='wall_dark', floor='plate_dark'):
     """One 4.66 x 6.3 x 3.45 room, origin at the middle of its floor's front edge."""
     m.box(0, 2.975, 0, 4.66, 5.95, .06, floor, 0)
     m.box(-.795, 6.125, 0, 3.07, .35, .06, floor, 0)
     m.box(-.795, 6.24, .06, 3.07, .12, 3.29, back, 0)
     for s in (-1, 1):
-        m.box(s * 2.29, 3.15, .06, .08, 6.3, 1.0, 'paint_white', 0); m.box(s * 2.29, 3.15, 1.06, .1, 6.3, .04, 'plate', .01); m.box(s * 2.27, .06, .06, .14, .12, 1.06, 'plate', .02)
+        y = 0 if s > 0 and name == 'office' else 1.15  # a way through along the front, except where the building ends. Must match WAY in src/layout.js
+        m.box(s * 2.29, 3.15 + y / 2, .06, .08, 6.3 - y, 1.0, 'paint_white', 0); m.box(s * 2.29, 3.15 + y / 2, 1.06, .1, 6.3 - y, .04, 'plate', .01); m.box(s * 2.27, .06, .06, .14, .12, 1.06, 'plate', .02)
+        if y:
+            m.box(s * 2.27, y + .03, .06, .14, .1, 1.06, 'plate', .02)
+        m.cyl((s * 2.2, .1, .06), (s * 2.2, .1, 1.02), .025, 'paint_steel', 10)  # rail along the open front
+    m.box(0, .1, 1.02, 4.5, .06, .04, 'paint_steel', .015)
     q = random.Random(len(back) * 7 + m.seed)
     for i in range(3):
         m.decal(*LEAK(q.randrange(4)), -1.7 + i * .98, 6.18, 2.3, .8, 2.0)
@@ -864,18 +869,18 @@ def lamp(m, x, y, mat='glow_white', w=1.4):
 def clutter(m, name):
     r = random.Random(sum(map(ord, name)))
     if name in ('empty', 'workshop'):
-        shelf(m, -2.0 if name != 'workshop' else 2.0, 4.9 if name == 'empty' else 1.2, .06, 1.2, .36, 1.9, 4, r, pi / 2)
+        shelf(m, -2.0 if name != 'workshop' else 2.0, 4.9 if name == 'empty' else 1.95, .06, 1.2, .36, 1.9, 4, r, pi / 2)
     if name in ('workshop', 'empty', 'dispatch', 'lounge'):
         for _ in range(9):
             x, y = r.uniform(-1.9, 1.9), r.uniform(.5, 2.4); m.box(x, y, .06, r.uniform(.05, .14), r.uniform(.04, .1), .01, r.choice(('card', 'paint_white', 'rust_teal')), 0, rot=r.uniform(0, 3))
     if name == 'workshop':
         for k in range(3):
-            tyre(m, -1.75, 1.0, .36 + k * .22, .3, .5) if k == 0 else m.cyl((1.7, 2.4, .06 + k * .2), (1.7, 2.4, .24 + k * .2), .3, 'paint_black', 22, bevel=.03)
+            tyre(m, -1.1, 1.8, .36 + k * .22, .3, .5) if k == 0 else m.cyl((1.7, 2.4, .06 + k * .2), (1.7, 2.4, .24 + k * .2), .3, 'paint_black', 22, bevel=.03)
         m.box(-1.0, 5.4, .93, .4, .3, .22, 'plate_dark', .02); m.cyl((.6, 5.4, .93), (.6, 5.4, 1.2), .05, 'paint_steel', 10); m.box(.9, 5.5, .93, .5, .3, .3, 'paint_dark', .02); m.box(.9, 5.34, .97, .42, .01, .22, 'glow_screen', 0)
     if name == 'dispatch':
         for x in (-1.2, .3, 1.25):
             m.box(x, 3.2, .84, .34, .13, .02, 'paint_black', .004); m.cyl((x + .27, 3.25, .84), (x + .27, 3.25, .94), .035, r.choice(('paint_white', 'rust_red')), 10); m.box(x - .25, 3.15, .84, .16, .2, .012, 'paint_white', 0, rot=.2)
-        shelf(m, 1.95, 1.4, .06, 1.2, .34, 1.5, 3, r, pi / 2)
+        shelf(m, 1.95, 1.95, .06, 1.2, .34, 1.5, 3, r, pi / 2)
     if name == 'server':
         for k in range(10):
             cable(m, (r.uniform(-1.9, 1.9), 2.6, .08), (r.uniform(-1.9, 1.9), 2.0, .08), -.01, .016)
@@ -894,7 +899,7 @@ def rooms():
     out = []
 
     def room(name, f, **k):
-        m = Mesh(); m.seed = len(out); shell(m, **k); f(m); clutter(m, name); out.append(open_top(m.finish('room_' + name), (-2.4, 2.4, -.2, 6.05), 2.5))
+        m = Mesh(); m.seed = len(out); shell(m, name, **k); f(m); clutter(m, name); out.append(open_top(m.finish('room_' + name), (-2.4, 2.4, -.2, 6.05), 2.5))
 
     def empty(m):
         for x, y, s in ((-1.4, 5.2, .8), (-.6, 5.4, .6), (1.5, 5, .9), (1.5, 4.95, .5)):
@@ -921,9 +926,9 @@ def rooms():
             m.puff((-.5 + k * .74, 4.55, .44), (.38, .42, .12), 'cloth_sofa', .5); m.puff((-.5 + k * .74, 4.98, .74), (.38, .16, .30), 'cloth_sofa', .5)
         for x in (-1.75, .75):
             m.puff((x, 4.62, .42), (.17, .50, .32), 'cloth_sofa', .5)
-        m.box(-.5, 3.3, .3, 1.3, .7, .06, 'plate', .02); m.box(-.5, 3.3, .06, .3, .3, .25, 'paint_dark', .01)
+        m.box(-.5, 2.75, .3, 1.3, .7, .06, 'plate', .02); m.box(-.5, 2.75, .06, .3, .3, .25, 'paint_dark', .01)  # room to walk between it and the sofa
         for x in (-.8, -.4, -.1):
-            m.cyl((x, 3.3, .36), (x, 3.3, .48), .04, 'paint_white', 10)
+            m.cyl((x, 2.75, .36), (x, 2.75, .48), .04, 'paint_white', 10)
         crt(m, -1.1, 5.85, 1.2, 1.0, 'paint_wood')
         vending(m, 1.55, 5.5, .06, 'glow_soft', 'COFFEE'); m.text('BREAK ROOM', -.5, 6.12, 2.85, .24, 'glow_pink')
         m.cyl((1.6, 2.2, .06), (1.6, 2.2, .5), .22, 'wall', 16, .28)
@@ -986,9 +991,6 @@ def rooms():
                 mid = lambda t: Vector((x, y, h)) + C * out_ * t + Vector((0, 0, up * (1.7 * t - t * t)))
                 m.loft([[mid(t) + D * q * (.012 + w * sin(pi * t ** .8)) + Vector((0, 0, g)) for q, g in ((-1, .012), (0, 0), (1, .012), (0, -.006))] for t in (i / 8 * .99 for i in range(9))], 'paint_leaf')
         m.box(-.6, 2.6, .062, 2.9, 3.4, .012, 'cloth_blue', 0); m.box(-.6, 2.6, .064, 2.6, 3.1, .013, 'cloth_pale', 0)
-        for x in (-2.2, 2.2):  # rail along the open front
-            m.cyl((x, .1, .06), (x, .1, 1.02), .025, 'paint_steel', 10)
-        m.box(0, .1, 1.02, 4.5, .06, .04, 'paint_steel', .015)
         lamp(m, -.9, 2.2, 'glow_white', 2.0); lamp(m, .1, 4.4, 'glow_amber', 1.8)
 
     room('empty', empty, back='brick'); room('server', server); room('lounge', lounge, back='brick', floor='floor'); room('workshop', workshop, back='wall', floor='floor'); room('dispatch', dispatch); room('office', office, back='wall', floor='floor')
@@ -1015,6 +1017,7 @@ def walls(m, back, lifts=False):
 
 def level():
     m = Mesh(); walls(m, 'brick')  # the frame round three units; origin on the slab below
+    m.box(7.12, .62, .06, .08, 1.24, 1.0, 'paint_white', 0); m.box(7.12, .62, 1.06, .1, 1.24, .04, 'plate', .01)  # the last unit's way through leads nowhere
     return m.finish('level')
 
 

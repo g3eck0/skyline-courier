@@ -22,7 +22,9 @@ export const DOCK = { x: 7.9, z: [-.6, -3.4, 2.2] };
 // Drones land on a deck over the roof. y is above the roof, which is the top of the building. Must match lift() in tools/build_assets.py
 export const PADS = [{ x: 5.7, z: -.55 }, { x: 9.6, z: -.55 }], DECK = .7;
 /** The crew's lift in the back wall, beside the docks: middle of the cabin, where you stand in it, just outside it on any floor, and where you wait. */
-export const LIFT = { x: 6.17, z: -5.05, stand: -5.29, out: -3.45, gate: -4.42, wait: [{ x: 6.0, z: -1.85 }, { x: 5.2, z: -2.7 }] };
+export const LIFT = { x: 6.17, z: -5.05, stand: -5.29, out: -3.45, gate: -4.42, wait: [{ x: 6.0, z: -1.85 }, { x: 5.2, z: -2.7 }],
+  // up to four people ride together: where they line up on each floor, first in line first, and where they stand inside, the back filled first
+  line: [[[6.17, -3.45], [5.6, -2.75], [4.85, -2.5], [4.1, -2.4]], [[6.17, -3.45], [5.5, -2.85], [4.75, -2.6], [4.0, -2.4]], [[6.17, -3.45], [6.05, -2.65], [6.05, -1.85], [6.05, -1.05]]].map(l => l.map(([x, z]) => ({ x, z }))), inside: [[-.26, -5.3], [.26, -5.3], [-.26, -4.8], [.26, -4.8]].map(([x, z]) => ({ x: 6.17 + x, z })) };
 /** The tail of whatever is parked at a dock. */
 export const berth = (sim, n) => sim.pad(n) ? { ...PADS[n - YARD], y: floorsOf(sim) * FLOOR_H + DECK } : { x: DOCK.x, y: 0, z: DOCK.z[n] };
 // lifting gear, one set on the ground and one among the racks
@@ -37,11 +39,19 @@ export const HULLS = { van: [-.27, 5.9, 1.21, 3.2], bike: [0, 2.8, .42, 1.23], d
 export const HOME = { x: -.52, z: 2.35 };
 /** Trolleys: where each stands when nobody needs it, on the ground and among the racks. yaw is the way its handle points. Size of the bed and its height; two boxes along it and two on top. */
 export const CARTS = [[{ x: -1.3, z: 1.95, yaw: Math.PI }, { x: 2.5, z: 1.95, yaw: Math.PI }], [{ x: -.98, z: -.98, yaw: Math.PI }, { x: 3.04, z: -.98, yaw: Math.PI }]], CART = { w: .46, l: 1.12, y: .5, off: .275 };
+/** Where people with a box wait until a goods lift has room for it, or for whoever is just loading at a dock. */
+export const QUEUE = { up: [[-1.2, -2.7], [.95, -2.5], [-1.1, -1.8], [.95, -1.7]], down: [[1.9, -1.3], [1.3, -1.3], [.7, -1.3], [.1, -1.3]], cart: [[3.1, -1.8]], ...Object.fromEntries(DOCK.z.map((z, n) => ['dock' + n, n === 1 ? [[5.95, z + 1.0], [5.3, z + .75]] : [[5.95, z + .95], [5.95, z - .95]]])) };
 /** Where a trolley stands to hand boxes over by itself, and where its user stands meanwhile. */
 export const quay = (where, n) => where === 'dock' ? { x: 6.95, z: DOCK.z[n], yaw: 0, by: { x: 6.05, z: DOCK.z[n] + (n === 1 ? .8 : 0) } } : { x: GOODS[where].x, z: -2.86, yaw: Math.PI / 2, by: { x: GOODS[where].x + .25, z: -2.05 } };
+/** The way along the front of an office floor, through the gaps in the units' walls: one lane out from the lift and one back to it. Then the middle of the clear strip to the lift. Must match shell() in tools/build_assets.py */
+export const WAY = { out: 1.22, back: .8, x: 6.05 };
 // y is above the second floor. The office is the right-hand room, where the lift comes up
-export const OFFICE = { boss: { x: 4.82, z: -3.45, y: .16 }, sales: [{ x: 3.27, z: -2.05, y: .06 }, { x: 3.27, z: -.30, y: .06 }], manager: [{ x: 5.07, z: -.95, y: .06 }], desk: 1.03 };
+export const OFFICE = { boss: { x: 4.82, z: -3.45, y: .16 }, sales: [{ x: 3.27, z: -2.05, y: .06, way: [[6.05, -2.05]] }, { x: 3.27, z: -.30, y: .06, way: [[6.05, -1.75], [4.55, -1.65], [4.2, -.85], [3.5, -.72]] }], manager: [{ x: 5.07, z: -.95, y: .06, way: [[6.05, -1.75], [5.3, -1.5]] }], desk: 1.03 };
 // the automation desk, measured from the middle of whichever room it's in
+// places to rest in the lounge, measured from the middle of the room: where you stand, the way you face, and how you get there from the front. The first three are on the sofa
+export const REST = [[.24, -2.35, 0, [[.6, -.9], [.24, -1.82]]], [-.5, -2.35, 0, [[.6, -.9], [.4, -1.82], [-.5, -1.82]]], [-1.24, -2.35, 0, [[.6, -.9], [.4, -1.82], [-1.24, -1.82]]], [1.45, -3.0, Math.PI, [[.6, -.9], [.7, -1.85], [1.4, -2.4]]], [-.95, -.3, Math.PI, []], [-.05, -.3, Math.PI, []], [-1.52, -1.15, Math.PI / 2, []], [1.7, .3, -1.9, []]].map(([x, z, yaw, way], i) => ({ x, z, yaw, way, seat: i < 3 }));
+/** The crew walks home along the pavement in three lanes, until they're out of sight. */
+export const HOMEWARD = { z: [4.6, 5.02, 5.44], far: -25, y: -.04 };
 export const CONSOLE = { x: -1.2, z: -1.10, y: .06, top: .84 };
 // top and up: length and height of the upper deck. bed height, usable depth, sideways offset of the two columns of small boxes. Mirrors CARRIERS in sim.js
 export const BEDS = { bike: { y: .785, len: 1.0, off: .205, wide: .8 }, van: { y: .625, len: 3.4, off: .4, wide: 1.4, top: CARRIERS.van.top, up: .92 }, drone: { y: .505, len: 1.0, off: .185, wide: .74 }, android: { y: .455, len: 2.75, off: .3, wide: 1.2 } };

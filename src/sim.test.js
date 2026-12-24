@@ -24,6 +24,45 @@ function play(seed, mins) {
   return { sim, at };
 }
 
+const at = (sim, hour) => { sim.s.time = 1200 * 9 + ((hour + 6) % 24) * HOUR; };
+test('the crew works from five until midnight, you never stop', () => {
+  const sim = make(1, STAFF), s = sim.s; s.crew = [hand(80, 'sorter'), hand(81, 'warehouse'), hand(82, 'loader')]; at(sim, 23.9); box(sim, 'S', 'strip', 1, 1);
+  assert.ok(sim.onShift); const p = sim.chore(s.crew.find(m => m.role === 'sorter').id, 'sorter'); assert.ok(p); sim.release(p);
+  at(sim, 0); assert.ok(!sim.onShift); assert.equal(sim.duty, 'floor');
+  for (const m of s.crew) assert.equal(sim.chore(m.id, m.role), null);
+  const q = sim.chore('you', 'floor'); assert.ok(q); sim.release(q);
+  s.rooms[0] = 'dispatch'; s.crew.push({ id: 90, name: 'o', role: 'operator', trait: 'steady', skill: 3, mood: 80, wage: 50 }); assert.ok(!sim.running); at(sim, 5); assert.ok(sim.onShift && sim.running);
+  const seen = []; sim.emit = (type, e) => seen.push([type, e?.on]); at(sim, 23.999); sim.tick(1); sim.tick(1); at(sim, 4.999); sim.tick(1); sim.tick(1); assert.deepEqual(seen.filter(([t]) => t === 'shift'), [['shift', false], ['shift', true]]);
+});
+
+test('a manager signs nothing while a box is late', () => {
+  const sim = make(1, STAFF), s = sim.s; at(sim, 10); s.crew.push({ id: 91, name: 'm', role: 'manager', trait: 'steady', skill: 3, mood: 80, wage: 500 }); s.set.sign = true;
+  s.offers = [{ id: 99, client: 'x', items: [{ size: 'S', d: 'strip', x: 1, y: 1, kg: 5, pay: 60 }], pay: 60, svc: 'same', ttl: 99 }];
+  const p = box(sim, 'S', 'strip', 1, 1, { due: s.time - 1 }), go = () => { s.desk = 0; sim.manage(.1); return s.offers.some(o => o.id === 99); };
+  assert.ok(go()); p.due = s.time + 500; assert.ok(!go());
+});
+
+test('standard shipping is the most common job, has three days and pays least', () => {
+  const sim = make(5, STAFF), by = {}; at(sim, 10); assert.ok(sim.dueBy('std') - sim.dueBy('next') === 2 * DAY);
+  for (let k = 0; k < 2000; k++) { at(sim, k % 24); const o = sim.makeOffer(); (by[o.svc] ||= []).push(o); }
+  for (const k of ['rush', 'same', 'next']) assert.ok(by.std.length > 1.5 * by[k].length, k);
+  const each = l => l.filter(o => !o.shady).reduce((n, o) => n + o.pay / o.items.length, 0) / l.length; for (const k of ['rush', 'same', 'next']) assert.ok(each(by.std) < each(by[k]), k);
+});
+
+test('two loads can be on their way to a goods lift, and places on it go to whoever brings theirs first', () => {
+  const sim = depot(), s = sim.s; s.packages.length = 0; for (const v of s.docks.keys()) s.docks[v] = null; sim.hold = () => false; at(sim, 10);
+  s.docks[0] = { id: 1, kind: 'van', state: 'ready', order: null, skip: [] }; const l = Array.from({ length: 9 }, (_, i) => box(sim, 'S', 'strip', 1, 1, { where: 'store', n: i, cell: i, dock: 0 }));
+  assert.deepEqual(l.map((p, i) => sim.claim(p, 'down', 0, i < 4 ? 1 : 2)).filter(Boolean), ['The lift is full']);
+  const [a, b] = [l.slice(0, 4), l.slice(4, 8)]; for (const p of [...a, ...b]) p.job.cart = true; assert.ok(sim.seat(b)); assert.ok(!sim.seat(a)); assert.equal(new Set(b.map(p => p.job.spot)).size, 4); // the second pair of hands was quicker
+  for (const p of b) sim.move(p); assert.ok(!sim.seat(a)); run(sim, 3); assert.ok(sim.seat(a)); // the lift has gone with the first load
+});
+
+test('the lounge always ends up on the floor where the lift stops', () => {
+  const sim = make(1, STAFF), s = sim.s; s.cash = 1e6; s.floors = 2; s.rooms = ['server', 'dispatch', 'office'];
+  assert.ok(sim.setRoom(4, 'lounge')); assert.ok(s.rooms.indexOf('lounge') < 2); assert.deepEqual([...s.rooms].filter(Boolean).sort(), ['dispatch', 'lounge', 'office', 'server']);
+  const d = s.rooms.indexOf('dispatch'); assert.ok(sim.beside(d).some(j => s.rooms[j] === 'server')); // still next to each other
+});
+
 test('heavy contracts stay locked until the equipment is bought', () => {
   const sim = make(1, { cash: 500 }), o = { id: 99, client: 'x', items: [{ size: 'L', d: 'strip', x: 1, y: 1, kg: 50, pay: 60 }], pay: 60, svc: 'same', ttl: 99 };
   sim.s.offers.push(o);
