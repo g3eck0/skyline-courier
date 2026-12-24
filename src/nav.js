@@ -68,7 +68,7 @@ export function* planRig(from, to, solids, rig) {
   if (rigClear(from, to, solids, rig) && effort(from, to) < Math.hypot(to.x - from.x, to.z - from.z) * 1.15 + .8) return [to];
   const pose = n => ({ x: X0 + n % W * C, z: Z1 + Math.floor(n / W) % H2 * C, yaw: Math.floor(n / W / H2) * TURN }), id = (x, z, a) => (a * H2 + z) * W + x, ok = new Map();
   const free = n => { let f = ok.get(n); if (f === undefined) ok.set(n, f = !rigHits(pose(n), solids, rig)); return f; };
-  const near = p => { let best = -1, bd = 1e9; const cx = Math.round((p.x - X0) / C), cz = Math.round((p.z - Z1) / C), ca = Math.round(p.yaw / TURN); for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (let k = -1; k <= 1; k++) { const x = cx + i, z = cz + j; if (x < 0 || z < 0 || x >= W || z >= H2) continue; const n = id(x, z, ((ca + k) % N + N) % N), q = pose(n), d = Math.hypot(q.x - p.x, q.z - p.z) + Math.abs(bend(q.yaw - p.yaw)) * .5; if (d < bd && free(n)) { bd = d; best = n; } } return best; };
+  const near = p => { let best = -1, bd = 1e9; const cx = Math.round((p.x - X0) / C), cz = Math.round((p.z - Z1) / C), ca = Math.round(p.yaw / TURN); for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (let k = -1; k <= 1; k++) { const x = cx + i, z = cz + j; if (x < 0 || z < 0 || x >= W || z >= H2) continue; const n = id(x, z, ((ca + k) % N + N) % N), q = pose(n), d = Math.hypot(q.x - p.x, q.z - p.z) + Math.abs(bend(q.yaw - p.yaw)) * .5; if (d < bd && free(n) && rigClear(p, q, solids, rig)) { bd = d; best = n; } } return best; };
   const s = near(from), g = near(to); if (s < 0 || g < 0) return null;
   const end = pose(g), guess = p => Math.hypot(p.x - end.x, p.z - end.z) + .45 * Math.abs(bend(p.yaw - end.yaw)), cost = new Map([[s, 0]]), prev = new Map(), done = new Set(), heap = [[guess(pose(s)), s]];
   const push = e => { let i = heap.push(e) - 1; while (i) { const u = (i - 1) >> 1; if (heap[u][0] <= e[0]) break; heap[i] = heap[u]; i = u; } heap[i] = e; };
@@ -83,7 +83,7 @@ export function* planRig(from, to, solids, rig) {
     }
     const x = n % W, z = Math.floor(n / W) % H2, a = Math.floor(n / W / H2), p = pose(n), step = m => { if (done.has(m) || !free(m)) return; const c = cost.get(n) + effort(p, pose(m)); if (c < (cost.get(m) ?? 1e9)) { cost.set(m, c); prev.set(m, n); push([c + guess(pose(m)), m]); } };
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i || j) && x + i >= 0 && x + i < W && z + j >= 0 && z + j < H2) step(id(x + i, z + j, a));
-    step(id(x, z, (a + 1) % N)); step(id(x, z, (a + N - 1) % N));
+    for (const k of [1, N - 1]) { const m = id(x, z, (a + k) % N); if (!done.has(m) && free(m) && !rigHits({ ...p, yaw: p.yaw + (k > 1 ? -.5 : .5) * TURN }, solids, rig)) step(m); } // halfway round too: the far end of a load swings wide
   }
   return null;
 }

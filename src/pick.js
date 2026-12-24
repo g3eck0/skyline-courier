@@ -1,9 +1,9 @@
-// What the cursor can land on in the world: boxes, lanes, docks, wall screens, racks and rooms. Each has a volume to click, a row and the floor it's on.
+// What the cursor can land on in the world: boxes, goods lifts, docks, wall screens, racks and rooms. Each has a volume to click, a row and the floor it's on.
 import * as THREE from 'three';
-import { LANE, berth, RACK_AT, CELL_W, HALL, SHELVES, UNITS, floorsOf, roomAt } from './layout.js';
-import { IN, RACKS } from './sim.js';
+import { GOODS, berth, RACK_AT, RACK_D, CELL_W, HALL, SHELVES, UNITS, floorsOf, roomAt } from './layout.js';
+import { RACKS } from './sim.js';
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z), GROUPS = ['board', 'box', 'lane', 'dock', 'rack', 'bay'];
+const V = (x, y, z) => new THREE.Vector3(x, y, z), GROUPS = ['board', 'box', 'lift', 'dock', 'rack', 'bay'];
 /** Rows from the front of the garage to the back, then the wall screens, three rows of racks, the units and the roof. */
 const ROWS = [1.4, -.8, -2.2, -4.1], WALL = ROWS.length, ROOF = 99, rowAt = z => ROWS.reduce((best, r, i) => Math.abs(r - z) < Math.abs(ROWS[best] - z) ? i : best, 0);
 const LONG = { bike: 3, van: 5.7, drone: 2.4, android: 4 };
@@ -12,10 +12,10 @@ export function listItems(sim, boxes) {
   const out = [], n = sim.s.stage;
   const add = (id, row, a, b, f = 0) => { const box = new THREE.Box3(V(...a), V(...b)); out.push({ id, row, f, box, c: box.getCenter(V()) }); };
   add('board:company', WALL, [-6.12, 1.33, -4.98], [-3.58, 2.27, -4.70]); add('board:jobs', WALL, [-3.56, 1.33, -4.98], [-2.24, 2.27, -4.70]);
-  for (const b of boxes.values()) { const q = sim.find(b.id); if (!q || q.where !== 'floor' || q.job || !b.landed || b.by) continue; const [w, h, d] = b.dims, r = Math.max(w, d) / 2 + .05; add('box:' + b.id, rowAt(b.pos.z), [b.pos.x - r, 0, b.pos.z - r], [b.pos.x + r, h + .06, b.pos.z + r]); }
-  for (const i of [...Array(sim.stage.lanes).keys(), ...(sim.stage.store ? [IN] : [])]) add('lane:' + i, rowAt(LANE.z[i]), [LANE.x0 - .1, .05, LANE.z[i] - .64], [LANE.x1 + .1, 1.0, LANE.z[i] + .64]);
+  for (const b of boxes.values()) { const q = sim.find(b.id); if (!q || !['floor', 'bay'].includes(q.where) || q.job || !b.landed || b.by) continue; const [w, h, d] = b.dims, r = Math.max(w, d) / 2 + .05; add('box:' + b.id, rowAt(b.pos.z), [b.pos.x - r, 0, b.pos.z - r], [b.pos.x + r, h + .06, b.pos.z + r]); }
+  if (sim.stage.store) ['up', 'down'].forEach((way, i) => add('lift:' + i, WALL - 1, [GOODS[way].x - .8, .02, GOODS.z - GOODS.d / 2], [GOODS[way].x + .8, 2.5, GOODS.z + GOODS.d / 2]));
   sim.s.docks.forEach((v, i) => { const { x, y, z } = berth(sim, i), roof = sim.pad(i); add('dock:' + i, roof ? ROOF : rowAt(z), [x - .1, y, z - 1.12], [x + (v ? LONG[v.kind] : roof ? 2 : 4.6), y + (v ? (v.kind === 'van' ? 2.65 : 1.9) : .12), z + 1.12], roof ? floorsOf(n) : 0); });
-  if (sim.stage.store) RACKS.forEach((r, i) => { if (r.stage > n) return; const { x, z } = RACK_AT[i]; add('rack:' + i, WALL + 3 - (i >> 1), [x - .6, HALL, z - .55], [x + r.n * CELL_W - .5, HALL + (sim.s.racks[i] ? SHELVES[r.h - 1] + .9 : .1), z + .55], 1); });
+  if (sim.stage.store) RACKS.forEach((r, i) => { if (r.stage > n) return; const { x, z } = RACK_AT[i]; add('rack:' + i, z < -3 ? WALL + 3 : z < 0 ? WALL + 2 : WALL + 1, [x - .6, HALL, z - RACK_D / 2 - .05], [x + r.n * CELL_W - .5, HALL + (sim.s.racks[i] ? SHELVES[r.h - 1] + .7 : .1), z + RACK_D / 2 + .05], 1); });
   if (n) for (let i = 0; i < sim.stage.rooms; i++) { const { x, y, f } = roomAt(i); add('bay:' + i, WALL + 2 + f, [x - 2.25, y + .08, -4.3], [x + 2.25, y + 1.05, 1.55], f); }
   return out;
 }
@@ -27,7 +27,7 @@ export function steer(items, from, dx, dy, x = from.c.x) {
   const next = Math.min(...beyond.map(i => Math.abs(i.row - from.row)));
   return beyond.filter(i => Math.abs(i.row - from.row) === next).reduce((a, b) => Math.abs(b.c.x - x) < Math.abs(a.c.x - x) ? b : a);
 }
-/** First item of the next group along: boxes, lanes, docks and so on. */
+/** First item of the next group along: boxes, lifts, docks and so on. */
 export function jump(items, id, d) {
   const g = GROUPS.filter(t => items.some(i => i.id.startsWith(t))), i = g.indexOf(id?.split(':')[0]);
   return items.find(q => q.id.startsWith(g[(i + d + g.length) % g.length]));

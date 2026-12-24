@@ -1,5 +1,5 @@
 // A cursor in the world, one pop-up menu, and the ways to drive them: mouse, touch, keys, gamepad.
-import { SIZES, EQUIP, DISTRICTS, CARRIERS, STAGES, ROOMS, UPGRADES, TRAITS, AWARDS, JOBS, GRADES, SHIFT, MIN, OFFICE, SERVICES, RACKS, CELLS, IN, grade, volume, fits, holds } from './sim.js';
+import { SIZES, EQUIP, DISTRICTS, CARRIERS, STAGES, ROOMS, UPGRADES, TRAITS, AWARDS, JOBS, GRADES, SHIFT, MIN, OFFICE, SERVICES, RACKS, CELLS, grade, volume, OPEN, CLOSE } from './sim.js';
 import { UNITS, floorsOf } from './layout.js';
 import { steer, jump } from './pick.js';
 import { settings, choose } from './settings.js';
@@ -13,8 +13,8 @@ const btn = (act, label, { go, off, why } = {}) => `<button class="btn ${go ? 'g
 
 export function createUI(sim, stage, view, sound, sys, pick) {
   const s = sim.s, html = {};
-  // sel: id of the item under the cursor. open: its menu is up. tab: a management page is up. column: where across the building the cursor last was, so going up and down doesn't drift. beside: the item the menu last chose its side for
-  let tab = null, sel = null, open = false, slot = -1, pad = false, quote, column = 0, beside = null, items = [], leave = null, pressed = null;
+  // sel: id of the item under the cursor. open: its menu is up. tab: a management page is up. column: where across the building the cursor last was, so going up and down doesn't drift. beside: the item the menu last chose its side for. picking: a dock's menu shows its single boxes. ruling: the dock whose automation is being set up
+  let tab = null, sel = null, open = false, slot = -1, pad = false, picking = false, ruling = -1, column = 0, beside = null, items = [], leave = null, pressed = null;
   const put = (el, h) => { // only touch the page when something changed, and keep focus where it was
     if (html[el.id] === h || pressed && el.contains(pressed)) return; // a button redrawn under a finger would lose the tap
     const a = document.activeElement, act = el.contains(a) && a.dataset.act, top = el.scrollTop;
@@ -24,16 +24,14 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   const toast = (text, tone = 'cyan') => { const e = document.createElement('div'); e.className = 'toast'; e.style.setProperty('--t', `var(--${tone})`); e.textContent = text; $('toasts').append(e); while ($('toasts').children.length > 2) $('toasts').firstChild.remove(); setTimeout(() => e.remove(), 3400); };
   const rank = m => `<span>${GRADES[grade(m)][0]} ${JOBS[m.role].one.toLowerCase()}${m.role === m.knack ? '' : ', <span class="amber">learning</span>'}</span>`;
   /** What you are doing right now. */
-  const DUTY = { floor: 'Sorting and loading, until you hire people for it', sorter: 'Sorting', loader: 'Loading', driver: 'Waiting for a vehicle to drive', hand: 'Waiting for your orders', operator: 'Running the automation desk', sales: 'Finding contracts', manager: 'Managing', lead: 'Upstairs in your office. Every job is covered' };
+  const DUTY = { floor: 'Moving boxes, until you hire people for it', sorter: 'Sorting', warehouse: 'Putting boxes in the racks', loader: 'Loading', driver: 'Waiting for a vehicle to drive', hand: 'Waiting for your orders', operator: 'Running the automation desk', sales: 'Finding contracts', manager: 'Managing', lead: 'Upstairs in your office. Every job is covered' };
   const SELF = { auto: 'Whatever needs doing', hand: 'Only what I tell you' }, ownJob = () => SELF[s.boss] || JOBS[s.boss].name;
   const bossCard = () => `<div class="card boss"><div class="row"><b>You</b><span class="tag">The boss</span></div><p>${sim.away ? 'Out on a delivery' : DUTY[sim.duty]}.</p>${s.stage ? btn('boss', `Your job: ${ownJob().replace(/^./, c => c.toLowerCase())}`) : ''}</div>`;
   // the automation desk unlocks these, you set them up, and they only run while someone is at the desk
-  const lanesNow = () => [...Array(sim.stage.lanes).keys()], hasDesk = () => s.rooms.includes('dispatch');
-  const LOADS = { best: 'the fullest lane', all: 'all lanes' }, CALLS = c => !c ? 'nothing' : c === 'best' ? 'best value' : CARRIERS[c].name.toLowerCase(), SENDS = { ask: 'when I say so', full: 'when full', empty: 'when full or out of boxes' };
-  const autoRow = n => { const r = sim.rule(n); return `<div class="acts">${btn('auto:load:' + n, `Auto-load: ${LOADS[r.load] || 'off'}`)}${!r.load || sim.home(n) ? '' : btn('auto:call:' + n, `Auto-hire: ${CALLS(r.call)}`)}${btn('auto:send:' + n, `Auto-send: ${SENDS[r.send]}`)}</div>`; };
+  const hasDesk = () => s.rooms.includes('dispatch'), CALLS = c => !c ? 'nothing' : c === 'best' ? 'the best value' : `a ${CARRIERS[c].name.toLowerCase()}`;
   const stat = (name, v) => `<div class="row line"><span>${name}</span><b>${v}</b></div>`;
   const deskState = () => { const op = sim.crew('operator')[0]; return sim.running ? `<span class="good">Running.</span> ${op ? `${esc(op.name)} is` : 'You are'} at the desk.` : `<span class="bad">Stopped.</span> ${sim.duty === 'operator' ? 'You’re on your way to the desk.' : 'Nobody is at the automation desk.'}`; };
-  const dockAuto = n => !s.stage ? '' : hasDesk() ? `<div class="acts">${btn('board:auto', `Automation: ${sim.rule(n).load ? sim.running ? 'on' : 'stopped' : 'off'}`)}</div>` : '';
+  const dockAuto = n => !s.stage ? '' : hasDesk() ? `<div class="acts">${btn('rules:' + n, `Automation: ${sim.rule(n).on ? sim.running ? 'on' : 'stopped' : 'off'}`)}</div>` : '';
   const pk = i => `<span class="pk ${i.size}" style="--c:${D[i.d].color}" title="${SIZES[i.size].name}, ${i.kg} kg, ${D[i.d].name}">${D[i.d].tag}</span>`;
 
   function gain(w) { const e = document.createElement('div'); e.innerHTML = `+${money(w.price)}${w.tip ? ` <b>+${money(w.tip)} tip</b>` : ''}`; $('gains').prepend(e); while ($('gains').children.length > 4) $('gains').lastChild.remove(); setTimeout(() => e.remove(), 1900); }
@@ -67,7 +65,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
       const c = CARRIERS[f.kind], m = s.crew.find(m => m.id === f.driver), spare = s.crew.filter(q => q.role === 'driver' && q.id !== f.driver), drives = sim.driverOf(f, f.bay) === 'you';
       return `<div class="card"><div class="row"><b>${c.own}</b><span class="${f.busy ? 'amber' : 'good'}">${f.busy ? `Back in ${mins(sim.backIn(f))}` : sim.dockName(f.bay)}</span></div><p class="dim">${!c.driver ? 'Drives itself' : m ? `${esc(m.name)}, ${GRADES[grade(m)][0].toLowerCase()}` : f.busy || drives ? '<span class="amber">You drive it yourself</span>' : '<span class="bad">Needs a driver</span>'}. ${Math.round(f.km)} km done</p>${f.busy ? '' : `<div class="row">${c.driver ? spare.slice(0, 2).map(q => btn(`assign:${f.id}:${q.id}`, `Give to ${esc(q.name.split(' ')[0])}`)).join('') : ''}${btn('sell:' + f.id, `Sell for ${money(c.price / 2)}`)}</div>`}</div>`;
     }).join('') + '<h3>For sale</h3>' + Object.entries(CARRIERS).map(([k, c]) => { const no = sim.cantBuy(k); return `<div class="card ${s.stage < c.stage ? 'off' : ''}"><div class="row"><b>${c.own}</b><b>${money(c.price)}</b></div><p class="dim">Holds ${c.cap}, up to ${SIZES[c.max].name.toLowerCase()} size. ${c.text}</p>${btn('buy:' + k, no || 'Buy', { off: !!no })}</div>`; }).join('')],
-    auto: ['Auto', () => '<h2>Automation</h2>' + automation()],
+    auto: ['Auto', () => ruling >= 0 && hasDesk() ? rulePage(ruling) : '<h2>Automation</h2>' + automation()],
     build: ['Build', () => {
       if (slot >= 0) { const now = ROOMS[s.rooms[slot]]; return `<h2>${now ? `Replace the ${now.name.toLowerCase()}` : 'Build a unit'}</h2><div class="acts">${btn('board:build', 'Back')}</div>` + Object.entries(ROOMS).filter(([k]) => k !== s.rooms[slot] && k !== 'office').map(([k, r]) => { const have = s.rooms.includes(k); return `<div class="card ${have ? 'off' : ''}"><div class="row"><b>${r.name}</b><b>${money(r.cost)}</b></div><p class="dim">${r.text}</p>${btn(`room:${slot}:${k}`, have ? 'Already built' : now ? 'Replace with this' : 'Build here', { go: !have && s.cash >= r.cost, off: have || s.cash < r.cost })}</div>`; }).join(''); }
       const next = STAGES[s.stage + 1], no = sim.cantGrow();
@@ -90,7 +88,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   const floors = () => { const n = floorsOf(s.stage), top = sim.stage.pads ? n : n - 1, at = Math.min(stage.view, top); if (n < 2) return ''; const go = (f, way, path) => `<button data-act="floor:${f}" aria-label="${way}${f < 0 || f > top ? '' : `, ${floorName(f)}`}" ${f < 0 || f > top ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="${path}"/></svg></button>`; return `${go(at + 1, 'Up', 'M5 15l7-7 7 7')}<span aria-live="polite">${floorName(at)}</span>${go(at - 1, 'Down', 'M5 9l7 7 7-7')}`; };
 
   // ------------------------------------------------------------ what's selected
-  const laneList = n => sim.at('lane', n), split = id => { const [t, n] = (id || '').split(':'); return { t, n: t === 'board' ? n : +n }; };
+  const split = id => { const [t, n] = (id || '').split(':'); return { t, n: t === 'board' ? n : +n }; };
   const box = () => { const q = split(sel); return q.t === 'box' && sim.find(q.n); }, popup = () => !!tab || open;
   const mins = secs => { const m = Math.round(secs * MIN); return m < 95 ? `${m} min` : `${(m / 60).toFixed(1)} h`; }, dots = list => list.map(p => `<i class="dot" style="--c:${D[p.d].color}" title="${D[p.d].name}"></i>`).join('');
   const loose = () => sim.at('floor').filter(p => !p.job && stage.boxes.get(p.id)?.landed);
@@ -108,88 +106,120 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   /** Time to a deadline, in the game's hours. */
   const left = due => { const m = (due - s.time) * MIN; return m < 0 ? 'Late' : m < 95 ? `${Math.max(5, Math.round(m / 5) * 5)} min` : `${Math.round(m / 60)} h`; };
   const svc = o => `<span class="svc ${o.svc}">${SERVICES[o.svc].name}</span>${o.cold ? ' <span class="svc cold">Cold</span>' : ''}`, tip = o => o.pay * sim.rate() * (o.cold ? .8 : SERVICES[o.svc].tip) * sim.tipRate();
-  /** What's in the racks, by district, each with the lane it would come down to. */
+  /** What's in the racks, by zone, each with a dock it could leave from. */
   function storage(cold) {
-    const list = sim.stock(cold), room = CELLS.filter(c => s.racks[c.bay] && (cold === undefined || !!RACKS[c.bay].cold === cold)).length, used = sim.at('store').filter(p => cold === undefined || !!RACKS[CELLS[p.n].bay].cold === cold), called = used.filter(p => p.out != null).length;
-    return `<div class="row"><span>${used.length} of ${room} places used</span>${called ? `<b>${called} coming down</b>` : ''}</div><div class="bar good"><i style="width:${room ? used.length / room * 100 : 0}%"></i></div>` + (list.length ? `<div class="acts">${list.map(g => { const n = sim.laneFor(g.d); return `<button class="btn row" data-act="fetch:${g.d}:${cold === undefined ? '' : +cold}" ${n === undefined ? 'disabled' : ''}><span>${dots([g.list[0]])} ${D[g.d].name}<br><small>${g.list.length} box${g.list.length > 1 ? 'es' : ''}, ${left(g.due)}</small></span><span>${n === undefined ? 'No free lane' : `To lane ${n + 1}`}</span></button>`; }).join('')}</div>` : '<p class="dim">Next-day and heavy boxes wait here, and come down in time by themselves.</p>');
+    const list = sim.stock(cold), room = CELLS.filter(c => s.racks[c.bay] && (cold === undefined || !!RACKS[c.bay].cold === cold)).length, used = list.reduce((a, g) => a + g.list.length, 0), n = bays().find(i => !s.docks[i] && !sim.home(i));
+    return `<div class="row"><span>${used} of ${room} places used</span></div><div class="bar good"><i style="width:${room ? used / room * 100 : 0}%"></i></div>` + (list.length ? `<div class="acts">${list.map(g => { const free = g.list.filter(p => p.dock === undefined).length; return `<button class="btn row" data-act="ship:${n}:${g.d}" ${n === undefined || !free ? 'disabled' : ''}><span>${dots([g.list[0]])} ${D[g.d].name}<br><small>${n_(g.list.length, 'box', 'boxes')}, ${left(g.due)}</small></span><span>${!free ? 'All on a list' : n === undefined ? 'No free dock' : 'Ship'}</span></button>`; }).join('')}</div>` : '<p class="dim">Sorted boxes wait here, each zone together, until a vehicle is ordered to take them.</p>');
   }
   const short = v => kinds(v).replace(/^Your /, '').toLowerCase();
   const kinds = v => (v.owned ? CARRIERS[v.kind].own : CARRIERS[v.kind].name.replace(' courier', ''));
   /** Vehicles that loaded what they could and are waiting for a word from you. */
   const waits = () => s.docks.map((v, n) => ({ v, n, why: sim.waiting(n) })).filter(w => w.why && !sim.handled(w.n, w.why));
-  const waitList = () => waits().map(({ v, n, why }, i) => `<button data-act="send:${n}"><span><b>${kinds(v)}, ${sim.dockName(n).toLowerCase()}</b>${why === 'full' ? 'Full' : why === 'rush' ? 'Rush boxes aboard' : `${typeof v.lane === 'number' ? `Lane ${v.lane + 1} is` : 'Lanes are'} empty, ${volume(sim.at('dock', n))} of ${CARRIERS[v.kind].cap} full`}</span><em>Send now</em>${i ? '' : '<kbd class="onpad">Select</kbd><kbd class="onkeys">X</kbd>'}</button>`).join('');
+  const waitList = () => waits().map(({ v, n, why }, i) => `<button data-act="send:${n}"><span><b>${kinds(v)}, ${sim.dockName(n).toLowerCase()}</b>${why === 'full' ? 'Full' : `${why === 'rush' ? 'Rush boxes aboard' : 'All loaded'}, ${volume(sim.at('dock', n))} of ${CARRIERS[v.kind].cap} full`}</span><em>Send now</em>${i ? '' : '<kbd class="onpad">Select</kbd><kbd class="onkeys">X</kbd>'}</button>`).join('');
   const time = () => `${String(Math.floor(sim.hour)).padStart(2, '0')}:${String(Math.floor(sim.hour % 1 * 6) * 10).padStart(2, '0')}`;
   /** Where A goes when nothing is selected: the next useful thing to do. */
   function nextUp() {
-    const f = loose(), ready = s.docks.findIndex((v, n) => v && !sim.cantSend(n)), lane = [...Array(sim.stage.lanes).keys()].find(n => laneList(n).some(p => !p.job));
-    if (f.length) return 'box:' + f[0].id;
-    const v = s.docks.findIndex(Boolean), free = s.docks.findIndex((v, i) => !v && !sim.home(i));
-    return ready >= 0 ? 'dock:' + ready : lane !== undefined && v >= 0 ? 'dock:' + v : lane !== undefined && free >= 0 ? 'dock:' + free : 'board:jobs';
+    const ready = s.docks.findIndex((v, n) => v && !sim.cantSend(n) && !sim.rest(n).length), idle = s.packages.some(p => p.dock === undefined && p.where !== 'dock' && p.where !== 'trip'), free = s.docks.findIndex((v, n) => v ? v.state === 'ready' && !v.order && !sim.at('dock', n).length : !sim.home(n) && !sim.pad(n));
+    return ready >= 0 ? 'dock:' + ready : idle && free >= 0 ? 'dock:' + free : 'board:jobs';
   }
   function hintText() {
     if (stage.haul || stage.hauls.length) return 'Delivery coming in. Mind your feet.';
-    const f = loose(), v = s.docks.find(Boolean);
-    if (!s.contracts.length && !sim.at('floor').length) return 'Open Contracts and accept a job.';
-    if (f.length) return s.delivered < 6 ? 'Pick a box and choose a lane. Keep each district in its own lane.' : '';
-    if (s.delivered >= 6) return '';
-    if (!v && !sim.at('lane').length) return stage.working ? '' : s.trips.length ? 'On the road. Take another contract while you wait.' : '';
-    return !v ? 'All sorted. Open a dock and call a vehicle.' : v.state !== 'ready' ? 'Courier on the way.' : v.lane == null ? 'Open the dock and choose what to load.' : '';
+    const v = s.docks.find(Boolean), here = s.packages.some(p => p.where !== 'trip');
+    if (!here && !s.contracts.length) return 'Open Contracts and accept a job.';
+    if (s.delivered >= 6 || !here) return '';
+    return !v ? 'Open the dock, choose what to send and hire a vehicle.' : v.state !== 'ready' ? 'Courier on the way.' : !v.order ? 'Open the dock and choose what to load.' : s.docks.some((v, n) => sim.waiting(n)) ? 'Loaded. Send it off.' : '';
   }
   /** One line saying what the cursor is on. */
   function caption() {
     const { t, n } = split(sel), p = box(), v = t === 'dock' && s.docks[n];
     if (t === 'box' && p) return `<b>${SIZES[p.size].name}</b> ${dots([p])} ${D[p.d].name}, ${price(one(p))}, ${left(p.due)}`;
-    if (t === 'lane' && n === IN) return `<b>Storage</b> ${sim.at('store').length} boxes in the racks`;
+    if (t === 'lift') return `<b>${n ? 'Lift down' : 'Lift up'}</b> ${n_(sim.at(n ? 'down' : 'up').length, 'box', 'boxes')}`;
     if (t === 'rack') return `<b>${RACKS[n].name}</b> ${s.racks[n] ? `${sim.at('store').filter(p => CELLS[p.n].bay === n).length} of ${RACKS[n].n * RACKS[n].h} full` : `not built, ${money(RACKS[n].cost)}`}`;
-    if (t === 'lane') return `<b>Lane ${n + 1}</b> ${dots(laneList(n)) || 'empty'}`;
     if (t === 'dock') return v ? `<b>${CARRIERS[v.kind].name}</b> ${v.state === 'ready' ? `${volume(sim.at('dock', n))} of ${CARRIERS[v.kind].cap} full` : 'arriving'}` : `<b>${sim.dockName(n)}</b> ${sim.home(n)?.busy ? `back in ${mins(sim.backIn(sim.home(n)))}` : 'empty'}`;
     if (t === 'bay') return `<b>${s.rooms[n] ? ROOMS[s.rooms[n]].name : 'Empty unit'}</b>`;
     if (t === 'board') return `<b>${n === 'jobs' ? 'Contracts' : 'Company'}</b>`;
     return '';
   }
-  const automation = () => !hasDesk() ? `<p class="dim">Build an automation desk in one of your units. Then each dock can load, hire and send by itself, the way you set it up.</p>${s.stage ? `<div class="acts">${btn('board:build', 'Choose a unit', { go: true })}</div>` : ''}`
-      : `<p>${deskState()}</p>${sim.crew('operator').length ? '' : `<p class="dim">Hire an operator to keep it running without you.</p><div class="acts">${btn('board:crew', 'Find an operator')}</div>`}` + s.docks.map((v, n) => `<h3>${sim.dockName(n)}${sim.home(n) ? ` <span class="dim">${CARRIERS[sim.home(n).kind].own.toLowerCase()}</span>` : ''}</h3>${autoRow(n)}`).join('');
+  const automation = () => !hasDesk() ? `<p class="dim">Build an automation desk in one of your units. Then each dock can have a standing order, hire for it and send by itself.</p>${s.stage ? `<div class="acts">${btn('board:build', 'Choose a unit', { go: true })}</div>` : ''}`
+      : `<p>${deskState()}</p>${sim.crew('operator').length ? '' : `<p class="dim">Hire an operator to keep it running without you.</p><div class="acts">${btn('board:crew', 'Find an operator')}</div>`}` + `<div class="acts">${s.docks.map((v, n) => `<button class="btn row" data-act="rules:${n}"><span>${sim.dockName(n)}${sim.home(n) ? `, ${CARRIERS[sim.home(n).kind].own.toLowerCase()}` : ''}<br><small>${ruleText(n)}</small></span><span>Set up</span></button>`).join('')}</div>`;
   /** What each unit shows when you open it: how it's doing and what you can do there. Building is in the Build page. */
   const UNIT = {
-    office: () => `<p class="dim">${s.upstairs ? 'You’re at your desk: contracts pay 5% more, offers come faster and the floor works quicker.' : sim.staffed ? 'You go up when nothing needs you elsewhere.' : 'Hire a sorter and a loader, and you can work up here.'}</p>${bossCard()}${stat('Contracts pay', `+${Math.round(sim.rate() * 100 - 100)}%`)}${stat('Contracts on offer', `${s.offers.length} of ${sim.board}`)}<div class="acts">${btn('set:sign', s.set.sign ? 'Manager: signs contracts' : 'Manager: leaves contracts to you')}</div><h3>Desks</h3>${[...sim.crew('sales'), ...sim.crew('manager')].map(m => `<div class="row line"><span>${esc(m.name)}</span>${rank(m)}</div>`).join('') || '<p class="dim">Sales reps and managers work here too.</p>'}`,
+    office: () => `<p class="dim">${s.upstairs ? 'You’re at your desk: contracts pay 5% more, offers come faster and the floor works quicker.' : sim.staffed ? 'You go up when nothing needs you elsewhere.' : 'Hire a sorter, a warehouse worker and a loader, and you can work up here.'}</p>${bossCard()}${stat('Contracts pay', `+${Math.round(sim.rate() * 100 - 100)}%`)}${stat('Contracts on offer', `${s.offers.length} of ${sim.board}`)}<div class="acts">${btn('set:sign', s.set.sign ? 'Manager: signs contracts' : 'Manager: leaves contracts to you')}</div><h3>Desks</h3>${[...sim.crew('sales'), ...sim.crew('manager')].map(m => `<div class="row line"><span>${esc(m.name)}</span>${rank(m)}</div>`).join('') || '<p class="dim">Sales reps and managers work here too.</p>'}`,
     dispatch: n => automation() + `<h3>Speed</h3>${stat('Server room next door', sim.beside(n).some(i => s.rooms[i] === 'server') ? 'Yes, twice as quick' : 'No')}`,
     server: () => `<p class="dim">${ROOMS.server.text}</p>${stat('Trips on the road', s.trips.length)}${stat('Boxes on the road', sim.at('trip').length)}`,
     lounge: () => { const fair = s.crew.reduce((a, m) => a + sim.ask(m), 0), full = s.crew.reduce((a, m) => a + JOBS[m.role].pay[grade(m)], 0); return `<p class="dim">${ROOMS.lounge.text}</p>${stat('Staff', `${s.crew.length} of ${sim.places}`)}${s.crew.length ? stat('Average mood', `${Math.round(s.crew.reduce((a, m) => a + m.mood, 0) / s.crew.length)}%`) + stat('Fair pay for everyone', `${money(fair)} a shift`) + stat('Without the lounge', `${money(full)} a shift`) : ''}<div class="acts">${btn('board:crew', 'See the crew', { go: true })}</div>`; },
     workshop: () => `<p class="dim">${ROOMS.workshop.text}</p>${s.fleet.map(f => stat(`${CARRIERS[f.kind].own}, ${Math.round(f.km)} km`, f.busy ? `Back in ${mins(sim.backIn(f))}` : sim.dockName(f.bay))).join('') || '<p>You don’t own any vehicles yet.</p>'}<div class="acts">${btn('board:fleet', s.fleet.length ? 'Manage vehicles' : 'Buy a vehicle', { go: true })}</div>`,
   };
+  // ------------------------------------------------------------ orders for vehicles
+  const WHAT = { rush: ['Priority', 'rush boxes only'], same: ['Same day', 'everything due today'], all: ['All', 'most urgent first'] }, TOPS = o => o.what === 'all' ? [null, 'any'] : [null, 'zone', 'any'], TOP = { zone: 'same zones', any: 'any zone' };
+  const draft = {}, bays = () => [...s.docks.keys()].filter(n => !sim.pad(n));
+  /** The order being shown for a dock: the one its vehicle has, else what you've put together so far, else a suggestion. */
+  const orderOf = n => sim.slot(n)?.order || draft[n] || sim.suggest(n);
+  const n_ = (k, one, many = one + 's') => `${k} ${k === 1 ? one : many}`;
+  /** Buttons for what, which zones and what to do with spare room. key goes in front of each action: which dock, or which dock's standing order. */
+  function chooser(key, o, count) {
+    const tops = TOPS(o);
+    return `<div class="plan three">${Object.entries(WHAT).map(([k, [name, text]]) => `<button class="btn ${o.what === k ? 'on' : ''}" aria-pressed="${o.what === k}" data-act="what:${key}:${k}">${name}<br><small>${count ? n_(count({ ...o, what: k, top: null }).length, 'box', 'boxes') : text}</small></button>`).join('')}</div><div class="plan">${sim.zones.map(d => `<button class="btn ${o.zones.includes(d) ? 'on' : ''}" aria-pressed="${o.zones.includes(d)}" data-act="zone:${key}:${d}"><i class="dot" style="--c:${D[d].color}"></i>${D[d].name}${count ? ` <small>${count({ ...o, zones: [d], top: null }).length}</small>` : ''}</button>`).join('')}<button class="btn top" data-act="top:${key}">Spare room: ${tops.includes(o.top) && TOP[o.top] || 'leave empty'}</button></div>`;
+  }
+  /** The next order after one of its buttons is pressed, or null when that can't be. */
+  function changed(o, k, v) {
+    if (k === 'zone') { const zones = o.zones.includes(v) ? o.zones.filter(d => d !== v) : [...o.zones, v]; return zones.length ? { ...o, zones } : null; }
+    const next = k === 'what' ? { ...o, what: v } : { ...o, top: TOPS(o)[(TOPS(o).indexOf(o.top) + 1) % TOPS(o).length] }; if (!TOPS(next).includes(next.top)) next.top = null; return next;
+  }
+  /** Where a box is on its way to a vehicle. */
+  const whereIs = p => p.where === 'dock' ? p.off ? 'coming off' : 'aboard' : p.job?.to === 'dock' ? 'being loaded' : p.where === 'floor' ? 'on the floor' : p.where === 'bay' ? 'on the floor bay' : p.where === 'store' ? p.job ? 'being picked' : 'in the racks' : 'in the lift';
+  const boxRow = (p, act, word, no) => `<button class="btn row" data-act="${act}:${p.id}" ${no ? 'disabled' : ''}><span>${dots([p])} ${SIZES[p.size].name}, ${D[p.d].name}<br><small>${svcName(p)}, ${left(p.due)}, ${whereIs(p)}</small></span><span>${no ? `<small>${no}</small>` : word}</span></button>`;
+  const svcName = p => SERVICES[p.svc].short;
+  /** The page for changing single boxes on a vehicle's list. */
+  function boxPage(n) {
+    const v = sim.slot(n), on = sim.tour(sim.meant(n)), rest = s.packages.filter(p => p.where !== 'trip' && !on.includes(p) && !(p.where === 'dock' && p.n !== n)).sort((a, b) => a.due - b.due), may = rest.filter(p => !sim.cantAdd(n, p));
+    return `<h2>${kinds(v)}</h2><p>${volume(on)} of ${CARRIERS[v.kind].cap} spoken for</p><div class="acts">${btn('boxes:' + n, 'Back')}</div><h3>On the list</h3><div class="acts">${on.map(p => boxRow(p, 'less:' + n, 'Take off', sim.cantRemove(n, p))).join('') || '<p class="dim">Nothing yet.</p>'}</div><h3>Can be added</h3><div class="acts">${may.slice(0, 20).map(p => boxRow(p, 'add:' + n, p.dock === undefined ? 'Add' : 'Move here')).join('') || `<p class="dim">${rest.length ? 'Nothing else fits.' : 'No other boxes here.'}</p>`}${may.length > 20 ? `<p class="dim">and ${may.length - 20} more, later ones</p>` : ''}</div>`;
+  }
+  function dockMenu(n) {
+    const v = s.docks[n], mine = sim.home(n), o = orderOf(n), count = q => sim.pool(q, n);
+    if (picking && sim.slot(n)) return boxPage(n);
+    if (!v && mine) {
+      const plan = sim.slot(n), list = plan ? sim.meant(n) : [];
+      return `<h2>${sim.dockName(n)}</h2><p>Your ${short({ owned: true, kind: mine.kind })} is ${mine.busy ? `out, back in <b>${mins(sim.backIn(mine))}</b>` : 'on its way in'}. ${plan ? `<b>${n_(list.length, 'box', 'boxes')}</b> will be ready for it.` : 'Choose its next load now and the crew gets it ready.'}</p>${chooser(n, o, count)}<div class="acts">${plan ? btn('boxes:' + n, 'Change single boxes') + btn('give:' + n + ':off', 'Cancel this order') : btn('give:' + n, 'Get this ready', { go: true })}</div>${dockAuto(n)}`;
+    }
+    if (!v) {
+      const all = sim.pool(o, n), best = all.length && sim.advise(o, n);
+      return `<h2>${sim.dockName(n)}</h2>${chooser(n, o, count)}<p class="plan-label">${all.length ? `Vehicle for ${n_(all.length, 'box', 'boxes')}` : 'Nothing like that is waiting'}</p><div class="quote">${sim.options().filter(q => sim.berths(q.kind).includes(n)).map(({ kind }) => {
+        const c = CARRIERS[kind], no = sim.cantCall(kind), q = sim.quote(kind, o, n);
+        return `<button data-act="call:${kind}:${n}" class="${best && best.kind === kind ? 'best' : ''}" ${no ? 'disabled' : ''}><b>${c.name}</b>${no ? `<span class="bad">${no}</span>` : q.load.length ? `${money(q.cost)}, takes ${q.left ? `${q.load.length} of ${q.load.length + q.left}` : q.load.length > 1 ? `all ${q.load.length}` : 'it'}<br><span class="dim">${q.vol} of ${c.cap} full, ${mins(q.secs)}</span><br><span class="${q.extra > 0 ? 'good' : q.extra < 0 ? 'amber' : 'dim'}">${q.extra > 0 ? 'early' : q.extra < 0 ? `late, -${money(-q.extra)}` : 'on time'}</span>` : all.length ? '<span class="bad">Too small for these</span>' : `<span class="dim">Holds ${c.cap}, from ${money(c.fee)}</span>`}</button>`;
+      }).join('')}</div>${dockAuto(n)}`;
+    }
+    const c = CARRIERS[v.kind], aboard = sim.at('dock', n), used = volume(aboard), list = sim.tour(sim.meant(n)), rest = sim.rest(n), no = sim.cantSend(n), r = list.length && sim.route(v.kind, list, v), drv = v.driver === 'you' ? 'You drive' : s.crew.find(m => m.id === v.driver)?.name;
+    return `<h2>${v.owned ? c.own : c.name}</h2><div class="row"><span>${drv ? esc(drv) : sim.dockName(n)}</span><b>${used} of ${c.cap} full${rest.length ? `, ${rest.length} to move` : ''}</b></div><div class="bar good"><i style="width:${used / c.cap * 100}%"></i></div>
+      ${r ? `<p>${dots(list)} ${r.km.toFixed(1)} km, ${mins(r.secs)}, costs <b>${money(r.cost)}</b></p>` : `<p class="dim">${v.state === 'ready' ? v.order ? 'Nothing here for this order.' : c.text : 'On its way.'}</p>`}
+      <div class="acts two">${btn('send:' + n, 'Send now', { go: !no, off: !!no, why: v.state === 'ready' && no ? no : !no && rest.length ? `${rest.length} still to come` : '' })}${btn('boxes:' + n, 'Change single boxes')}</div>
+      ${chooser(n, o, count)}<div class="acts">${v.order ? btn(`give:${n}:off`, 'Load nothing more') : btn('give:' + n, 'Load this', { go: !list.length })}${aboard.length || v.owned || sim.s.packages.some(p => p.job?.to === 'dock' && p.job.n === n) ? '' : btn('dismiss:' + n, 'Send away empty')}</div>${dockAuto(n)}`;
+  }
+  /** One dock's rules for the automation desk. */
+  function rulePage(n) {
+    const r = sim.rule(n), own = sim.home(n), tick = (k, name) => `<button class="btn ${r[k] ? 'on' : ''}" aria-pressed="${r[k]}" data-act="when:${n}:${k}">${name}</button>`;
+    return `<h2>${sim.dockName(n)}</h2><p>${deskState()}</p><div class="acts two">${btn('rules', 'All docks')}${btn(`when:${n}:on`, `Standing order: ${r.on ? 'on' : 'off'}`, { go: !r.on })}</div>${chooser('r' + n, r)}${own ? '' : `<div class="acts">${btn('hiring:' + n, `Hire by itself: ${CALLS(r.call)}`)}</div>`}
+      <p class="plan-label">Send it</p><div class="plan">${tick('full', 'When full')}${tick('late', 'Before a box is late')}${tick('empty', 'When all is loaded')}<button class="btn ${r.at === null ? '' : 'on'}" data-act="hour:${n}">${r.at === null ? 'At a set time' : `At ${String(r.at).padStart(2, '0')}:00`}</button></div>`;
+  }
+  const ruleText = n => { const r = sim.rule(n); return !r.on ? 'Off' : `${WHAT[r.what][0]}, ${r.zones.length === sim.zones.length ? 'all zones' : r.zones.map(d => D[d].name).join(', ')}${sim.home(n) ? '' : `. Hires ${CALLS(r.call)}`}`; };
   function menuFor() {
     const { t, n } = split(sel);
     if (t === 'bay') { const k = s.rooms[n]; return k ? `<h2>${ROOMS[k].name}</h2>${UNIT[k](n)}` : `<h2>Empty unit</h2><p class="dim">Nothing here yet.</p><div class="acts">${btn('fit:' + n, 'Open the build menu', { go: true })}</div>`; }
     if (t === 'box') {
-      const p = box(), lanes = [...lanesNow(), ...(sim.stage.store ? [IN] : [])], ok = lanes.filter(i => !sim.cant(p, 'lane', i));
-      const good = sim.keep(p) && ok.includes(IN) ? IN : ok.find(i => laneList(i).length && laneList(i).every(q => q.d === p.d)) ?? ok.find(i => !laneList(i).length) ?? ok[0];
-      return `<h2>${SIZES[p.size].name}</h2><p>${dots([p])} ${D[p.d].name}, <b>${price(one(p))}</b></p><p>${svc(p)} ${left(p.due)}</p><div class="acts two">${lanes.map(i => { const no = sim.cant(p, 'lane', i); return btn(`to:lane:${i}`, i === IN ? 'Storage' : `Lane ${i + 1} ${dots(laneList(i))}`, { off: !!no, go: i === good, why: no || '' }); }).join('')}${s.docks.map((v, i) => { if (!v) return ''; const no = sim.cant(p, 'dock', i); return btn(`to:dock:${i}`, `${kinds(v)}, ${sim.dockName(i).toLowerCase()}`, { off: !!no, why: no || '' }); }).join('')}</div>`;
+      const p = box(), slots = [...s.docks.keys()].filter(i => sim.slot(i)), can = slots.filter(i => !sim.cantAdd(i, p)), up = sim.cant(p, 'up', 0), free = bays().find(i => !s.docks[i] && !sim.home(i));
+      return `<h2>${SIZES[p.size].name}</h2><p>${dots([p])} ${D[p.d].name}, <b>${price(one(p))}</b></p><p>${svc(p)} ${left(p.due)}</p>${p.dock === undefined ? '' : `<p>Going on the ${short(sim.slot(p.dock) || s.docks[p.dock])}, ${sim.dockName(p.dock).toLowerCase()}.</p>`}<div class="acts">${slots.map(i => { const no = sim.cantAdd(i, p); return p.dock === i ? btn(`less:${i}:${p.id}`, 'Take it off the list') : btn(`add:${i}:${p.id}`, `Load on the ${short(sim.slot(i))}, ${sim.dockName(i).toLowerCase()}`, { off: !!no, go: i === can[0] && p.dock === undefined, why: no || '' }); }).join('')}${!sim.stage.store ? '' : btn('to:up:0', 'Take it to the racks', { off: !!up, why: up || '', go: !can.length })}${free === undefined ? '' : btn(`ship:${free}:${p.d}`, 'Hire a vehicle for it', { go: !can.length && !sim.stage.store })}</div>`;
     }
-    if (t === 'dock') {
-      const v = s.docks[n], mine = sim.home(n);
-      if (!v && mine) return `<h2>${sim.dockName(n)}</h2><p>Home of your ${CARRIERS[mine.kind].own.replace(/^Your /, '').toLowerCase()}. ${mine.busy ? `Back in <b>${mins(sim.backIn(mine))}</b>.` : 'On its way in.'}</p>${dockAuto(n)}`;
-      if (!v) { // quotes for the fullest lane, so the right vehicle can be picked before it's called
-        const lanes = lanesNow().filter(i => laneList(i).length).sort((a, b) => volume(laneList(b)) - volume(laneList(a))), l = quote !== undefined && laneList(quote).length ? quote : lanes[0], list = l === undefined ? [] : laneList(l), best = list.length && sim.advise(list, o => sim.berths(o.kind).includes(n));
-        return `<h2>${sim.dockName(n)}</h2><p class="dim">${list.length ? `Hire for lane ${l + 1}, ${list.length} box${list.length > 1 ? 'es' : ''}` : 'Fill a lane first to compare prices'}</p>${lanes.length > 1 ? `<div class="row">${lanes.map(i => btn('quote:' + i, 'Lane ' + (i + 1), { go: i === l })).join('')}</div>` : ''}<div class="quote">${sim.options().filter(o => sim.berths(o.kind).includes(n)).map(o => {
-          const c = CARRIERS[o.kind], no = sim.cantCall(o.kind), load = []; for (const p of list) { if (!fits(o.kind, p.size) || !holds(o.kind, [...load, p])) break; load.push(p); }
-          const r = load.length && sim.route(o.kind, load, o), extra = r && sim.extra(load, r.stops, 15);
-          return `<button data-act="call:${o.kind}:${n}:${l ?? ''}" class="${best && best.kind === o.kind ? 'best' : ''}" ${no ? 'disabled' : ''}><b>${c.name}</b>${no ? `<span class="bad">${no}</span>` : r ? `${money(r.cost)}, takes ${load.length} of ${list.length}<br><span class="dim">${mins(r.secs)}</span>, <span class="${extra > 0 ? 'good' : extra < 0 ? 'amber' : 'dim'}">${extra > 0 ? 'early' : extra < 0 ? `late, -${money(-extra)}` : 'on time'}</span>` : list.length ? '<span class="bad">First box is too big</span>' : `<span class="dim">Holds ${c.cap}, ${money(c.fee)}</span>`}</button>`;
-        }).join('')}</div>${dockAuto(n)}`;
-      }
-      const c = CARRIERS[v.kind], list = sim.drops(n), used = volume(list), no = sim.cantSend(n), r = list.length && sim.route(v.kind, list, v), best = r && sim.best(v.kind, list, v), coming = s.packages.filter(p => p.job?.to === 'dock' && p.job.n === n).length;
-      const drv = v.driver === 'you' ? 'You drive' : s.crew.find(m => m.id === v.driver)?.name, stuck = v.state === 'ready' && !list.length && !coming && sim.full(n);
-      return `<h2>${v.owned ? c.own : c.name}</h2><div class="row"><span>${drv ? esc(drv) : sim.dockName(n)}</span><b>${used} of ${c.cap} full${coming ? `, ${coming} coming` : ''}</b></div><div class="bar good"><i style="width:${used / c.cap * 100}%"></i></div>
-        ${r ? `<p>${dots(list)} ${r.km.toFixed(1)} km, ${mins(r.secs)}, costs <b>${money(r.cost)}</b>${r.cost > best.cost ? ` <span class="amber">(best order ${money(best.cost)})</span>` : ''}</p>` : `<p class="${stuck ? 'bad' : 'dim'}">${stuck ? 'The next box is too big for it.' : v.state === 'ready' ? c.text : 'On its way.'}</p>`}
-        <p class="plan-label">Load from</p><div class="plan">${[...lanesNow(), 'all'].map(l => `<button class="btn ${v.lane === l ? 'on' : ''}" aria-pressed="${v.lane === l}" data-act="order:${n}:${l}">${l === 'all' ? 'All lanes' : `Lane ${l + 1} ${dots(laneList(l))}`}</button>`).join('')}</div><div class="acts">${btn('send:' + n, 'Send now', { go: !no, off: !!no, why: v.state === 'ready' && no ? no : '' })}${v.lane === null ? '' : btn(`order:${n}:off`, 'Stop loading')}${list.length || coming || v.owned ? '' : btn('dismiss:' + n, 'Send away empty')}</div>${dockAuto(n)}`;
-    }
+    if (t === 'dock') return dockMenu(n);
     if (t === 'rack') { const r = RACKS[n], no = sim.cantRack(n); return s.racks[n] ? `<h2>${r.cold ? r.name : 'Racks'}</h2>${storage(!!r.cold)}` : `<h2>${r.name}</h2><p class="dim">Holds ${r.n * r.h} ${r.cold ? 'chilled boxes. Cold boxes keep their tips in here' : 'boxes'}.</p><div class="acts">${btn('shelf:' + n, `Build, ${money(r.cost)}`, { go: !no, off: !!no, why: no || '' })}</div>`; }
-    if (n === IN) return `<h2>Storage</h2>${storage()}`;
-    const list = laneList(n), ds = new Set(list.map(p => p.d));
-    const acts = !list.length ? [] : s.docks.flatMap((v, i) => v ? [[`order:${i}:${n}`, `Load the ${short(v)} at ${sim.dockName(i).toLowerCase()}`, v.lane === n ? 'Loading this lane' : !fits(v.kind, list[0].size) ? 'The first box is too big for it' : '']] : sim.home(i) ? [] : [[`dock:${i}:${n}`, sim.pad(i) ? `Drone to ${sim.dockName(i).toLowerCase()}` : `Hire to dock ${i + 1}`, sim.pad(i) && !fits('drone', list[0].size) ? 'The first box is too big for it' : '']]), go = acts.findIndex(a => !a[2]);
-    return `<h2>Lane ${n + 1}</h2><p>${list.length ? `${dots(list)} ${ds.size > 1 ? '<span class="amber">Mixed districts cost more</span>' : D[list[0].d].name}` : '<span class="dim">Empty. Carry a box here first.</span>'}</p><div class="acts">${acts.map(([a, text, no], i) => btn(a, text, { go: i === go, off: !!no, why: no || '' })).join('')}</div>`;
+    const way = n ? 'down' : 'up', on = sim.at(way), l = s.lifts[way];
+    return `<h2>${n ? 'Lift down' : 'Lift up'}</h2><p>${on.length ? `${dots(on)} ${n_(on.length, 'box', 'boxes')} ${n ? 'going to the docks' : 'going to the racks'}` : `<span class="dim">${n ? 'Brings down what a vehicle has been ordered to take.' : 'Takes sorted boxes up to the racks.'}</span>`}</p><h3>In the racks</h3>${storage()}`;
   }
 
   // ------------------------------------------------------------ actions
+  /** Straight on to the next box, one for the same zone if there is one. */
+  function onward(p) { const next = loose().filter(q => q.dock === undefined), q = next.find(q => q.d === p.d) || next[0]; sel = q ? 'box:' + q.id : null; open = !!q; $('panel').scrollTop = 0; refresh(); column = items.find(i => i.id === sel)?.c.x ?? column; if (q) first(); }
+  /** Say so when an order was given and there's nobody to carry it out. */
+  function idleHands() { if (sim.crew('loader').length || sim.crew('sorter').length) return; if (sim.away) toast('You’re out driving. Loading starts when you’re back'); else if (/operator|sales|manager|hand/.test(sim.duty)) toast('Nobody is loading. Change your job or hire a loader', 'amber'); }
   function act(a) {
     let [k, x, y, z] = a.split(':'); const n = +x;
     if (k === 'skip') { sys.hurry(!sys.hurried); sound('tap'); return refresh(); } sys.hurry(false);
@@ -199,7 +229,18 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     else if (k === 'equip') { if (ok(sim.buyEquip(x))) toast(`${EQUIP[x].name} delivered`, 'good'); }
     else if (k === 'up') ok(sim.buyUp(x));
     else if (k === 'shelf') { if (ok(sim.buyRack(n))) toast(`${RACKS[n].name} built`, 'good'); }
-    else if (k === 'fetch') { const g = sim.stock(y === '' ? undefined : !!+y).find(g => g.d === x), l = g && sim.laneFor(x); ok(l !== undefined && sim.fetch(g.list, l) > 0); }
+    else if (['what', 'zone', 'top'].includes(k)) { // on a dock, or on its standing order when there's an r in front
+      const rule = x[0] === 'r', d = +x.replace('r', ''), slot = sim.slot(d), o = changed(rule ? sim.rule(d) : orderOf(d), k, y); if (!ok(!!o)) toast('Choose at least one zone', 'amber'); else if (rule) sim.setRule(d, { what: o.what, zones: o.zones, top: o.top }); else if (slot?.order) sim.order(d, o); else draft[d] = o;
+    }
+    else if (k === 'give') { const o = orderOf(n); if (ok(sim.order(n, y === 'off' ? null : o))) { if (y === 'off') draft[n] = o; else { delete draft[n]; idleHands(); } } }
+    else if (k === 'ship') { draft[n] = { what: 'all', zones: [y], top: null }; return act('dock:' + n); }
+    else if (k === 'boxes') { picking = !picking; $('panel').scrollTop = 0; sound('tap'); refresh(); return first(); }
+    else if (k === 'less') { const p = sim.find(+y); if (!ok(sim.remove(n, p))) toast(sim.cantRemove(n, p) || 'Can’t take it off', 'amber'); }
+    else if (k === 'add') { const p = sim.find(+y), no = sim.cantAdd(n, p); if (no) { toast(no, 'amber'); sound('bad'); } else { sim.add(n, p); sound('pick'); if (split(sel).t === 'box') { stage.enqueue(p, 'dock', n); return onward(p); } } }
+    else if (k === 'rules') { ruling = x === undefined ? -1 : n; tab = 'auto'; page = 'auto'; sel = 'board:company'; open = false; slot = -1; $('panel').scrollTop = 0; sound('tap'); refresh(); return first(); }
+    else if (k === 'when') { sim.setRule(n, { [y]: !sim.rule(n)[y] }); ok(true); }
+    else if (k === 'hiring') { const r = sim.rule(n), list = [['Best value for the boxes waiting', 'best'], ...sim.options().filter(o => sim.berths(o.kind).includes(n)).map(o => [CARRIERS[o.kind].name, o.kind]), ['Nothing. I’ll hire them', null]], at = Math.max(0, list.findIndex(([, v]) => v === r.call)); ask(`What should ${sim.dockName(n).toLowerCase()} hire by itself?`, 'Runs while someone is at the automation desk.', list.map(([l, v]) => [v === r.call ? `${l} (now)` : l, () => sim.setRule(n, { call: v })]), at, at); }
+    else if (k === 'hour') { const r = sim.rule(n), list = [['No set time', null], ...Array.from({ length: CLOSE - 3 - OPEN }, (_, i) => [`${String(OPEN + i).padStart(2, '0')}:00`, OPEN + i])], at = Math.max(0, list.findIndex(([, v]) => v === r.at)); ask('Send it at', 'It leaves then with whatever is aboard.', list.map(([l, v]) => [v === r.at ? `${l} (now)` : l, () => sim.setRule(n, { at: v })]), at, at); }
     else if (k === 'floor') { sel = null; open = false; tab = null; stage.look(n); sound('tap'); }
     else if (k === 'grow') { if (ok(sim.grow())) { tab = null; sel = null; open = false; stage.look(0); } }
     else if (k === 'fit') { sel = 'bay:' + n; open = false; tab = 'build'; slot = n; $('panel').scrollTop = 0; sound('tap'); refresh(); return first(); }
@@ -211,25 +252,16 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     else if (k === 'raise') { sim.raise(n); ok(true); }
     else if (k === 'shift') { const m = s.crew.find(m => m.id === n); ask(`A new job for ${esc(m.name)}`, 'They start on a lower grade’s work until they’ve learned it, and are paid on the new scale.', [...Object.entries(JOBS).filter(([r]) => r !== m.role).map(([r, j]) => [`${j.name}, ${money(sim.ask({ ...m, role: r }))} a shift${sim.cantTake(r) ? ' (no place)' : ''}`, () => { if (!ok(sim.assignJob(n, r))) toast(sim.cantTake(r) || 'They’re out driving', 'amber'); }]), ['Leave as is', () => {}]], Object.keys(JOBS).length - 1); }
     else if (k === 'set') { s.set[x] = !s.set[x]; sound('tap'); }
-    else if (k === 'order') { if (ok(sim.order(n, y === 'off' ? null : y === 'all' ? 'all' : +y)) && y !== 'off') { sel = 'dock:' + n; open = false; if (!sim.crew('sorter').length && !sim.crew('loader').length) { if (sim.away) toast('You’re out driving. Loading starts when you’re back'); else if (/operator|sales|manager/.test(sim.duty)) toast('Nobody is loading. Change your job or hire a loader', 'amber'); } } }
-    else if (k === 'auto') { // one choice at a time; closing it keeps what was set
-      const r = sim.rule(+y), d = sim.dockName(+y).toLowerCase(), [title, list] = {
-        load: [`How should ${d} choose what to load?`, [['The fullest lane, picked for each vehicle', 'best'], ['All lanes', 'all'], ['I’ll choose for each vehicle', null]]],
-        call: [`What should ${d} hire by itself?`, [['Best value for the boxes waiting', 'best'], ...sim.options().filter(o => sim.berths(o.kind).includes(+y)).map(o => [CARRIERS[o.kind].name, o.kind]), ['Nothing. I’ll call them', null]]],
-        send: [`When should it leave ${d}?`, [['When it’s full', 'full'], ['When it’s full or out of boxes', 'empty'], ['When I say so', 'ask']]] }[x], at = Math.max(0, list.findIndex(([, v]) => v === r[x]));
-      ask(title, 'Runs while someone is at the automation desk.', list.map(([l, v]) => [v === r[x] ? `${l} (now)` : l, () => { r[x] = v; }]), at, at);
-    }
     else if (k === 'boss') { const list = [['auto', 'Whatever needs doing'], ...Object.entries(JOBS).filter(([r]) => r !== 'operator' || (hasDesk() && !sim.crew('operator').length)).map(([r, j]) => [r, j.name]), ['hand', 'Only what I tell you']], at = Math.max(0, list.findIndex(([r]) => r === s.boss)); ask('What will you do?', 'You’re the boss, so you can do any job. “Whatever needs doing” fills whichever job nobody has, and brings you down for rush jobs.', list.map(([r, l]) => [r === s.boss ? `${l} (now)` : l, () => { s.boss = r; }]), at, at); }
     else if (k === 'sell') { const f = s.fleet.find(f => f.id === n), c = CARRIERS[f.kind]; ask(`Sell ${c.own.toLowerCase()}?`, `You get ${money(c.price / 2)} and its dock back.`, [['Sell it', () => { if (!ok(sim.sellVehicle(n))) toast('Unload or send it first', 'amber'); }], ['Keep it', () => {}]], 1); }
     else if (k === 'fire') { const m = s.crew.find(m => m.id === n); ask(`Let ${esc(m.name)} go?`, 'They won’t come back.', [['Let them go', () => sim.fire(n)], ['Keep them', () => {}]], 1); }
     else if (k === 'assign') ok(sim.assign(n, +y));
     else if (k === 'buy') ok(sim.buyVehicle(x));
-    else if (['box', 'lane', 'dock', 'board', 'rack', 'bay'].includes(k)) { // move the cursor there and open its menu
-      view.skip(); if (k === 'board' && x === 'company') x = page; if (x in COMPANY) page = x; sel = x in COMPANY ? 'board:company' : `${k}:${x}`; quote = y ? +y : undefined; open = k !== 'board'; tab = open ? null : x; slot = -1; $('panel').scrollTop = 0; sound('tap'); refresh(); column = items.find(i => i.id === sel)?.c.x ?? column; return first();
+    else if (['box', 'lift', 'dock', 'board', 'rack', 'bay'].includes(k)) { // move the cursor there and open its menu
+      view.skip(); if (k === 'board' && x === 'company') x = page; if (x in COMPANY) page = x; sel = x in COMPANY ? 'board:company' : `${k}:${x}`; picking = false; ruling = -1; open = k !== 'board'; tab = open ? null : x; slot = -1; $('panel').scrollTop = 0; sound('tap'); refresh(); column = items.find(i => i.id === sel)?.c.x ?? column; return first();
     }
-    else if (k === 'to') { const p = box(), no = p && stage.enqueue(p, x, +y); if (no) { toast(no, 'amber'); sound('bad'); } else { sound('pick'); const next = loose(), can = next.filter(q => lanesNow().some(i => !sim.cant(q, 'lane', i))), q = can.find(q => q.d === p.d) || can[0] || next[0]; sel = q ? 'box:' + q.id : `${x}:${y}`; open = !!q; $('panel').scrollTop = 0; refresh(); column = items.find(i => i.id === sel)?.c.x ?? column; return first(); } } // straight on to the next box
-    else if (k === 'quote') { quote = n; sound('tap'); }
-    else if (k === 'call') { const d = sim.call(x, z ? +z : undefined, +y); if (ok(d >= 0)) { sel = 'dock:' + d; open = false; } }
+    else if (k === 'to') { const p = box(), no = p && stage.enqueue(p, x, +y); if (no) { toast(no, 'amber'); sound('bad'); } else { sound('pick'); return onward(p); } }
+    else if (k === 'call') { const d = sim.call(x, orderOf(+y), +y); if (ok(d >= 0)) { delete draft[d]; sel = 'dock:' + d; open = false; idleHands(); } }
     else if (k === 'send') { if (ok(sim.send(n)) && sel === 'dock:' + n) { sel = null; open = false; } }
     else if (k === 'dismiss') { sim.dismiss(n); sel = null; open = false; }
     else if (k === 'close') return close();
@@ -246,7 +278,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     m.onclick = e => { const b = e.target.closest('[data-i]'); if (b) choose(+b.dataset.i); else if (e.target === m) leave?.(); };
     m.querySelectorAll('button')[at].focus({ preventScroll: true });
   }
-  const help = () => ask('How it works', `<dl><dt>Accept</dt><dd>Contracts are dropped on your floor. A 2-hour rush pays most, same day is due by 22:00, next day by 22:00 tomorrow.</dd><dt>Sort</dt><dd>Carry boxes to lanes, one district to a lane. Boxes leave in the order they went in.</dd><dt>Store</dt><dd>From the Shopfront on, put next-day and heavy boxes on the storage lane. The shuttle racks them, and brings them back down on the day they’re due or when you ask. Cold boxes keep their tips in the cold store.</dd><dt>Ship</dt><dd>Hire a vehicle and choose what it loads. A rush box skips the lanes and is dropped off first. A round in one district takes two to four hours, each extra district at least one more.</dd><dt>Night</dt><dd>Nothing is delivered from 22:00 to 06:00. Sort, load, sign contracts and build. Loaded vehicles can leave at 06:00.</dd><dt>Get paid</dt><dd>Early boxes bring tips. A late rush pays half, anything else loses $1 a minute. Finishing on time in a row raises tips, up to double.</dd><dt>Crew</dt><dd>You fill whatever job nobody has. With a sorter and a loader you move up to your office.</dd><dt>Automate</dt><dd>Someone at an automation desk can load, hire and send for you. Set it up in Company, Auto.</dd><dt>Gamepad</dt><dd>Stick: along a row, up and down between rows and floors. A opens, B closes, Y Contracts, X Company, Select sends. L1 and R1 jump. Triggers zoom, right stick turns, left stick press for the cinema view.</dd><dt>Touch</dt><dd>Tap to open. For small things hold, slide and let go. Pinch to zoom, two fingers to turn.</dd><dt>Keys</dt><dd>Arrows, Enter, Escape. 1 Contracts, 2 Company, X send, F fullscreen, C cinema.</dd></dl>`, [['Back to work', () => {}]], 0);
+  const help = () => ask('How it works', `<dl><dt>Accept</dt><dd>Contracts are dropped on your floor. A 2-hour rush pays most, same day is due by 22:00, next day by 22:00 tomorrow.</dd><dt>Ship</dt><dd>Open a dock. Choose Priority, Same day or All, and the zones. Then compare vehicles and hire one. Boxes for one zone take two to four hours, each extra zone at least one more.</dd><dt>Store</dt><dd>From the Shopfront on, boxes are sorted into the lift, and a warehouse worker puts them in the racks, zone by zone. A vehicle’s order is picked upstairs, comes down the second lift and waits on the floor bay by its dock. Cold boxes keep their tips in the cold store.</dd><dt>Night</dt><dd>Nothing is delivered from 22:00 to 06:00. Sort, store, load, sign contracts and build. Loaded vehicles can leave at 06:00.</dd><dt>Get paid</dt><dd>Early boxes bring tips. A late rush pays half, anything else loses $1 a minute. Finishing on time in a row raises tips, up to double.</dd><dt>Crew</dt><dd>You fill whatever job nobody has. With a sorter, a warehouse worker and a loader you move up to your office.</dd><dt>Automate</dt><dd>Someone at an automation desk can run standing orders, hire and send for you. Set it up in Company, Auto.</dd><dt>Gamepad</dt><dd>Stick: along a row, up and down between rows and floors. A opens, B closes, Y Contracts, X Company, Select sends. L1 and R1 jump. Triggers zoom, right stick turns, left stick press for the cinema view.</dd><dt>Touch</dt><dd>Tap to open. For small things hold, slide and let go. Pinch to zoom, two fingers to turn.</dd><dt>Keys</dt><dd>Arrows, Enter, Escape. 1 Contracts, 2 Company, X send, F fullscreen, C cinema.</dd></dl>`, [['Back to work', () => {}]], 0);
   function menu() {
     const go = (k, name) => [name, () => { sys.pause(false); act('board:' + k); }];
     ask('Paused', `<p>Day ${sim.day}, ${time()}. ${s.delivered} delivered. Police trace ${Math.round(s.trace)}%.</p>`, [['Back to work', () => sys.pause(false)], go('jobs', 'Contracts'), go('company', 'Company'), [sys.isFull() ? 'Leave fullscreen' : 'Fullscreen', () => { sys.pause(false); sys.full(); }], ['Cinema view', () => { sys.pause(false); sys.cinema(true); }], ['How it works', () => { sys.pause(false); help(); }], ['Graphics and sound', () => options()], ['Player and saves', () => player()], ['Start again from nothing', () => ask('Erase everything?', 'Your company, crew and money will be gone, here and in the cloud.', [['Keep playing', () => sys.pause(false)], ['Erase and restart', () => sys.reset()]], 0)]], 0); sys.pause(true);
@@ -279,7 +311,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   }
   // never rest the cursor on sending a vehicle away
   function first() { const p = $('panel'); (p.querySelector('.go:not(:disabled), .best:not(:disabled)') || p.querySelector('button:not(:disabled):not([data-act^="dismiss"]):not([data-act^="sell"]):not(.tabs *)') || p.querySelector('.tabs .on'))?.focus({ preventScroll: true }); }
-  function close() { if (!popup()) return false; if (tab === 'jobs') sel = null; tab = null; open = false; document.activeElement?.blur(); sound('tap'); refresh(); return true; }
+  function close() { if (!popup()) return false; if (open && picking || tab === 'auto' && ruling >= 0) { picking = false; ruling = -1; $('panel').scrollTop = 0; sound('tap'); refresh(); first(); return true; } if (tab === 'jobs') sel = null; tab = null; open = false; document.activeElement?.blur(); sound('tap'); refresh(); return true; }
   document.addEventListener('pointerdown', e => { pressed = e.target; }, true);
   for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { const p = pressed; setTimeout(() => { if (pressed === p) pressed = null; }, type === 'pointerup' ? 80 : 0); }, true);
   document.addEventListener('click', () => { pressed = null; }, true);
@@ -305,7 +337,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   function back() { if (!$('modal').hidden) return leave?.(); if (sys.inCinema()) return sys.cinema(false); if (close()) return; if (sel) { sel = null; view.skip(); sound('tap'); refresh(); } }
   const press = () => { if (inWorld()) act(sel || start(pick.list()).id); else { const a = document.activeElement; if (a?.tagName === 'INPUT') a.select(); else if (a?.tagName === 'BUTTON' && focusable().includes(a)) a.click(); else go(0, 1); } };
   /** Whoever is waiting for a word first, then anything loaded by hand. */
-  const quickSend = () => { const n = waits()[0]?.n ?? s.docks.findIndex((v, i) => v && v.lane == null && !sim.cantSend(i)); if (n >= 0) act('send:' + n); else if (sim.shut && !popup()) act('skip'); };
+  const quickSend = () => { const n = waits()[0]?.n ?? s.docks.findIndex((v, i) => v && !sim.cantSend(i) && !sim.rest(i).length); if (n >= 0) act('send:' + n); else if (sim.shut && !popup()) act('skip'); };
   const order = Object.keys(COMPANY), was = {}; let held = 0;
   function gamepad(dt) {
     const g = [...(navigator.getGamepads?.() || [])].find(g => g?.connected); if (!g) return;

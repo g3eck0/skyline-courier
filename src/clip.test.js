@@ -7,8 +7,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { Worker } from './worker.js';
 import { standable } from './nav.js';
-import { SIZES } from './sim.js';
-import { SLOTS, LANE, DOCK, RIGS, BEDS, HOME, WALLS, SHELF, HULLS } from './layout.js';
+import { SIZES, CELLS, RACKS } from './sim.js';
+import { SLOTS, GOODS, BAY, deckSpot, baySpot, cellAt, hallWalls, HALL, RACK_AT, RACK_D, CELL_W, SHELVES, DOCK, RIGS, BEDS, HOME, WALLS, SHELF, HULLS } from './layout.js';
 
 globalThis.self ??= globalThis;
 const file = readFileSync(new URL('../assets/world.glb', import.meta.url));
@@ -17,21 +17,24 @@ const person = scene.children.find(o => o.name === 'person');
 person.traverse(o => { if (o.name.startsWith('head_') && o.name !== 'head_crop') o.visible = false; });
 
 function lifter(k) { const model = clone(scene.getObjectByName(k)); model.position.set(0, 0, 0); return { model, mast: model.getObjectByName(k + '_mast') }; }
-function stage() {
+const up = p => p.y > 3 ? 1 : 0, DECKS = Object.values(GOODS).filter(g => g.x !== undefined).map(g => ({ x: g.x, z: GOODS.z, hx: GOODS.w / 2, hz: GOODS.d / 2, top: 1.4 })), hall = hallWalls(RACKS.map(() => true));
+/** The building without its lifts moving. floor: where the worker starts. */
+function stage(floor = 0) {
   const root = new Group(), boxes = [];
   const world = {
-    boxes, van: false, solids: (me, skip) => [...WALLS, ...(me.rig ? [SHELF] : []), ...(world.van ? [{ x: DOCK.x + HULLS.van[0] + HULLS.van[1] / 2, z: DOCK.z[0], hx: HULLS.van[1] / 2, hz: HULLS.van[2], top: 9 }] : []), ...boxes.filter(b => !b.by && b.pos.y < .2 && b !== skip).map(b => ({ x: b.pos.x, z: b.pos.z, hx: b.dims[0] / 2, hz: b.dims[2] / 2, yaw: b.yaw, top: b.dims[1] })), ...LANE.z.map(z => ({ x: 2.4, z, hx: 2.2, hz: .64, top: 1.4 }))],
-    standable: (at, box) => standable(at, world.solids({}, box)), yields: () => false, take(b, by) { b.by = by; b.lane = undefined; }, drop(b) { b.by = null; b.pos.copy(b.goal); },
-    spot(d, b) { const s = d.to === 'lane' ? { x: LANE.x0 + b.dims[2] / 2 + .02, y: LANE.y, z: LANE.z[d.n] } : { x: DOCK.x + b.dims[2] / 2 + .02, y: BEDS[d.kind].y, z: DOCK.z[0] }; b.goal = new Vector3(s.x, s.y, s.z); return s; },
-    rigs: Object.fromEntries(Object.entries(RIGS).map(([k, home]) => [k, { home, y: 1, by: null, ...lifter(k) }])),
+    boxes, van: false, level: up, side: (where, n) => where === 'dock' ? Math.PI / 2 : (where === 'bay' ? BAY.face[n] : where === 'store' ? RACK_AT[CELLS[n].bay].face : 1) > 0 ? Math.PI : 0,
+    solids: (me, skip) => [...(floor ? hall : WALLS), ...DECKS, ...(me.rig && !floor ? [SHELF] : []), ...(world.van ? [{ x: DOCK.x + HULLS.van[0] + HULLS.van[1] / 2, z: DOCK.z[0], hx: HULLS.van[1] / 2, hz: HULLS.van[2], top: 9 }] : []), ...boxes.filter(b => !b.by && b.pos.y < .2 && b !== skip).map(b => ({ x: b.pos.x, z: b.pos.z, hx: b.dims[0] / 2, hz: b.dims[2] / 2, yaw: b.yaw, top: b.dims[1] }))],
+    standable: (at, box) => standable(at, world.solids({}, box)), yields: () => false, take(b, by) { b.by = by; }, drop(b) { b.by = null; b.pos.copy(b.goal); b.where = 'done'; },
+    spot(d, b) { const s = d.to === 'dock' ? { x: DOCK.x + b.dims[2] / 2 + .02, y: BEDS[d.kind].y, z: DOCK.z[0] } : d.to === 'store' ? cellAt(d.n, b.size) : d.to === 'bay' ? baySpot(d.n, b.size, d.spot || 0) : deckSpot(d.to, floor, b.size, d.spot || 0, 'front'); b.goal = new Vector3(s.x, s.y, s.z); return s; },
+    rigs: RIGS.map((set, f) => Object.fromEntries(Object.entries(set).map(([k, home]) => [k, { kind: k, home, floor: f, y: 1, by: null, ...lifter(k) }]))),
   };
   const body = clone(person);
   root.add(body);
-  const me = new Worker('you', body, world, HOME);
+  const me = new Worker('you', body, world, floor ? { x: 1, y: HALL, z: -1.2 } : HOME);
   me.walkRate = 1.6; me.handRate = 2.2; // faster than a new player, slower limbs are easier
   return { world, root, me };
 }
-const put = (w, size, x, z, yaw = 0, y = 0) => { const b = { size, dims: SIZES[size].dims, pos: new Vector3(x, y, z), yaw }; w.boxes.push(b); return b; };
+const put = (w, size, x, z, yaw = 0, y = 0, where = 'floor', n = 0) => { const b = { where, n, size, dims: SIZES[size].dims, pos: new Vector3(x, y, z), yaw }; w.boxes.push(b); return b; };
 
 const v = new Vector3();
 function depth(me, boxes) { // deepest vertex inside a box, and which mesh it belongs to
@@ -70,7 +73,9 @@ function perform(me, world, box, dest) {
 
 // what a lifter could hit, from the model: [x0, x1, y0, y1, z0, z1]
 const VAN = [[7.64, 13, .5, 2.5, DOCK.z[0] - 1.2, DOCK.z[0] - .92], [7.64, 13, .5, 2.5, DOCK.z[0] + .92, DOCK.z[0] + 1.2], [7.64, 13, 2.38, 3.2, DOCK.z[0] - 1.2, DOCK.z[0] + 1.2]];
-const FIXED = [...WALLS.map(o => [o.x - o.hx, o.x + o.hx, 0, o.top, o.z - o.hz, o.z + o.hz]), ...LANE.z.map(z => [LANE.x0, LANE.x1, .06, .5, z - .64, z + .64]), [SHELF.x - SHELF.hx, SHELF.x + SHELF.hx, 1.75, 2.35, -5, SHELF.z + SHELF.hz]];
+const DECK = f => DECKS.map(o => [o.x - o.hx, o.x + o.hx, f * HALL, f * HALL + GOODS.y - .02, o.z - o.hz, o.z + o.hz]);
+const FIXED = [[...WALLS.map(o => [o.x - o.hx, o.x + o.hx, 0, o.top, o.z - o.hz, o.z + o.hz]).filter(q => q[5] > -4.6 || q[0] > 3), ...DECK(0), [SHELF.x - SHELF.hx, SHELF.x + SHELF.hx, 1.75, 2.35, -5, SHELF.z + SHELF.hz]],
+  [[-9, 9, HALL, 9, -6, -4.98], ...DECK(1), ...RACK_AT.flatMap(({ x, z }, i) => [...SHELVES.slice(0, RACKS[i].h).map(y => [x - CELL_W / 2, x + CELL_W * (RACKS[i].n - .5), HALL + y - .06, HALL + y - .01, z - RACK_D / 2, z + RACK_D / 2]), ...Array.from({ length: RACKS[i].n + 1 }, (_, k) => [x + CELL_W * (k - .5) - .03, x + CELL_W * (k - .5) + .03, HALL, HALL + 1.9, z - RACK_D / 2, z + RACK_D / 2])])]];
 function hits(me, world, solids) { // deepest any point of the machine or its load gets into something
   let worst = { d: 0 }; const see = (p, what) => {
     for (const [i, [a, b, c, e, f, g]] of solids.entries()) { const d = Math.min(p.x - a, b - p.x, p.y - c, e - p.y, p.z - f, g - p.z); if (d > worst.d) worst = { d, what, solid: i, at: p.toArray().map(n => +n.toFixed(2)) }; }
@@ -81,16 +86,22 @@ function hits(me, world, solids) { // deepest any point of the machine or its lo
   if (me.box) { const [w, h, d] = me.box.dims, s = Math.sin(me.box.yaw), c = Math.cos(me.box.yaw); for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) for (let k = 0; k <= 4; k++) { const x = (i / 4 - .5) * w, z = (k / 4 - .5) * d; see(v.set(me.box.pos.x + c * x + s * z, me.box.pos.y + .01 + h * .98 * j / 4, me.box.pos.z - s * x + c * z), 'load'); } }
   return worst;
 }
-test('a lifter and its load never go through walls, shelves, boxes, lanes or the van', () => {
+const crowd = (world, skip) => SLOTS.forEach((p, i) => { if (i !== skip) put(world, ['S', 'M', 'L', 'XL', 'M'][i % 5], p.x, p.z, i % 5 < 2 ? .3 : 0); });
+const low = [...CELLS.keys()].filter(i => !CELLS[i].h && !RACKS[CELLS[i].bay].light);
+test('a lifter and its load never go through walls, racks, decks, boxes or the van', () => {
   const bad = []; let slowest = 0;
-  for (const size of ['L', 'XL']) for (let slot = 0; slot < 20; slot++) { // 16 floor spaces, then the four lanes
-    const lane = slot >= 16, dest = lane || slot % 2 ? { to: 'dock', kind: 'van' } : { to: 'lane', n: (slot / 2) % 4 }, { world, me } = stage(), d = SIZES[size].dims; world.van = true;
-    SLOTS.forEach((p, i) => { if (i !== slot) put(world, ['S', 'M', 'L', 'XL', 'M'][i % 5], p.x, p.z, i % 5 < 2 ? .3 : 0); });
-    const b = lane ? put(world, size, LANE.x1 - d[2] / 2 - .03, LANE.z[slot - 16], -Math.PI / 2, LANE.y) : put(world, size, SLOTS[slot].x, SLOTS[slot].z, .06); if (lane) b.lane = slot - 16;
-    let worst = { d: 0 }, t = 0; const job = function* () { yield* me.carry(b, dest); yield* me.park(); };
-    me.target = b; me.start(job());
-    while (me.busy && t < 60) { me.update(1 / 30); t += 1 / 30; if (me.rig && Math.round(t * 30) % 2 === 0) { const h = hits(me, world, [...FIXED, ...VAN]); if (h.d > worst.d) worst = { ...h, t: +t.toFixed(1) }; } }
-    slowest = Math.max(slowest, t); if (worst.d > .03 || me.busy) bad.push(`${size} from ${lane ? 'lane ' + (slot - 16) : slot} to ${dest.to}: ${JSON.stringify(worst)} ${t.toFixed(0)} s`);
+  const run = (name, size, floor, from, dest, slot) => {
+    const { world, me } = stage(floor); if (!floor) { world.van = true; crowd(world, slot); }
+    const b = put(world, size, from.x, from.z, from.yaw || 0, from.y || 0, from.where, from.n); let worst = { d: 0 }, t = 0;
+    me.target = b; me.start((function* () { yield* me.carry(b, dest); yield* me.park(); })());
+    while (me.busy && t < 60) { me.update(1 / 30); t += 1 / 30; if (me.rig && Math.round(t * 30) % 2 === 0) { const h = hits(me, world, [...FIXED[floor], ...(floor ? [] : VAN)]); if (h.d > worst.d) worst = { ...h, t: +t.toFixed(1) }; } }
+    slowest = Math.max(slowest, t); if (worst.d > .03 || me.busy) bad.push(`${size} ${name}: ${JSON.stringify(worst)} ${t.toFixed(0)} s`);
+  };
+  for (const size of ['L', 'XL']) {
+    SLOTS.forEach((p, i) => run(`from ${i}`, size, 0, { ...p, yaw: .06 }, i % 2 ? { to: 'dock', kind: 'van' } : { to: 'up', n: 0 }, i));
+    for (const n of [0, 1, 2]) for (const spot of size === 'L' ? [0, 2] : [0, 1]) { const at = { ...baySpot(n, size, spot), where: 'bay', n }; run(`from bay ${n}.${spot}`, size, 0, at, { to: 'dock', kind: 'van' }); run(`to bay ${n}.${spot}`, size, 0, { ...deckSpot('down', 0, size, 0, 'front'), where: 'down' }, { to: 'bay', n, spot }); }
+    run('off the lift', size, 0, { ...deckSpot('down', 0, size, 0, 'front'), where: 'down' }, { to: 'dock', kind: 'van' });
+    for (const n of low) { run(`into cell ${n}`, size, 1, { ...deckSpot('up', 1, size, 0, 'front'), where: 'up' }, { to: 'store', n }); run(`out of cell ${n}`, size, 1, { ...cellAt(n, size), where: 'store', n }, { to: 'down', n: 0 }); }
   }
   console.log(`longest lifter job, there and back: ${slowest.toFixed(0)} s`); assert.deepEqual(bad, []);
 });
@@ -98,19 +109,16 @@ test('a lifter and its load never go through walls, shelves, boxes, lanes or the
 test('nobody passes through a box, feet stay put, hands stay on', () => {
   const rows = [];
   let bad = 0;
-  for (const [size, dest, slot] of [['S', { to: 'lane', n: 1 }, 5], ['M', { to: 'lane', n: 0 }, 9], ['S', { to: 'dock', kind: 'bike' }, 13], ['M', { to: 'dock', kind: 'van' }, 1], ['M', { to: 'dock', kind: 'drone' }, 6], ['L', { to: 'lane', n: 2 }, 2], ['L', { to: 'dock', kind: 'van' }, 9], ['XL', { to: 'lane', n: 0 }, 0], ['XL', { to: 'dock', kind: 'van' }, 12]]) {
-    const { world, me } = stage();
-    SLOTS.forEach((p, i) => { if (i !== slot) put(world, ['S', 'M', 'L', 'XL', 'M'][i % 5], p.x, p.z, i % 5 < 2 ? .3 : 0); });
-    const b = put(world, size, SLOTS[slot].x, SLOTS[slot].z, SIZES[size].need ? 0 : .4), r = perform(me, world, b, dest);
-    rows.push(`${size.padEnd(2)} to ${(dest.kind || 'lane').padEnd(5)} ${r.secs.toFixed(1)} s, deepest ${(r.worst.d * 100).toFixed(1)} cm ${JSON.stringify(r.worst)}, foot slide ${(r.slide * 100).toFixed(1)} cm, reach short by ${(r.stretch * 100).toFixed(1)} cm`);
+  const run = (size, floor, from, dest, slot) => {
+    const { world, me } = stage(floor); if (!floor) crowd(world, slot);
+    const b = put(world, size, from.x, from.z, from.yaw || 0, from.y || 0, from.where, from.n), r = perform(me, world, b, dest);
+    rows.push(`${size.padEnd(2)} ${from.where || 'floor'}${from.n ?? ''} to ${dest.kind || dest.to + (dest.n ?? '')} ${r.secs.toFixed(1)} s, deepest ${(r.worst.d * 100).toFixed(1)} cm ${JSON.stringify(r.worst)}, foot slide ${(r.slide * 100).toFixed(1)} cm, reach short by ${(r.stretch * 100).toFixed(1)} cm`);
     if (r.worst.d > .012 || r.slide > .01 || r.stretch > .012) bad++;
-  }
-  for (const size of ['S', 'M', 'L', 'XL']) { // off the front of a lane
-    const { world, me } = stage(), d = SIZES[size].dims, b = put(world, size, LANE.x1 - d[2] / 2 - .03, LANE.z[1], -Math.PI / 2, LANE.y);
-    b.lane = 1;
-    const r = perform(me, world, b, { to: 'dock', kind: 'van' });
-    rows.push(`${size.padEnd(2)} lane>van ${r.secs.toFixed(1)} s, deepest ${(r.worst.d * 100).toFixed(1)} cm ${JSON.stringify(r.worst)}, foot slide ${(r.slide * 100).toFixed(1)} cm, reach short by ${(r.stretch * 100).toFixed(1)} cm`);
-    if (r.worst.d > .012 || r.slide > .01 || r.stretch > .012) bad++;
+  };
+  for (const [size, dest, slot] of [['S', { to: 'up' }, 5], ['M', { to: 'up' }, 9], ['S', { to: 'dock', kind: 'bike' }, 13], ['M', { to: 'dock', kind: 'van' }, 1], ['M', { to: 'dock', kind: 'drone' }, 6], ['L', { to: 'up' }, 2], ['L', { to: 'dock', kind: 'van' }, 9], ['XL', { to: 'up' }, 0], ['XL', { to: 'dock', kind: 'van' }, 12]]) run(size, 0, { ...SLOTS[slot], yaw: SIZES[size].need ? 0 : .4 }, dest, slot);
+  for (const size of ['S', 'M', 'L', 'XL']) { // off the lift, onto a bay and off it again
+    run(size, 0, { ...deckSpot('down', 0, size, 2, 'front'), where: 'down' }, { to: 'bay', n: 0 }); run(size, 0, { ...baySpot(1, size, 0), where: 'bay', n: 1 }, { to: 'dock', kind: 'van' });
+    for (const n of SIZES[size].need ? [2, 17] : [2, 7, 12, 17, 32, 36]) { run(size, 1, { ...deckSpot('up', 1, size, 2, 'front'), where: 'up' }, { to: 'store', n }); run(size, 1, { ...cellAt(n, size), where: 'store', n }, { to: 'down', n: 0 }); } // every shelf height, both ways round
   }
   console.log(rows.join('\n'));
   assert.equal(bad, 0);
