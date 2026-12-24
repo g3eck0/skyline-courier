@@ -40,7 +40,7 @@ Cold and illegal goods, crates and freight are variations on these. Fixed-term c
 
 ### The day
 
-- A day lasts 20 minutes of play. Vehicles deliver from 06:00 to 22:00.
+- A day lasts 24 minutes of play. The delivery window, when people can receive boxes, is 06:00 to 18:00. A vehicle loaded outside it can be told to leave at 6am by itself, and one hired outside it arrives at 6am, with as many of its boxes as fit waiting on the floor bay by its dock.
 - The crew works from 05:00 to midnight, then rides the lift down and walks home. At night only the player's character works, and automation stops. Payday is every 6 hours.
 - Crew with nothing to do rest in the lounge, if there is one. It holds 8 and is always beside the office, where the crew's lift stops.
 
@@ -48,7 +48,7 @@ Cold and illegal goods, crates and freight are variations on these. Fixed-term c
 
 Sorters, warehouse workers, loaders, drivers, mechanics, an operator for the automation desk, sales reps and a manager. Idle people help out elsewhere. The player can take on a job or do whatever needs doing.
 
-Trolleys follow whoever is sorting, racking, picking or loading and take four light boxes at once. Crates need the grav-clamp and freight needs the freight rig.
+Trolleys follow whoever is sorting, racking, picking or loading and take four light boxes at once. They ride the crew's lift with their user, to load drones on the roof, or between the garage and the racks when a goods lift is full. Crates need the grav-clamp and freight needs the freight rig. The first of each comes with one for either floor. After that they're bought one at a time, up to three of each on a floor.
 
 ### Vehicles and orders
 
@@ -65,7 +65,7 @@ Planned: bots at the Depot that can replace warehouse workers and loaders, and n
 ## Working on it
 
     npm install
-    npm run build    # src/ + assets/ -> index.html
+    npm run build    # src/ + assets/ -> index.html, stamped bottom left with the version from package.json and the build time
     npm test         # rules, balance, and a check that no worker's body passes through a box
 
 - `src/sim.js`: all the rules and tuning numbers, with no graphics code

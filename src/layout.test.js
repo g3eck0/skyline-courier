@@ -8,13 +8,16 @@ const bay = n => [BAY.x, BAY.x + BAY.dx * 3, ...[BAY.z[n] - BAY.face[n] * BAY.dz
 const deck = way => rect(GOODS[way].x, GOODS.z, GOODS.w, GOODS.d), wall = WALLS.map(w => rect(w.x, w.z, w.hx * 2, w.hz * 2));
 const clear = parts => { for (const [i, a] of parts.entries()) for (const b of parts.slice(0, i)) assert.ok(!hit(a[1], b[1]), `${a[0]} touches ${b[0]}`); };
 
+// a parked lifter from its handle to its clamp
+const gear = f => Object.entries(RIGS[f]).flatMap(([k, homes]) => homes.map((p, i) => [k + i, rect(p.x, p.z + .33 * Math.cos(p.yaw), k === 'dolly' ? .5 : .8, .68)]));
+
 test('nothing on the ground floor stands in anything else', () => {
   const [w, , d] = SIZES.XL.dims;
-  clear([...SLOTS.map((p, i) => ['slot ' + i, rect(p.x, p.z, w, d)]), ['up', deck('up')], ['down', deck('down')], ...DOCK.z.map((_, n) => ['bay ' + n, bay(n)]), ...Object.entries(RIGS[0]).map(([k, p]) => [k, rect(p.x, p.z, .8, .8)]), ['lift door', rect(LIFT.x, -3.9, 1.1, .9)]]);
+  clear([...SLOTS.map((p, i) => ['slot ' + i, rect(p.x, p.z, w, d)]), ['up', deck('up')], ['down', deck('down')], ...DOCK.z.map((_, n) => ['bay ' + n, bay(n)]), ...gear(0), ['lift door', rect(LIFT.x, -3.9, 1.1, .9)]]);
 });
 test('racks, decks and lifting gear upstairs keep apart, with room to work', () => {
   const rack = RACKS.map((r, i) => rect(RACK_AT[i].x + (r.n - 1) * CELL_W / 2, RACK_AT[i].z, r.n * CELL_W, RACK_D));
-  clear([...rack.map((r, i) => [RACKS[i].name, r]), ['up', deck('up')], ['down', deck('down')], ...Object.entries(RIGS[1]).map(([k, p]) => [k, rect(p.x, p.z, .8, .8)]), ['lift door', rect(LIFT.x, -3.9, 1.1, .9)]]);
+  clear([...rack.map((r, i) => [RACKS[i].name, r]), ['up', deck('up')], ['down', deck('down')], ...gear(1), ['lift door', rect(LIFT.x, -3.9, 1.1, .9)]]);
   RACKS.forEach((r, i) => { const front = rack[i][RACK_AT[i].face > 0 ? 3 : 2], need = r.light ? 1.1 : 2.3, lane = [rack[i][0], rack[i][1], ...(RACK_AT[i].face > 0 ? [front, front + need] : [front - need, front])]; for (const [j, o] of rack.entries()) assert.ok(j === i || !hit(lane, o), `${r.name} has no aisle past ${RACKS[j].name}`); });
 });
 test('lifting gear has 1.7 m in front of every floor bay', () => { DOCK.z.forEach((_, n) => { const b = bay(n), front = BAY.face[n] > 0 ? [b[0], b[1], b[3], b[3] + 1.7] : [b[0], b[1], b[2] - 1.7, b[2]]; DOCK.z.forEach((_, m) => assert.ok(m === n || !hit(front, bay(m)), `${n} ${m}`)); }); });

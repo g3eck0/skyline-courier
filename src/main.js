@@ -16,7 +16,7 @@ import { settings, adopt, choose } from './settings.js';
 for (const [w, b] of [[500, f500], [700, f700]]) document.fonts.add(await new FontFace('Saira', b, { weight: w }).load());
 document.fonts.add(await new FontFace('Michroma', fHead).load());
 const $ = id => document.getElementById(id), KEY = 'night-shift-scifi-save', args = new URLSearchParams(location.search);
-const cloud = createCloud(), read = s => { const save = { ...newSave(), ...s, event: null }; for (const o of save.offers) if (o.ttl === null) o.ttl = Infinity; return save; };
+const cloud = createCloud(), read = s => { const save = { ...newSave(), pace: 0, ...s, event: null }; for (const o of save.offers) if (o.ttl === null) o.ttl = Infinity; return save; };
 const useSettings = o => { adopt(o); choose('gfx', settings.gfx); };
 let save = null;
 if (!args.has('fresh')) {
@@ -60,7 +60,7 @@ const NEWS = {
   payday: e => { if (e.bill) ui.toast(`Payday: ${money(e.bill)} in wages`, 'amber'); }, quota: e => { ui.toast(`${e.client}: today’s boxes all delivered, ${money(e.bonus)} bonus`, 'good'); sound('bonus'); }, day: e => { if (!e.met) ui.toast(`${e.client}: ${e.got} of ${e.perDay} boxes on day ${e.day}. No bonus`, 'amber'); },
   term: e => ui.toast(e.all ? `${e.client}: contract complete, ${money(e.prize)} on top` : `${e.client}: contract over`, e.all ? 'good' : 'cyan'), signed: e => ui.toast(`Your manager signed ${e.client}`), raised: e => ui.toast(`${e.name} now earns ${money(e.wage)} a shift`),
   grade: e => ui.toast(`${e.name} is now ${/^[AE]/.test(e.grade) ? 'an' : 'a'} ${e.grade.toLowerCase()}${sim.crew('manager').length ? '' : '. A raise is due'}`, 'good'), trained: e => ui.toast(`${e.name} has learned the new job`, 'good'), quit: e => { ui.toast(`${e.name} quit over pay`, 'bad'); sound('bad'); }, hired: () => ui.toast('Hired. Starts right away', 'good'),
-  night: e => { hurry = false; ui.toast(e.on ? 'Deliveries stop until 06:00' : '06:00. The roads are open', e.on ? 'cyan' : 'good'); },
+  night: e => { hurry = false; ui.toast(e.on ? 'Too late for another round. The delivery window opens at 06:00' : '06:00. The delivery window is open', e.on ? 'cyan' : 'good'); },
   weather: e => { ui.toast(e.storm ? 'Storm rolling in. Drones are grounded' : 'The storm has passed', e.storm ? 'amber' : 'cyan'); }, event: () => { if (sim.crew('manager').length) ui.toast('Trouble on the road. Your manager is on it', 'amber'); else ui.trouble(); }, answer: e => { ui.closeEvent(); ui.toast(e.text); },
   shift: e => ui.toast(e.on ? 'The crew is back' : 'The crew has gone home until 05:00', e.on ? 'good' : 'cyan'),
   auto: e => { if (e.turn) return; ui.toast(e.on ? 'Automation is running' : 'Automation has stopped. Nobody is at the desk', e.on ? 'good' : 'bad'); if (!e.on) sound('bad'); }, depart: e => { const t = sim.s.trips.find(t => t.id === e.id); if (t?.driver === 'you') ui.toast(`You’re driving this one. Back in ${Math.round(t.secs)} seconds`); },
@@ -126,5 +126,6 @@ function frame(dt) {
   if ((sent += dt) > 60 && !paused) { sent = 0; upload(); }
 }
 stage.update(.016); view.update(.016); gfx.probe();
-if (!args.has('still')) { view.cinema = true; (function loop() { requestAnimationFrame(loop); const n = performance.now(), dt = Math.min(.1, (n - last) / 1000); last = n; frame(dt); })(); }
+// frames that come within 10.5 ms are skipped: a 120 Hz screen would otherwise do all the work twice
+if (!args.has('still')) { view.cinema = true; requestAnimationFrame(function loop(n) { requestAnimationFrame(loop); if (n - last < 10.5) return; const dt = Math.min(.1, (n - last) / 1000); last = n; frame(dt); }); }
 window.game = { pick, sim, stage, view, ui, gfx, frame, sys, start: () => $('play').click() };

@@ -8,7 +8,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { Worker } from './worker.js';
 import { standable } from './nav.js';
 import { SIZES, CELLS, RACKS } from './sim.js';
-import { SLOTS, GOODS, BAY, deckSpot, baySpot, cellAt, hallWalls, HALL, RACK_AT, RACK_D, CELL_W, SHELVES, DOCK, RIGS, BEDS, HOME, WALLS, SHELF, HULLS } from './layout.js';
+import { SLOTS, GOODS, BAY, deckSpot, baySpot, cellAt, hallWalls, HALL, RACK_AT, RACK_D, CELL_W, SHELVES, DOCK, RIGS, LANE_OUT, parkedRig, BEDS, HOME, WALLS, SHELF, HULLS } from './layout.js';
 
 globalThis.self ??= globalThis;
 const file = readFileSync(new URL('../assets/world.glb', import.meta.url));
@@ -19,14 +19,14 @@ person.traverse(o => { if (o.name.startsWith('head_') && o.name !== 'head_crop')
 function lifter(k) { const model = clone(scene.getObjectByName(k)); model.position.set(0, 0, 0); return { model, mast: model.getObjectByName(k + '_mast') }; }
 const up = p => p.y > 3 ? 1 : 0, DECKS = Object.values(GOODS).filter(g => g.x !== undefined).map(g => ({ x: g.x, z: GOODS.z, hx: GOODS.w / 2, hz: GOODS.d / 2, top: 1.4 })), hall = hallWalls(RACKS.map(() => true));
 /** The building without its lifts moving. floor: where the worker starts. */
-function stage(floor = 0) {
+function stage(floor = 0, owned = 1) { // owned: how many lifters of each kind
   const root = new Group(), boxes = [];
   const world = {
     boxes, van: false, level: up, side: (where, n) => where === 'dock' ? Math.PI / 2 : (where === 'bay' ? BAY.face[n] : where === 'store' ? RACK_AT[CELLS[n].bay].face : 1) > 0 ? Math.PI : 0,
-    solids: (me, skip) => [...(floor ? hall : WALLS), ...DECKS, ...(me.rig && !floor ? [SHELF] : []), ...(world.van ? [{ x: DOCK.x + HULLS.van[0] + HULLS.van[1] / 2, z: DOCK.z[0], hx: HULLS.van[1] / 2, hz: HULLS.van[2], top: 9 }] : []), ...boxes.filter(b => !b.by && b.pos.y < .2 && b !== skip).map(b => ({ x: b.pos.x, z: b.pos.z, hx: b.dims[0] / 2, hz: b.dims[2] / 2, yaw: b.yaw, top: b.dims[1] }))],
+    solids: (me, skip) => [...(floor ? hall : WALLS), ...DECKS, ...Object.values(world.rigs[floor]).flatMap(b => b.parked.flatMap(r => parkedRig(r.home))), ...(me.rig && !floor ? [SHELF] : []), ...(world.van ? [{ x: DOCK.x + HULLS.van[0] + HULLS.van[1] / 2, z: DOCK.z[0], hx: HULLS.van[1] / 2, hz: HULLS.van[2], top: 9 }] : []), ...boxes.filter(b => !b.by && b.pos.y < .2 && b !== skip).map(b => ({ x: b.pos.x, z: b.pos.z, hx: b.dims[0] / 2, hz: b.dims[2] / 2, yaw: b.yaw, top: b.dims[1] }))],
     standable: (at, box) => standable(at, world.solids({}, box)), yields: () => false, take(b, by) { b.by = by; }, drop(b) { b.by = null; b.pos.copy(b.goal); b.where = 'done'; },
     spot(d, b) { const s = d.to === 'dock' ? { x: DOCK.x + b.dims[2] / 2 + .02, y: BEDS[d.kind].y, z: DOCK.z[0] } : d.to === 'store' ? cellAt(d.n, b.size) : d.to === 'bay' ? baySpot(d.n, b.size, d.spot || 0) : deckSpot(d.to, floor, b.size, d.spot || 0, 'front'); b.goal = new Vector3(s.x, s.y, s.z); return s; },
-    rigs: RIGS.map((set, f) => Object.fromEntries(Object.entries(set).map(([k, home]) => [k, { kind: k, home, floor: f, y: 1, by: null, ...lifter(k) }]))),
+    rigs: RIGS.map(set => Object.fromEntries(Object.entries(set).map(([kind, homes]) => { const bay = { kind, homes, out: kind === 'dolly' && LANE_OUT, by: null }; bay.parked = homes.slice(0, owned).map(home => ({ bay, home, y: 1, ...lifter(kind) })); return [kind, bay]; }))),
   };
   const body = clone(person);
   root.add(body);
@@ -90,11 +90,11 @@ const crowd = (world, skip) => SLOTS.forEach((p, i) => { if (i !== skip) put(wor
 const low = [...CELLS.keys()].filter(i => !CELLS[i].h && !RACKS[CELLS[i].bay].light);
 test('a lifter and its load never go through walls, racks, decks, boxes or the van', () => {
   const bad = []; let slowest = 0;
-  const run = (name, size, floor, from, dest, slot) => {
-    const { world, me } = stage(floor); if (!floor) { world.van = true; crowd(world, slot); }
+  let turn = 0; const run = (name, size, floor, from, dest, slot) => {
+    const owned = turn++ % 3 + 1, { world, me } = stage(floor, owned), parked = Object.values(RIGS[floor]).flatMap(homes => homes.slice(0, owned)), others = () => parked.filter(p => p !== me.rig.home).map(({ x, z, yaw }) => { const s = Math.cos(yaw), a = z + .02 * s, b = z + .62 * s; return [x - .36, x + .36, floor * HALL, floor * HALL + 1.2, Math.min(a, b), Math.max(a, b)]; }); if (!floor) { world.van = true; crowd(world, slot); }
     const b = put(world, size, from.x, from.z, from.yaw || 0, from.y || 0, from.where, from.n); let worst = { d: 0 }, t = 0;
     me.target = b; me.start((function* () { yield* me.carry(b, dest); yield* me.park(); })());
-    while (me.busy && t < 60) { me.update(1 / 30); t += 1 / 30; if (me.rig && Math.round(t * 30) % 2 === 0) { const h = hits(me, world, [...FIXED[floor], ...(floor ? [] : VAN)]); if (h.d > worst.d) worst = { ...h, t: +t.toFixed(1) }; } }
+    while (me.busy && t < 60) { me.update(1 / 30); t += 1 / 30; if (me.rig && Math.round(t * 30) % 2 === 0) { const h = hits(me, world, [...FIXED[floor], ...(floor ? [] : VAN), ...others()]); if (h.d > worst.d) worst = { ...h, t: +t.toFixed(1) }; } }
     slowest = Math.max(slowest, t); if (worst.d > .03 || me.busy) bad.push(`${size} ${name}: ${JSON.stringify(worst)} ${t.toFixed(0)} s`);
   };
   for (const size of ['L', 'XL']) {

@@ -1,10 +1,10 @@
 // The building and the street never move, so while the camera is still they're drawn once into pictures (colour and depth) and only people, boxes,
-// vehicles, machines and the wet street are drawn each frame. The pictures are renewed a slice at a time, so the light still follows the hour.
+// vehicles, machines and what the wet street reflects are drawn each frame. The pictures are renewed a slice at a time, so the light still follows the hour.
 import * as THREE from 'three';
 
 const SLICES = 12, EVERY = 1.5, SKY = 30;
 
-export function createStill({ renderer, scene, camera, key, sky, mirror }) {
+export function createStill({ renderer, scene, camera, key, sky, mirror, wets }) {
   const plane = new THREE.PlaneGeometry(2, 2), tiny = new THREE.WebGLRenderTarget(1, 1), blind = new THREE.PerspectiveCamera(1, 1, .1, .2);
   blind.position.set(0, -500, 0); blind.rotation.x = -Math.PI / 2; blind.updateMatrixWorld();
   /** One view's picture. lit is as lit, dark is without the shadow lamp: where someone's shadow falls it's the dark one that shows. */
@@ -44,25 +44,25 @@ export function createStill({ renderer, scene, camera, key, sky, mirror }) {
 
   /** Draw one slice of everything that stays put into the spare pictures. */
   function slice(mirrored) {
-    const auto = renderer.shadowMap.autoUpdate, clear = renderer.autoClear, live = key.shadow.map, power = key.intensity;
-    scene.matrixWorldAutoUpdate = false; key.shadow.map = map;
+    const auto = renderer.shadowMap.autoUpdate, clear = renderer.autoClear, live = key.shadow.map, power = key.intensity, shine = mirror.on.value;
+    scene.matrixWorldAutoUpdate = false; key.shadow.map = map; mirror.on.value = 0; // the reflection is laid over the picture later
     if (step === 0) { // the shadows of the building itself, which nobody's own shadow map holds
       blind.layers.disableAll(); for (let i = 1; i <= SLICES; i++) blind.layers.enable(i);
       renderer.shadowMap.autoUpdate = true; renderer.setRenderTarget(tiny); renderer.render(scene, blind); map = key.shadow.map;
     }
     renderer.shadowMap.autoUpdate = false; renderer.autoClear = false;
     for (const v of mirrored ? [main, puddles] : [main]) {
-      const mask = v.cam.layers.mask; v.cam.layers.set(step + 1); if (step === 0) v.cam.layers.enable(SKY); sky.position.copy(v.cam.position);
+      const mask = v.cam.layers.mask; v.cam.layers.set(step + 1); if (step === 0) v.cam.layers.enable(SKY); sky.position.copy(v.cam.position); for (const w of wets) w.visible = v === main;
       for (const t of [v.back.lit, v.back.dark]) { if (!t) continue; renderer.setRenderTarget(t); if (step === 0) renderer.clear(true, t === v.back.lit, false); key.intensity = t === v.back.dark ? 0 : power; renderer.render(scene, v.cam); }
       key.intensity = power; v.cam.layers.mask = mask;
     }
-    renderer.setRenderTarget(null); key.shadow.map = live; renderer.shadowMap.autoUpdate = auto; renderer.autoClear = clear; scene.matrixWorldAutoUpdate = true;
+    for (const w of wets) w.visible = true; mirror.on.value = shine; renderer.setRenderTarget(null); key.shadow.map = live; renderer.shadowMap.autoUpdate = auto; renderer.autoClear = clear; scene.matrixWorldAutoUpdate = true;
   }
   return {
     main: main.quad, puddles: puddles.quad,
-    /** These stay where they are until the next call. See-through, wet and flickering things are always drawn live. */
+    /** These stay where they are until the next call. See-through and flickering things are always drawn live. */
     keep(roots) {
-      let i = 0; for (const root of roots) root.traverse(m => { if (m.isMesh && !m.material.transparent && !/^(wet|glow_flick)$/.test(m.material.name)) m.layers.set(1 + i++ % SLICES); });
+      let i = 0; for (const root of roots) root.traverse(m => { if (m.isMesh && !m.material.transparent && m.material.name !== 'glow_flick') m.layers.set(1 + i++ % SLICES); });
       good = false; step = 0;
     },
     /** Something that stays put was shown or hidden. */

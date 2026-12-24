@@ -68,6 +68,8 @@ THREE.ShaderChunk.tonemapping_fragment = `#ifdef USE_FOG
 ${THREE.ShaderChunk.tonemapping_fragment}`;
 THREE.ShaderChunk.fog_fragment = '';
 
+/** Panel sheets cover 3 to 5 m, so even fully zoomed in a 1080p screen never shows more than 1024 of one; full size took four times the memory. */
+async function slim(t) { t.image = await createImageBitmap(t.image, { resizeWidth: 1024, resizeHeight: 1024, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); }
 const loadTex = (url, srgb, repeat = true) => new Promise((ok, bad) => new THREE.TextureLoader().load(url, t => {
   t.flipY = false;
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -85,8 +87,8 @@ function mean(tex, srgb = true) {
 
 // scale and max are shares of the screen's real pixels, px caps the total for very dense screens
 export const QUALITY = [
-  { name: 'Low', scale: .7, max: .85, px: 1.6e6, msaa: 0, mirror: 0, shadow: 1024 },
-  { name: 'Balanced', scale: .85, max: 1, px: 2.2e6, msaa: 0, mirror: .4, shadow: 1024 },
+  { name: 'Low', scale: .7, max: .7, px: 1.6e6, msaa: 0, mirror: 0, shadow: 1024 },
+  { name: 'Balanced', scale: .85, max: .85, px: 2.2e6, msaa: 0, mirror: .4, shadow: 1024 },
   { name: 'High', scale: 1, max: 1.5, px: 3.4e6, msaa: 4, mirror: .5, shadow: 2048 },
 ];
 
@@ -111,7 +113,7 @@ export async function createGfx(canvas) {
     ...names.map(n => Promise.all(SETS[n].map((u, i) => loadTex(u, i === 0)))),
   ]);
   const tex = Object.fromEntries(names.map((n, i) => [n, packs[i]]));
-  Object.assign(tex, panelTextures(tex));
+  const sheets = panelTextures(tex); await Promise.all(Object.values(sheets).flat().map(slim)); Object.assign(tex, sheets);
   const avg = Object.fromEntries(names.map(n => [n, [mean(tex[n][0])[1], mean(tex[n][2], false)[1]]]));
   for (const n in REPEAT) for (const t of tex[n]) t.repeat.setScalar(REPEAT[n]);
   lmBase.channel = lmUpper.channel = lmDress.channel = 1; lmBase.day = sunBase; lmUpper.day = sunUpper; lmDress.day = sunDress;
@@ -132,6 +134,21 @@ export async function createGfx(canvas) {
       }
       return sum;
     }`;
+  const SHINE = `uniform sampler2D uMirror; uniform float uMirrorOn, uTime, uRain; varying vec4 vMir; varying vec3 vW;${WET}
+    const float pud = 0.55;
+    vec3 shine() { // what the wet street reflects
+      vec3 vd = normalize(cameraPosition - vW); float fr = 0.05 + 0.95 * pow(1.0 - max(vd.y, 0.0), 4.0);
+      vec2 muv = vMir.xy / vMir.w + ripple(vW.xz, uTime) * 0.010 * uRain * pud; float lod = mix(3.6, 0.6, pud);
+      vec3 refl = vec3(0.0);
+      for (int i = -2; i <= 2; i++) refl += texture2D(uMirror, muv + vec2(0.0, float(i) * mix(0.022, 0.003, pud)), lod).rgb;
+      return min(refl / 5.0, vec3(6.0)) * uMirrorOn * mix(0.30, 1.0, pud) * clamp(fr * 4.2, 0.0, 0.95);
+    }`, shineUniforms = { uMirror: mirror.map, uMirrorM: mirror.matrix, uMirrorOn: mirror.on, uTime: mirror.time, uRain: mirror.rain };
+  // laid over the picture of the street in still.js: only the reflection moves, so only that is worked out each frame
+  const sheen = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetUnits: -2, fog: false, uniforms: { ...sky3, ...shineUniforms },
+    vertexShader: 'uniform mat4 uMirrorM; varying vec4 vMir; varying vec3 vW; void main() { vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vMir = uMirrorM * wp; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: `${HAZE} ${SHINE} void main() { gl_FragColor = vec4(shine() * (1.0 - hazeAmount(vW - cameraPosition, cameraPosition.y)), 1.0); }`,
+  });
 
   function dress(src, lit) {
     const key = src.name + (lit ? lit.name : '');
@@ -167,19 +184,10 @@ export async function createGfx(canvas) {
           irradiance = baked * lightMapIntensity * clamp(1.0 + 1.7 * (dot(normal, from) - dot(nonPerturbedNormal, from)), 0.25, 1.9);
           radiance *= clamp(dot(baked, vec3(3.0)), 0.06, 1.0);`);
         if (set !== 'wet') return;
-        Object.assign(s.uniforms, { uMirror: mirror.map, uMirrorM: mirror.matrix, uMirrorOn: mirror.on, uTime: mirror.time, uRain: mirror.rain });
+        Object.assign(s.uniforms, shineUniforms);
         s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uMirrorM; varying vec4 vMir; varying vec3 vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 wp = modelMatrix * vec4(transformed, 1.0); vW = wp.xyz; vMir = uMirrorM * wp;');
-        s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uMirror; uniform float uMirrorOn, uTime, uRain; varying vec4 vMir; varying vec3 vW;${WET}`)
-          .replace('#include <opaque_fragment>', `
-          float pud = 0.55;
-          vec3 vd = normalize(cameraPosition - vW); float fr = 0.05 + 0.95 * pow(1.0 - max(vd.y, 0.0), 4.0);
-          vec2 wob = (normal.xy - geometryNormal.xy) * (1.0 - pud) * 0.05 + ripple(vW.xz, uTime) * 0.010 * uRain * pud;
-          vec2 muv = vMir.xy / vMir.w + wob; float lod = mix(3.6, 0.6, pud);
-          vec3 refl = vec3(0.0);
-          for (int i = -2; i <= 2; i++) refl += texture2D(uMirror, muv + vec2(0.0, float(i) * mix(0.022, 0.003, pud)), lod).rgb;
-          refl = min(refl / 5.0, vec3(6.0)) * uMirrorOn;
-          outgoingLight = outgoingLight * mix(1.0, 0.45, pud) + refl * mix(0.30, 1.0, pud) * clamp(fr * 4.2, 0.0, 0.95);
-          #include <opaque_fragment>`);
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${SHINE}`)
+          .replace('#include <opaque_fragment>', 'outgoingLight = outgoingLight * mix(1.0, 0.45, pud) + shine();\n#include <opaque_fragment>');
       };
       m.customProgramCacheKey = () => (set === 'wet' ? 'wet' : 'lit');
     }
@@ -286,8 +294,9 @@ export async function createGfx(canvas) {
       }`,
   }));
 
-  const hideInMirror = [], dry = [], still = createStill({ renderer, scene, camera, key, sky, mirror });
-  let scale = 1, slow = 0, fast = 0, wait = 3, auto = true;
+  const sheens = wets.map(w => { const o = new THREE.Mesh(w.geometry, sheen); o.renderOrder = -1; o.visible = false; w.add(o); return o; }); // under the painted markings
+  const hideInMirror = [...sheens], dry = [], still = createStill({ renderer, scene, camera, key, sky, mirror, wets });
+  let scale = 1, slow = 0, fast = 0, wait = 3, auto = true, odd = false;
   const most = () => { const q = QUALITY[level]; return Math.min(devicePixelRatio * q.max, Math.sqrt(q.px / (innerWidth * innerHeight))); };
   function resize() {
     if (auto) scale = Math.min(scale, most());
@@ -337,10 +346,10 @@ export async function createGfx(canvas) {
     govern(dt);
     mirror.time.value += dt; grade.uniforms.time.value = (grade.uniforms.time.value + dt) % 10;
     const flash = sky3.uFlash.value > .004, mirrored = !!QUALITY[level].mirror, use = still.ready(flash);
-    if (mirrored) drawMirror(use);
-    sky.position.copy(camera.position); still.main.visible = use;
+    odd = !odd; if (mirrored && (odd || !use)) drawMirror(use); // ripples blur it, so every other frame will do while the view is still
+    sky.position.copy(camera.position); still.main.visible = use; for (const o of sheens) o.visible = use && mirrored;
     composer.render(dt);
-    still.main.visible = false; still.renew(dt, hour, flash, mirrored);
+    still.main.visible = false; for (const o of sheens) o.visible = false; still.renew(dt, hour, flash, mirrored);
   }
   /** Capture the garage itself, as lit at night, as the light that falls on people, boxes and vehicles. */
   function probe() {

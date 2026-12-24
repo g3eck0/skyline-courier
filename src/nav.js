@@ -83,7 +83,7 @@ export function* planRig(from, to, solids, rig) {
     }
     const x = n % W, z = Math.floor(n / W) % H2, a = Math.floor(n / W / H2), p = pose(n), step = m => { if (done.has(m) || !free(m)) return; const c = cost.get(n) + effort(p, pose(m)); if (c < (cost.get(m) ?? 1e9)) { cost.set(m, c); prev.set(m, n); push([c + guess(pose(m)), m]); } };
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i || j) && x + i >= 0 && x + i < W && z + j >= 0 && z + j < H2) step(id(x + i, z + j, a));
-    for (const k of [1, N - 1]) { const m = id(x, z, (a + k) % N); if (!done.has(m) && free(m) && !rigHits({ ...p, yaw: p.yaw + (k > 1 ? -.5 : .5) * TURN }, solids, rig)) step(m); } // halfway round too: the far end of a load swings wide
+    for (const k of [1, N - 1]) { const m = id(x, z, (a + k) % N); if (!done.has(m) && free(m) && rigClear(p, pose(m), solids, rig)) step(m); } // all the way round: the far end swings wide
   }
   return null;
 }

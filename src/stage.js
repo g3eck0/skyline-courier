@@ -10,7 +10,7 @@ import { createHolo } from './holo.js';
 import { createTrolleys } from './trolley.js';
 import { flash } from './gfx.js';
 import { SIZES, DISTRICTS, STAGES, RACKS, CELLS, YARD, arriving, IN, level as skill } from './sim.js';
-import { slotAt, GOODS, cageZ, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, roomAt, LIFT, WAY, REST, HOMEWARD, OFFICE, CONSOLE, quay, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
+import { slotAt, GOODS, cageZ, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, LANE_OUT, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, roomAt, LIFT, WAY, REST, HOMEWARD, OFFICE, CONSOLE, quay, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { lerp, clamp, damp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const COATS = [[.035, .035, .045, .95, .58, .08], [.06, .10, .18, .30, .72, .90], [.84, .32, .05, .70, .74, .80], [.05, .24, .36, .80, .84, .88], [.70, .74, .80, .06, .30, .45], [.20, .23, .30, .86, .50, .10]];
@@ -42,7 +42,14 @@ export function createStage(gfx, sim, sound) {
   const TOP = UNITS * FLOOR_H + .06, stops = [0, HALL, TOP, floorsOf(sim) * FLOOR_H + DECK]; // where the crew's lift stops: garage, racks, office, roof
   /** Which of those someone or something is on. */
   const level = p => p.y < HALL - 1.2 ? 0 : p.y < TOP - .6 ? 1 : p.y < stops[3] - 1 ? 2 : 3;
-  const rigs = RIGS.map((set, f) => Object.fromEntries(Object.entries(set).map(([kind, home]) => { const o = f ? models[kind].clone() : models[kind], mast = o.getObjectByName(kind + '_mast'); o.position.set(home.x, stops[f], home.z); o.rotation.y = home.yaw; scene.add(o); mast.position.y = 1; return [kind, { kind, model: o, mast, home, floor: f, y: 1, by: null }]; })));
+  const rigs = RIGS.map(set => Object.fromEntries(Object.entries(set).map(([kind, homes]) => [kind, { kind, homes, out: kind === 'dolly' && LANE_OUT, all: [], parked: [], by: null }]))), bays = rigs.flatMap(Object.values);
+  /** Set out the lifters that have been bought, once nobody is in their way. */
+  function deliver() {
+    rigs.forEach((set, f) => { for (const bay of Object.values(set)) while (!bay.by && bay.all.length < sim.rigs(bay.kind, f)) {
+      const home = bay.homes[bay.parked.length], model = models[bay.kind].clone(), mast = model.getObjectByName(bay.kind + '_mast'), r = { bay, home, model, mast, y: 1 };
+      model.position.set(home.x, stops[f], home.z); model.rotation.y = home.yaw; mast.position.y = 1; scene.add(model); bay.all.push(r); bay.parked.push(r);
+    } });
+  }
   let hall = hallWalls(sim.s.racks);
   const world = {
     rigs, target: null,
@@ -50,9 +57,9 @@ export function createStage(gfx, sim, sound) {
     solids(me, skip) {
       const f = me.pos && level(me.pos) === 1 ? 1 : 0, out = f ? [...hall] : me.rig ? [...WALLS, SHELF] : [...WALLS];
       if (!f) for (const b of boxes.values()) if (b.landed && (b.where === 'floor' || b.where === 'bay') && !b.by && b !== skip) out.push({ x: b.pos.x, z: b.pos.z, hx: b.dims[0] / 2, hz: b.dims[2] / 2, yaw: b.yaw, top: b.dims[1] });
-      for (const c of carts.all[f]) out.push(c.solid());
+      for (const c of carts.on(f)) out.push(c.solid());
       if (sim.stage.store) for (const way of WAYS) out.push({ x: GOODS[way].x, z: GOODS.z, hx: GOODS.w / 2, hz: GOODS.d / 2, top: 1.4 });
-      for (const r of Object.values(rigs[f])) if (sim.s.equip[r.kind] && (!r.by || r.by !== me && !r.by.rig)) { const { x, z, yaw } = r.home, s = Math.cos(yaw); out.push({ x, z: z + .4 * s, hx: .28, hz: .36, top: 1.21 }, { x, z: z + .5 * s, hx: .36, hz: .13, top: 2 }); }
+      for (const bay of Object.values(rigs[f])) for (const r of bay.parked) out.push(...parkedRig(r.home));
       for (const w of workers.values()) if (w !== me && (!w.busy || w.still) && level(w.pos) === f && w.pos.x < 20) out.push({ x: w.pos.x, z: w.pos.z, hx: .16, hz: .16, top: 1.8, moves: true }); // people with nothing to do
       if (!f) docks.forEach((v, n) => { if (!v || sim.pad(n)) return; out.push({ x: DOCK.x + 1.5, z: DOCK.z[n], hx: 1.5, hz: 1.0, top: 0 }); const [a, l, w, top] = HULLS[v.kind]; if (me.rig) out.push({ x: DOCK.x + a + l / 2, z: DOCK.z[n], hx: l / 2, hz: w, top }); });
       return out;
@@ -79,13 +86,14 @@ export function createStage(gfx, sim, sound) {
     drop(b) { b.by = null; b.where = b.dest.to; b.n = b.dest.n; const p = sim.find(b.id); if (p?.job) sim.move(p); b.col = p?.col; if (b.where === 'store') { stow(b, true); paint(); } sound?.('drop', b.size); },
     spot({ to, n }, b, air) { const d = b.dims[2] / 2 + .02; if (to !== 'dock') { const s = sim.find(b.id).job?.spot, q = to === 'store' ? cellAt(n, b.size) : to === 'bay' ? baySpot(n, b.size, s) : deckSpot(to, to === 'up' ? 0 : 1, b.size, s, air ? undefined : 'front'); // by hand it's set down at the edge and rolls on; a trolley puts it straight in its place
       return V(q.x, q.y, q.z); } const bed = BEDS[docks[n].kind], on = sim.at('dock', n), q = pack([...on.map(p => p.size), b.size], bed.off, bed.wide, [...on.map(p => p.col), sim.find(b.id).job.col], bed.top).at(-1); const o = berth(sim, n); return V(o.x + Math.min(d, Math.max(d - .075, bed.len - q.s)), o.y + bed.y, o.z + q.off); },
-    aloft: d => d.to === 'dock' && sim.pad(d.n), rise, descend, 
+    aloft: d => d.to === 'dock' && sim.pad(d.n), rise, descend, ferry,
+    floorOf: d => d.to === 'dock' ? sim.pad(d.n) ? 3 : 0 : d.to === 'store' || d.to === 'down' ? 1 : 0,
     seat: boxes => sim.seat(boxes.map(b => sim.find(b.id)).filter(Boolean)),
     /** A place to stand and wait for a goods lift, or null. */
     queue(me, to) { const l = QUEUE[to] || [], i = l.findIndex((_, k) => ![...workers.values()].some(w => w !== me && w.waits === to + k)); if (i < 0) return null; me.waits = to + i; return { x: l[i][0], z: l[i][1] }; },
     /** Someone else is at that lift or vehicle with a trolley, or on the way there. */
     taken: (me, to, n) => [...workers.values()].some(w => w !== me && (w.airing === to || w.placing?.cart && w.placing.to === to && (to !== 'dock' || w.placing.n === n))) || carts.at(me, quay(to, n)),
-    barred: (w, dx, dz, d) => carts.barred(w, dx, dz, d), carting: w => carts.all[level(w.pos)]?.some(c => c.by),
+    barred: (w, dx, dz, d) => carts.barred(w, dx, dz, d), carting: w => carts.on(level(w.pos)).some(c => c.by),
   };
   const carts = createTrolleys(gfx, world, workers, stops);
 
@@ -188,16 +196,17 @@ export function createStage(gfx, sim, sound) {
   }
 
   // ---------------------------------------------------------------- the crew's lift in the back wall: garage, racks, the office floor, and the roof once there are drone pads
-  const tower = new THREE.Group(), shell = new THREE.Group(), cabin = models.cabin, gates = stops.map(y => { const g = models.gate.clone(); g.position.set(LIFT.x, y + 2.14, LIFT.gate); tower.add(g); return g; }), hoist = { y: 0, v: 0, to: 0, by: null, open: [0, 0, 0, 0], want: -1, trip: null };
+  const tower = new THREE.Group(), shell = new THREE.Group(), cabin = models.cabin, gates = stops.map(y => { const g = models.gate.clone(); g.scale.x = LIFT.wide; g.position.set(LIFT.x, y + 2.14, LIFT.gate); tower.add(g); return g; }), hoist = { y: 0, v: 0, to: 0, by: null, open: [0, 0, 0, 0], want: -1, trip: null };
   const glass = new THREE.MeshStandardMaterial({ color: 0x9fd8f0, transparent: true, opacity: .13, roughness: .06, metalness: .3, depthWrite: false, envMapIntensity: 1.6 });
-  tower.add(shell, cabin); tower.add(models.deck); scene.add(tower);
+  cabin.scale.set(LIFT.wide, 1, LIFT.deep); tower.add(shell, cabin); tower.add(models.deck); scene.add(tower);
   function raiseTower(n) {
     const pads = sim.s.pads > 0, top = n * FLOOR_H + DECK, up = top - stops[3]; if (up) { for (const w of workers.values()) if (level(w.pos) === 3) w.raiseTo(w.pos.y + up); if (hoist.y === stops[3]) hoist.y = top; stops[3] = top; gates[3].position.y = top + 2.14; } models.deck.position.y = n * FLOOR_H; // another floor went in under the roof
     const add = (o, f) => { o.userData.shown = l => l >= f; shell.add(o); }, put = (o, f) => { o.position.y = f * FLOOR_H; add(o, f); }, pane = (w, h, d, x, y, z, f) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glass); o.position.set(x, f * FLOOR_H + y + h / 2, z); add(o, f); };
+    const widen = o => { o.scale.set(LIFT.wide, 1, LIFT.deep); o.position.x = LIFT.x * (1 - LIFT.wide); o.position.z = LIFT.gate * (1 - LIFT.deep); return o; };
     shell.clear(); models.deck.userData.shown = gates[3].userData.shown = l => pads && l >= n; gates[2].userData.shown = l => n > UNITS && l >= UNITS; gates[1].userData.shown = l => n > 1 && l >= 1;
-    for (let f = 0; f < n; f++) { put(models.shaft.clone(), f); pane(1.18, .86, .014, LIFT.x, 2.48, LIFT.gate, f); for (const s of [-1, 1]) pane(.014, 3.7, .24, LIFT.x + s * .64, 0, -4.56, f); }
-    for (let f = UNITS + 1; f < n; f++) { const g = models.gate.clone(); g.position.set(LIFT.x, f * FLOOR_H + 2.2, LIFT.gate); add(g, f); } // nobody gets out at these
-    put((pads ? models.shaft_top : models.shaft_cap).clone(), n);
+    for (let f = 0; f < n; f++) { put(widen(models.shaft.clone()), f); pane(1.18 * LIFT.wide, .86, .014, LIFT.x, 2.48, LIFT.gate, f); for (const s of [-1, 1]) pane(.014, 3.7, .24, LIFT.x + s * .64 * LIFT.wide, 0, -4.56, f); }
+    for (let f = UNITS + 1; f < n; f++) { const g = models.gate.clone(); g.scale.x = LIFT.wide; g.position.set(LIFT.x, f * FLOOR_H + 2.2, LIFT.gate); add(g, f); } // nobody gets out at these
+    put(widen((pads ? models.shaft_top : models.shaft_cap).clone()), n);
   }
   const free = () => { hoist.by = hoist.trip = null; hoist.want = -1; };
   function hoisting(dt) { // moves first, so whoever is inside can follow it exactly
@@ -210,7 +219,7 @@ export function createStage(gfx, sim, sound) {
     cabin.position.set(LIFT.x, h.y + .012, LIFT.z);
   }
   /** Bring the cabin to a stop and open its gate, with w standing in it if given. */
-  function* shift(w, to) { hoist.want = -1; hoist.to = to; if (w) sound?.('lift'); while (hoist.y !== stops[to]) { yield; w?.raiseTo(hoist.y); } hoist.want = to; while (hoist.open[to] < .92) yield; }
+  function* shift(w, to, cart) { hoist.want = -1; hoist.to = to; if (w) sound?.('lift'); while (hoist.y !== stops[to]) { yield; w?.raiseTo(hoist.y); if (cart) cart.lift = hoist.y; } hoist.want = to; while (hoist.open[to] < .92) yield; }
   const lifters = f => [...workers.values()].some(w => w.rig && level(w.pos) === f && w.pos.x > 4.7 && w.pos.z < -2.3); // they need the floor in front of the lift to line up
   /** From just outside a gate into the cabin, facing out. With a box you back in, so it comes out first. */
   function* board(w) { if (w.box) { yield* w.turn(0); yield* gateOpen(); yield* w.follow([{ x: LIFT.x, z: LIFT.stand }], 0, 1.5); } else { yield* gateOpen(); yield* w.follow([{ x: LIFT.x, z: LIFT.stand + .15 }], null, 1.7); yield* w.turn(0); } }
@@ -222,6 +231,18 @@ export function createStage(gfx, sim, sound) {
     if (at < 2) yield* w.walk(LIFT.wait[at]); yield* claim(w, at); yield* (at < 2 ? w.walk(door) : w.follow([door]));
     yield* board(w); yield* shift(w, to); for (let t = 0; to < 2 && t < 8 && lifters(to);) t += yield;
     yield* w.follow([door], 0, 1.8); free();
+  }
+  /** To another floor with a trolley: it goes in first and stands beside its user. n: the pad, if the roof is one of the two. */
+  function* ferry(w, cart, to, n) {
+    const at = cart.floor, x = LIFT.x + LIFT.cart, side = LIFT.x + LIFT.side, gate = { x, z: LIFT.out, yaw: Math.PI }, deck = -2.5, parked = function* () { while (!cart.there) yield; };
+    if (at < 2) yield* w.walk(LIFT.wait[at]); yield* claim(w, at);
+    if (at === 3) { cart.roll([{ x: cart.pos.x, z: deck }, { x, z: deck }, gate]); while (cart.pos.x - beside(n) > -.8 && cart.pos.x - beside(n) < .8) yield; yield* w.follow([{ x: beside(n), z: deck }]); yield* parked(); yield* w.follow([{ x: side, z: deck }, { x: side, z: LIFT.out }]); }
+    else { cart.send(gate); yield* parked(); yield* w.walk({ x: side, z: LIFT.out }); }
+    yield* gateOpen(); cart.roll([{ x, z: LIFT.z + .07 }]); yield* parked(); yield* w.follow([{ x: side, z: LIFT.stand + .15 }], null, 1.7); yield* w.turn(0);
+    yield* shift(w, to, cart); cart.floor = to; cart.lift = null; for (let t = 0; to < 2 && t < 8 && lifters(to);) t += yield;
+    if (to === 3) { yield* w.follow([{ x: side, z: deck }], null, 1.8); const q = quay('dock', n); cart.roll([{ x, z: deck }, { x: q.x, z: deck }, q]); yield* w.follow([{ x: beside(n), z: deck }, q.by]); yield* parked(); }
+    else { cart.roll([gate]); yield* parked(); yield* w.follow([{ x: side, z: LIFT.out }], 0, 1.8); }
+    free();
   }
   /** Take a place in the lift for a trip with others: one that hasn't left yet, or a new one if the lift is free. False if there's neither. */
   function join(w, to) {
@@ -276,10 +297,10 @@ export function createStage(gfx, sim, sound) {
     badge.visible = ring.visible = me.model.visible && (view === Infinity || me.pos.y > view * FLOOR_H - .5); cabin.visible = hoist.y < y;
     for (const b of boxes.values()) b.o.visible = !b.hidden && under(b.pos);
     docks.forEach((it, n) => { if (it && sim.pad(n)) it.o.visible = y === Infinity; }); for (const it of leaving) if (sim.pad(it.n)) it.o.visible = y === Infinity;
-    for (const set of rigs) for (const r of Object.values(set)) r.model.visible = !!sim.s.equip[r.kind] && (!r.floor || !!sim.stage.store) && under(r.model.position);
+    deliver(); for (const bay of bays) for (const r of bay.all) r.model.visible = under(r.model.position);
     for (const c of carts.all.flat()) c.model.visible = under(c.model.position);
     gfx.dry.length = 0; const inside = (o, p) => { if (o.visible && (p.y > 2 || p.z < -.5) && p.x < 8) gfx.dry.push(o); }; // the puddles in the street can't show what's deep inside
-    for (const w of [...workers.values(), ...desks.values()]) inside(w.model, w.pos); for (const b of boxes.values()) inside(b.o, b.pos); for (const set of rigs) for (const r of Object.values(set)) inside(r.model, r.model.position); for (const c of carts.all.flat()) inside(c.model, c.model.position);
+    for (const w of [...workers.values(), ...desks.values()]) inside(w.model, w.pos); for (const b of boxes.values()) inside(b.o, b.pos); for (const bay of bays) for (const r of bay.all) inside(r.model, r.model.position); for (const c of carts.all.flat()) inside(c.model, c.model.position);
     for (const way of WAYS) { cages[way].visible = !!sim.stage.store && under(cages[way].position); doors[way].forEach((o, f) => { o.visible = f < floorsOf(sim) && view >= f; }); }
   }
 
@@ -312,7 +333,7 @@ export function createStage(gfx, sim, sound) {
   build();
   // pick up where a saved game left off
   for (const p of sim.s.packages) if (p.where !== 'trip') { p.job = null; const b = addBox(p, true); if (p.where !== 'floor') b.fresh = true; if (p.where === 'store') shelve(b, p); }
-  sim.s.docks.forEach((v, n) => { if (v) { docks[n] = makeVehicle({ ...v, n }); docks[n].t = v.state === 'ready' ? 1 : 0; arrivePath(docks[n], docks[n].t); } });
+  sim.s.docks.forEach((v, n) => { if (v && !sim.far(v)) { docks[n] = makeVehicle({ ...v, n }); docks[n].t = v.state === 'ready' ? 1 : 0; arrivePath(docks[n], docks[n].t); } });
 
   // ---------------------------------------------------------------- each frame
   const q1 = new THREE.Quaternion(), yAxis = V(0, 1, 0), on = {
@@ -325,7 +346,7 @@ export function createStage(gfx, sim, sound) {
     cheer: () => { for (const [x, rgb] of [[-1.6, [2.4, 1.3, .3]], [-.5, [2.4, 1.9, .6]], [.5, [.4, 2, 1.7]], [1.6, [.6, 1.6, 2.6]]]) fx.sparks(me.pos.clone().add(V(x, 1.3, .3)), 40, rgb, 4.2); },
     job: e => { removeWorker(e.id); }, placed: () => {}, lift: () => sound?.('lift'), quit: e => removeWorker(e.id), fired: e => removeWorker(e.id),
   };
-  function removeWorker(id) { const gone = workers.get(id) || desks.get(id); if (gone) leave(gone); if (gone && hoist.by === gone) free(); const d = desks.get(id); if (d) { scene.remove(d.model); desks.delete(id); } const w = workers.get(id); if (!w) return; if (w.rig) { w.rig.by = null; w.rig.load = false; w.rig.model.position.set(w.rig.home.x, stops[w.rig.floor], w.rig.home.z); w.rig.model.rotation.y = w.rig.home.yaw; } if (w.box) spill(w.box); if (w.cart) { for (const b of w.cart.items.splice(0)) spill(b); if (w.target?.by === w) spill(w.target); w.cart.free(); } scene.remove(w.model); workers.delete(id); }
+  function removeWorker(id) { const gone = workers.get(id) || desks.get(id); if (gone) leave(gone); if (gone && hoist.by === gone) free(); const d = desks.get(id); if (d) { scene.remove(d.model); desks.delete(id); } const w = workers.get(id); if (!w) return; for (const bay of bays) if (bay.by === w) bay.by = null; if (w.rig) { const { all } = w.rig.bay; scene.remove(w.rig.model); all.splice(all.indexOf(w.rig), 1); } if (w.box) spill(w.box); if (w.cart) { for (const b of w.cart.items.splice(0)) spill(b); if (w.target?.by === w) spill(w.target); w.cart.free(); } scene.remove(w.model); workers.delete(id); }
   function spill(b) { const p = sim.find(b.id); b.by = null; if (!p) return; p.job = null; sim.toFloor(p); const s = slotAt(p.n); b.where = 'floor'; b.n = p.n; b.landed = true; b.pos.set(s.x, 0, s.z); }
 
   const handy = p => { const b = boxes.get(p.id); return !!b?.landed && !b.by && (!['up', 'down', 'dock'].includes(p.where) || !!b.settled && (p.where === 'dock' || p.spot > (p.size === 'XL' ? 1 : 3))); }; // on a belt only at the front: the ones behind are about to roll up
