@@ -1047,15 +1047,15 @@ def hall():
         w = n * 1.1; c = x + w / 2 - .55
         for q in (-1, 1):
             m.box(c, y + q * .52, .06, w, .05, .004, 'paint_line', 0); m.box(c + q * w / 2, y, .06, .05, 1.08, .004, 'paint_line', 0)
-    m.box(-4.0, 2.75, .06, 5.6, .06, .004, 'paint_yellow', 0); m.box(4.0, 2.75, .06, 5.6, .06, .004, 'paint_yellow', 0)  # the wide aisle for lifting gear
+    m.box(-4.0, 2.75, .06, 5.6, .06, .004, 'paint_yellow', 0); m.box(4.9, 2.75, .06, 3.8, .06, .004, 'paint_yellow', 0)  # the wide aisle for lifting gear
     for k in range(6):
         for s in (-1, 1):
             m.box(-6.2 + k * .9, 2.75 + s * .16, .06, .4, .05, .005, 'paint_line', 0, rot=s * .6)
     for x in GOODS:  # keep clear before the lift decks
         for q in (-1, 1):
-            m.box(x + q * .78, 4.15, .06, .06, 1.55, .004, 'paint_yellow', 0)
+            m.box(x + q * .78, 3.81, .06, .06, 2.23, .004, 'paint_yellow', 0)
         for k in range(7):
-            m.box(x - .66 + k * .22, 3.28, .06, .07, .26, .005, 'paint_yellow', 0, rot=-.6)
+            m.box(x - .66 + k * .22, 2.60, .06, .07, .26, .005, 'paint_yellow', 0, rot=-.6)
     for x in (3.5, 4.6):  # charging posts for the gear kept up here
         m.box(x, 4.9, .06, .46, .16, .62, 'plate_dark', .03); m.box(x, 4.815, .36, .22, .02, .14, 'glow_screen', 0); m.box(x, 4.985, .56, .36, .02, .04, 'glow_cyan', 0); m.box(x, 4.13, .06, .62, 1.2, .004, 'paint_black', 0)
     return m.finish('hall')
@@ -1098,9 +1098,9 @@ def goods():
         for k in range(n):
             y = y0 + .03 + (k + .5) * (y1 - y0 - .06) / n; m.cyl((-w / 2 + .07, y, .455), (w / 2 - .07, y, .455), .045, 'paint_steel', 10)
         m.box(0, (y0 + y1) / 2, .3, w - .12, y1 - y0 - .06, .05, 'plate_dark', 0)
-    m = Mesh(); rollers(m, 3.49, 4.91, 1.34)  # deck
+    m = Mesh(); rollers(m, 2.81, 4.91, 1.34)  # belt: three rows of boxes
     for x in (-.6, .6):
-        for y in (3.58, 4.82):
+        for y in (2.90, 3.86, 4.82):
             m.box(x, y, 0, .09, .09, .38, 'plate_dark', .01); m.box(x, y, 0, .18, .18, .02, 'plate_dark', 0)
     for s in (-1, 1):  # scanner arch: what tells the racks which zone is coming
         m.box(s * .7, 4.72, 0, .07, .1, 1.72, 'plate_dark', .015); m.box(s * .662, 4.72, .56, .01, .05, 1.0, 'glow_red', 0)

@@ -11,10 +11,12 @@ const COLS = [-6.1, -4.85, -3.6, -2.35];
 export const SLOTS = [1.75, -.65, -1.75, -4.13].flatMap(z => COLS.map(x => ({ x, z })));
 /** Where floor box n lies. Any beyond the marked places lie between them. */
 export const slotAt = n => SLOTS[n] || { x: SLOTS[n % SLOTS.length].x + .62, z: SLOTS[n % SLOTS.length].z };
-/** Goods lifts in the back wall. Each has a roller deck in front of it on both floors: middle and size of the deck, its height, and the middle of the cage behind the wall. */
-export const GOODS = { up: { x: -.2 }, down: { x: 2.1 }, z: -4.2, w: 1.34, d: 1.42, y: .5, cage: -6.03 };
-/** Bottom middle of a box on a lift's deck. floor: 0 or 1. row: 'back' or 'front' puts it against that edge of the deck, whatever its place. */
-export function deckSpot(way, floor, size, spot, row = spot < 2 ? 'back' : 'front') { const [w, , d] = SIZES[size].dims, end = GOODS.d / 2 - .04 - d / 2; return { x: GOODS[way].x + (w > .6 ? 0 : spot % 2 ? .33 : -.33), y: (floor ? HALL : 0) + GOODS.y, z: GOODS.z + (row === 'back' ? -end : end) }; }
+/** Goods lifts in the back wall. Each has a belt in front of it on both floors: middle and size of the belt, its height, and the middle and depth of the cage behind the wall. */
+export const GOODS = { up: { x: -.2 }, down: { x: 2.1 }, z: -3.86, w: 1.34, d: 2.1, y: .5, cage: -6.03, deep: 1.42 };
+/** Bottom middle of a box on a lift's belt. floor: 0 or 1. row: 'front' puts it against that edge, whatever its place. */
+export function deckSpot(way, floor, size, spot, row = spot < 2 ? 'back' : spot > 3 || size === 'XL' ? 'front' : 'middle') { const [w, , d] = SIZES[size].dims, end = GOODS.d / 2 - .04 - d / 2; return { x: GOODS[way].x + (w > .6 ? 0 : spot % 2 ? .33 : -.33), y: (floor ? HALL : 0) + GOODS.y, z: GOODS.z + (row === 'back' ? -end : row === 'front' ? end : 0) }; }
+/** The same for its place in the lift itself, which holds two rows. */
+export const cageZ = (size, spot) => GOODS.cage + (GOODS.deep / 2 - .04 - SIZES[size].dims[2] / 2) * (spot < 2 ? -1 : 1);
 /** Floor bays, one in front of each street dock: left edge, middle of the back row, the way it faces, and how far apart the places are. */
 export const BAY = { x: 2.95, z: [-.6, -4.5, 2.6], face: [-1, 1, -1], dx: .75, dz: .7 };
 export const baySpot = (n, size, spot) => ({ x: BAY.x + BAY.dx * (spot % 3 + (size === 'XL' ? 1 : .5)), y: 0, z: BAY.z[n] + BAY.face[n] * BAY.dz * (size === 'XL' ? .5 : Math.floor(spot / 3)) });
@@ -38,11 +40,11 @@ export const SHELF = { x: 3.95, z: -5.2, hx: 1.0, hz: .76, top: 9, over: true };
 export const HULLS = { van: [-.27, 5.9, 1.21, 3.2], bike: [0, 2.8, .42, 1.23], drone: [-.56, 2.9, 1.56, 1.54], android: [0, 3.9, .66, 1.9] };
 export const HOME = { x: -.52, z: 2.35 };
 /** Trolleys: where each stands when nobody needs it, on the ground and among the racks. yaw is the way its handle points. Size of the bed and its height; two boxes along it and two on top. */
-export const CARTS = [[{ x: -1.3, z: 1.95, yaw: Math.PI }, { x: 2.5, z: 1.95, yaw: Math.PI }], [{ x: -.98, z: -.98, yaw: Math.PI }, { x: 3.04, z: -.98, yaw: Math.PI }]], CART = { w: .46, l: 1.12, y: .5, off: .275 };
+export const CARTS = [[{ x: -1.3, z: 1.95, yaw: Math.PI }, { x: 2.5, z: 1.95, yaw: Math.PI }], [{ x: -.98, z: -.75, yaw: Math.PI }, { x: 3.04, z: -.98, yaw: Math.PI }]], CART = { w: .46, l: 1.12, y: .5, off: .275 };
 /** Where people with a box wait until a goods lift has room for it, or for whoever is just loading at a dock. */
-export const QUEUE = { up: [[-1.2, -2.7], [.95, -2.5], [-1.1, -1.8], [.95, -1.7]], down: [[1.9, -1.3], [1.3, -1.3], [.7, -1.3], [.1, -1.3]], cart: [[3.1, -1.8]], ...Object.fromEntries(DOCK.z.map((z, n) => ['dock' + n, n === 1 ? [[5.95, z + 1.0], [5.3, z + .75]] : [[5.95, z + .95], [5.95, z - .95]]])) };
-/** Where a trolley stands to hand boxes over by itself, and where its user stands meanwhile. */
-export const quay = (where, n) => where === 'dock' ? { x: 6.95, z: DOCK.z[n], yaw: 0, by: { x: 6.05, z: DOCK.z[n] + (n === 1 ? .8 : 0) } } : { x: GOODS[where].x, z: -2.86, yaw: Math.PI / 2, by: { x: GOODS[where].x + .25, z: -2.05 } };
+export const QUEUE = { up: [[-1.2, -2.7], [-1.1, -1.8], [.95, -1.4], [.2, -1.0]], down: [[1.8, -.75], [1.2, -.75], [.6, -.75], [0, -.75]], cart: [[3.1, -1.8]], ...Object.fromEntries(DOCK.z.map((z, n) => ['dock' + n, n === 1 ? [[5.95, z + 1.0], [5.3, z + .75]] : [[5.95, z + .95], [5.95, z - .95]]])) };
+/** Where a trolley stands to hand boxes over by itself, and where its user stands meanwhile. At the belts both keep towards the middle, so others can get past on the outside. */
+export const quay = (where, n) => where === 'dock' ? { x: 6.95, z: DOCK.z[n], yaw: 0, by: { x: 6.05, z: DOCK.z[n] + (n === 1 ? .8 : 0), yaw: Math.PI / 2 } } : { x: where === 'up' ? 0 : 1.9, z: GOODS.z + GOODS.d / 2 + .6, yaw: Math.PI / 2, by: { x: where === 'up' ? .25 : 1.65, z: -1.55, yaw: Math.PI } };
 /** The way along the front of an office floor, through the gaps in the units' walls: one lane out from the lift and one back to it. Then the middle of the clear strip to the lift. Must match shell() in tools/build_assets.py */
 export const WAY = { out: 1.22, back: .8, x: 6.05 };
 // y is above the second floor. The office is the right-hand room, where the lift comes up

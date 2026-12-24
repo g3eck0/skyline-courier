@@ -273,6 +273,22 @@ test('your own vehicle can be given its next order while it is out', () => {
   box(sim, 'S', 'docks', 1, 1); assert.ok(sim.order(1, ORDER('docks'))); work(sim, 40); assert.equal(sim.at('bay', 1).length, 1); assert.equal(a.where === 'trip' || !s.packages.includes(a), true);
   while (!s.docks[1]) run(sim, 1); assert.deepEqual(s.docks[1].order.zones, ['docks']); assert.equal(s.plans[1], null); work(sim, 10); assert.equal(sim.at('dock', 1).length, 1);
 });
+test('a lift puts its boxes on the far belt as long as there is room, and only waits when six stand there', () => {
+  const sim = depot(), s = sim.s, put = (size, leg, spot) => Object.assign(box(sim, size, 'strip', 1, 1), { where: 'down', leg, spot, dock: 0, n: 0 }), spots = () => sim.at('down').filter(p => p.leg === 2).flatMap(p => sim.covers(p)).sort().join('');
+  const old = put('S', 2, 0), l = [0, 1, 2, 3].map(i => put('M', 0, i)); run(sim, 12); assert.equal(old.spot, 4); assert.ok(l.every(p => p.leg === 2)); assert.equal(spots(), '02345'); // one left over doesn't hold up the next four
+  const more = [0, 1, 2].map(i => put('S', 0, i)); run(sim, 12); assert.equal(more.filter(p => p.leg === 2).length, 1); assert.equal(spots(), '012345'); assert.equal(s.lifts.down.away, false);
+  s.packages = s.packages.filter(p => p !== old && p !== l[2]); run(sim, 6); assert.ok(more.every(p => p.leg === 2)); assert.equal(spots(), '012345');
+  s.packages = [put('L', 2, 4), put('XL', 0, 0)]; run(sim, 12); assert.equal(spots(), '012345'); assert.equal(s.packages[1].leg, 2);
+  s.packages = [0, 1, 2, 3, 4, 5].map(i => put('S', 0, i)); sim.lifted = () => false; run(sim, 3); assert.deepEqual(s.packages.map(p => p.leg), [1, 1, 1, 1, 0, 0]); assert.deepEqual(s.packages.slice(4).map(p => p.spot), [0, 1]); // the rest roll up to the lift
+});
+test('with nobody to clear the far belt, everything on its way to a lift still finds a place', () => {
+  for (const sizes of ['M'.repeat(40), 'LMMLMSLMSSLM'.repeat(3), 'MSXL'.repeat(8).match(/XL|./g).join()].map(t => t.includes(',') ? t.split(',') : [...t])) {
+    const sim = depot(), s = sim.s; sim.hold = () => false; let kept = 0; s.equip.grav = s.equip.dolly = true;
+    const all = sizes.map((size, i) => Object.assign(box(sim, size, 'strip', 1, 1), { where: 'store', dock: i % 3 }));
+    for (let round = 0; round < 6; round++) { const out = all.filter(p => p.where === 'store' && !p.job && !sim.claim(p, 'down', p.dock, p.id)); kept += out.length; for (let t = 0; t < 40; t++) { for (const p of out) if (p.job && sim.seat([p])) sim.move(p); run(sim, 1); } assert.ok(out.every(p => p.where === 'down'), sizes.join('')); }
+    assert.ok(kept < all.length && kept > 2);
+  }
+});
 test('storage: a lift waits while someone reaches over its deck, and with full racks boxes go straight from the floor', () => {
   const sim = depot(), s = sim.s, p = box(sim, 'S', 'strip', 1, 1); sim.move(sim.scan('you')); sim.hold = () => true; run(sim, 10); assert.equal(p.leg, 0); sim.hold = null; run(sim, 3); assert.equal(p.leg, 1); run(sim, 6); assert.equal(p.leg, 2);
   for (;;) { const q = box(sim, 'S', 'docks', 1, 1), c = sim.cellFor(q); if (c === undefined) { s.packages.pop(); break; } q.where = 'store'; q.n = q.cell = c; }

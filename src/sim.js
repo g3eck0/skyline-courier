@@ -5,7 +5,7 @@ export const MIN = 1440 / DAY; // game minutes per second
 export const HOUR = DAY / 24, OPEN = 6, CLOSE = 22; // nothing is delivered between closing and opening
 export const IN = 5; // the crew works from five in the morning until midnight. You never stop
 export const START = 11 * HOUR; // the clock's zero is six in the evening. A new company starts at five in the morning, an hour before the roads open
-const RUSH = 120 / MIN, WARM = 160, RIDE = 5, BACK = 2.5; // seconds for a rush job, until a chilled box has lost its whole tip, and for a goods lift with boxes and coming back empty
+const RUSH = 120 / MIN, WARM = 160, RIDE = 5, BACK = 2.5, FLOW = 10; // seconds for a rush job, until a chilled box has lost its whole tip, for a goods lift with boxes and coming back empty; and the most places boxes can take on, in and on the way to one lift
 // what a contract promises. pay and tip multiply the going rate. A late rush pays half
 export const SERVICES = {
   rush: { name: '2-hour rush', short: 'Rush', pay: 1.7, tip: 1 },
@@ -21,9 +21,9 @@ export const RACKS = [
 /** Every cell as { bay, k: place along it, h: shelf }. Heavy boxes only go on the bottom shelf. */
 export const CELLS = RACKS.flatMap((r, bay) => Array.from({ length: r.n * r.h }, (_, i) => ({ bay, k: i % r.n, h: Math.floor(i / r.n) })));
 const REACH = [1, 2, 0]; // light boxes take the shelves at hand height first and leave the bottom for the heavy ones
-// places on the roller deck of a goods lift (two by two) and on a dock's floor bay (three by two), back row first, and what a big box covers. People work from the front, so a box only goes where nothing stands before it, and the front one leaves first
+// places on the belt of a goods lift (two wide, three rows, of which the lift takes two at a time) and on a dock's floor bay (three by two), back row first, and what a big box covers. People work from the front, so a box only goes where nothing stands before it, and the front one leaves first
 const SPOTS = {
-  lift: { S: [[0], [1], [2], [3]], M: [[0], [1], [2], [3]], L: [[0, 1], [2, 3]], XL: [[0, 1, 2, 3]] },
+  lift: { S: [[0], [1], [2], [3], [4], [5]], M: [[0], [1], [2], [3], [4], [5]], L: [[0, 1], [2, 3], [4, 5]], XL: [[0, 1, 2, 3], [2, 3, 4, 5]] },
   bay: { S: [[0], [1], [2], [3], [4], [5]], M: [[0], [1], [2], [3], [4], [5]], L: [[0], [1], [2], [3], [4], [5]], XL: [[0, 1, 3, 4], [1, 2, 4, 5]] },
 };
 
@@ -339,7 +339,7 @@ export class Sim {
 
   // ------------------------------------------------------------ handling
   // A box goes floor > up (the goods lift) > store > down (the second lift) > bay (the dock's floor bay) > dock (aboard) > trip.
-  // Each goods lift has a roller deck at both ends, and moves boxes between them by itself. p.leg is 0 on the first deck, 1 in the lift, 2 on the far deck
+  // Each goods lift has a belt at both ends, and moves boxes between them by itself. p.leg is 0 on the first belt, 1 in the lift, 2 on the far belt
   // p.dock is the vehicle it's meant for, p.cell the rack place kept for it, p.spot its place in a lift or bay
   /** The columns of the deck the next box goes on. */
   bedCols(n, size) { const c = CARRIERS[this.s.docks[n].kind], d = decks(c.wide, c.top); for (const p of this.at('dock', n).concat(this.s.packages.filter(p => p.job && p.job.to === 'dock' && p.job.n === n))) d.add(p.size, p.where === 'dock' ? p.col : p.job.col); return d.next(size); }
@@ -349,10 +349,15 @@ export class Sim {
   spotFor(to, n, size, who) {
     const all = SPOTS[to === 'bay' ? 'bay' : 'lift'], wide = to === 'bay' ? 3 : 2, used = new Set(), due = new Set(), here = (w, k) => w === to && (to !== 'bay' || k === n);
     for (const p of this.s.packages) for (const [spot, set] of [[here(p.where, p.n) && !p.leg && !this.lifted?.(p) ? p.spot : undefined, used], [p.job && here(p.job.to, p.job.n) ? p.job.spot : undefined, due]]) if (spot !== undefined) for (const i of all[p.size].find(a => a[0] === spot)) { used.add(i); if (set !== due || !(p.job.cart && p.job.who === who)) set.add(i); }
-    return all[size].find(a => a.every(i => !used.has(i) && !used.has(i + wide) && (a.includes(i - wide) || !due.has(i - wide))))?.[0];
+    return all[size].find(a => a.every(i => !used.has(i) && !used.has(i + wide) && !used.has(i + 2 * wide) && [i - wide, i - 2 * wide].every(k => a.includes(k) || !due.has(k))))?.[0];
   }
-  /** Can another box set out for a lift? With people to see (hold) two loads can be on their way at once, and a box gets its place on the deck when it's brought there, so nobody waits for one that is still being fetched. */
-  onward(to, size, who) { return this.hold ? this.s.packages.reduce((n, p) => n + (p.job?.to === to && p.job.spot === undefined ? SPOTS.lift[p.size][0].length : 0), 0) < 2 * CART : this.spotFor(to, 0, size, who) !== undefined; }
+  /** Can another box set out for a lift? With people to see (hold) two loads can be on their way at once, and a box gets its place on the deck when it's brought there, so nobody waits for one that is still being fetched.
+   *  Never more than FLOW places in all: that much finds room even if nobody clears the far belt, so the crew can't all end up waiting at one end with a box in hand. */
+  onward(to, size, who) {
+    if (!this.hold) return this.spotFor(to, 0, size, who) !== undefined;
+    const wide = p => SPOTS.lift[p.size][0].length, sum = f => this.s.packages.reduce((n, p) => n + (f(p) ? wide(p) : 0), 0), due = p => p.job?.to === to;
+    return sum(p => due(p) && p.job.spot === undefined) < 2 * CART && sum(p => due(p) || p.where === to && !(p.leg === 2 && this.lifted?.(p))) + wide({ size }) <= FLOW;
+  }
   /** Places on the deck for boxes that were claimed without one, all or none. First asked, first served. */
   seat(list) {
     const none = list.filter(p => p.job && p.job.to in this.s.lifts && p.job.spot === undefined); if (!none.length) return true;
@@ -413,14 +418,33 @@ export class Sim {
     const by = {}; for (const p of this.at('store')) if (cold === undefined || !!RACKS[CELLS[p.n].bay].cold === cold) (by[p.d] ||= []).push(p);
     return Object.entries(by).map(([d, list]) => ({ d, list: list.sort((a, b) => a.due - b.due), vol: volume(list), due: Math.min(...list.map(p => p.due)) })).sort((a, b) => a.due - b.due);
   }
-  /** The goods lifts go by themselves: with a full deck, or a moment after the last box was put on it. They wait a little longer for a box that's being carried over, and for the far deck to be cleared. hold is set by the 3D layer, which knows when someone is reaching over a deck. */
+  /** Boxes on a belt move up as far as the ones ahead allow: towards the lift on its first side (leg 0), to the far end on the other (leg 2). */
+  roll(way, leg) {
+    const on = this.at(way).filter(p => p.leg === leg && !this.lifted?.(p)), step = leg ? 2 : -2, used = new Set(on.flatMap(p => this.covers(p)));
+    if (!leg) for (const p of this.s.packages) if (p.job?.to === way && p.job.spot !== undefined) for (const i of SPOTS.lift[p.size].find(a => a[0] === p.job.spot)) used.add(i); // kept for a box on its way here
+    for (const p of on.sort((a, b) => (b.spot - a.spot) * step)) for (;;) {
+      const mine = this.covers(p), to = SPOTS.lift[p.size].find(a => a[0] === p.spot + step); if (!to || to.some(i => used.has(i) && !mine.includes(i))) break;
+      for (const i of mine) used.delete(i); for (const i of to) used.add(i); p.spot = to[0];
+    }
+  }
+  /** Boxes leave the lift one by one, the front ones first, as long as there's room on the far belt. */
+  unload(way) {
+    const shut = new Set();
+    for (const p of this.at(way).filter(p => p.leg === 1).sort((a, b) => b.spot - a.spot)) {
+      const cols = this.covers(p).map(i => i % 2), to = SPOTS.lift[p.size].find(a => a[0] < 2 && a.every(i => cols.includes(i % 2))), used = this.at(way).filter(q => q.leg === 2 && !this.lifted?.(q)).flatMap(q => this.covers(q));
+      if (cols.some(c => shut.has(c)) || to.some(i => used.includes(i))) { for (const c of cols) shut.add(c); continue; }
+      p.leg = 2; p.spot = to[0]; this.roll(way, 2);
+    }
+  }
+  /** The goods lifts go by themselves: with a full deck, or a moment after the last box was put on it. They wait a little longer for a box that's being carried over. At the far end boxes roll out as soon as the belt has room for them. hold is set by the 3D layer, which knows when someone is reaching over a deck (0) and when boxes are still rolling out (2). */
   runLifts(dt) {
     if (!this.stage.store) return; dt *= 1 + .25 * this.up('lift');
     for (const way of ['up', 'down']) {
       const l = this.s.lifts[way], on = leg => this.at(way).filter(p => p.leg === leg && !this.lifted?.(p));
+      this.roll(way, 0); this.roll(way, 2);
       if (l.away) { if ((l.t += dt / BACK) >= 1) { l.away = false; l.t = 0; } continue; }
-      if (l.t) { l.t += dt / RIDE; if (l.t > .8 && l.t - dt / RIDE <= .8 && (on(2).length || this.hold?.(way, 2))) l.t = .8; if (l.t >= 1) { for (const p of on(1)) p.leg = 2; l.away = true; l.t = 0; this.emit('lift', { way }); } continue; }
-      l.idle += dt; const load = on(0); if (load.length && (l.idle > (this.s.packages.some(p => p.job?.to === way && p.job.spot !== undefined && this.lifted?.(p)) ? 5 : 1.5) || new Set(load.flatMap(p => this.covers(p))).size > 3) && !this.hold?.(way, 0)) { for (const p of load) p.leg = 1; l.t = 1e-6; }
+      if (l.t) { l.t += dt / RIDE; if (l.t >= .8) { this.unload(way); if (on(1).length || this.hold?.(way, 2)) l.t = .8; } if (l.t >= 1) { l.away = true; l.t = 0; this.emit('lift', { way }); } continue; }
+      l.idle += dt; const load = on(0).filter(p => this.covers(p).every(i => i < 4)); if (load.length && (l.idle > (this.s.packages.some(p => p.job?.to === way && p.job.spot !== undefined && this.lifted?.(p)) ? 5 : 1.5) || new Set(load.flatMap(p => this.covers(p))).size > 3) && !this.hold?.(way, 0)) { for (const p of load) p.leg = 1; l.t = 1e-6; }
     }
   }
 

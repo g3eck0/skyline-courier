@@ -10,7 +10,7 @@ import { createHolo } from './holo.js';
 import { createTrolleys } from './trolley.js';
 import { flash } from './gfx.js';
 import { SIZES, DISTRICTS, STAGES, RACKS, CELLS, YARD, arriving, IN, level as skill } from './sim.js';
-import { slotAt, GOODS, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, roomAt, LIFT, WAY, REST, HOMEWARD, OFFICE, CONSOLE, quay, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
+import { slotAt, GOODS, cageZ, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, roomAt, LIFT, WAY, REST, HOMEWARD, OFFICE, CONSOLE, quay, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { lerp, clamp, damp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const COATS = [[.035, .035, .045, .95, .58, .08], [.06, .10, .18, .30, .72, .90], [.84, .32, .05, .70, .74, .80], [.05, .24, .36, .80, .84, .88], [.70, .74, .80, .06, .30, .45], [.20, .23, .30, .86, .50, .10]];
@@ -53,7 +53,7 @@ export function createStage(gfx, sim, sound) {
       for (const c of carts.all[f]) out.push(c.solid());
       if (sim.stage.store) for (const way of WAYS) out.push({ x: GOODS[way].x, z: GOODS.z, hx: GOODS.w / 2, hz: GOODS.d / 2, top: 1.4 });
       for (const r of Object.values(rigs[f])) if (sim.s.equip[r.kind] && (!r.by || r.by !== me && !r.by.rig)) { const { x, z, yaw } = r.home, s = Math.cos(yaw); out.push({ x, z: z + .4 * s, hx: .28, hz: .36, top: 1.21 }, { x, z: z + .5 * s, hx: .36, hz: .13, top: 2 }); }
-      for (const w of workers.values()) if (w !== me && (!w.busy || w.still) && level(w.pos) === f && w.pos.x < 20) out.push({ x: w.pos.x, z: w.pos.z, hx: .16, hz: .16, top: 1.8 }); // people with nothing to do
+      for (const w of workers.values()) if (w !== me && (!w.busy || w.still) && level(w.pos) === f && w.pos.x < 20) out.push({ x: w.pos.x, z: w.pos.z, hx: .16, hz: .16, top: 1.8, moves: true }); // people with nothing to do
       if (!f) docks.forEach((v, n) => { if (!v || sim.pad(n)) return; out.push({ x: DOCK.x + 1.5, z: DOCK.z[n], hx: 1.5, hz: 1.0, top: 0 }); const [a, l, w, top] = HULLS[v.kind]; if (me.rig) out.push({ x: DOCK.x + a + l / 2, z: DOCK.z[n], hx: l / 2, hz: w, top }); });
       return out;
     },
@@ -234,7 +234,7 @@ export function createStage(gfx, sim, sound) {
   function* share(w, to, way = []) {
     const at = level(w.pos); if (at === to) return; if (!w.trip) { w.still = true; while (!join(w, to)) yield; w.still = false; }
     const p = w.trip; if (way.length) yield* w.follow(way); p.line.push(w);
-    for (let was = -1; ;) { const i = p.line.indexOf(w); if (i !== was) { was = i; if (Math.hypot(w.pos.x - LIFT.line[at][i].x, w.pos.z - LIFT.line[at][i].z) < 1.3) w.push = 2; yield* (at < 2 ? w.walk(LIFT.line[at][i]) : w.follow([LIFT.line[2][i]])); } else if (!i && !p.pass && hoist.want === at && hoist.open[at] > .92) break; else yield; }
+    for (let was = -1; ;) { const i = p.line.indexOf(w); if (i !== was) { was = i; const q = LIFT.line[Math.min(at, 2)][i]; if (Math.hypot(w.pos.x - q.x, w.pos.z - q.z) < 1.3) w.push = 2; yield* (at < 2 ? w.walk(q) : w.follow([q])); } else if (!i && !p.pass && hoist.want === at && hoist.open[at] > .92) break; else yield; }
     p.pass = w; p.line.shift(); const q = LIFT.inside[p.n++]; w.berth = p.n; yield* w.follow([q], null, 1.7); p.pass = null; yield* w.turn(0); p.aboard.push(w);
     while (!p.there || p.pass || p.aboard.some(o => o.berth > w.berth)) { yield; w.raiseTo(hoist.y); }
     p.pass = w; yield* w.follow([{ x: LIFT.x, z: LIFT.out }], 0, 1.8); leave(w);
@@ -288,8 +288,8 @@ export function createStage(gfx, sim, sound) {
   /** Boxes on the racks cost nothing in the shadow and puddle passes, where nobody would see them. */
   function stow(b, on) { if (!!b.stowed === on) return; b.stowed = on; (on ? shelved : scene).add(b.o); b.o.traverse(m => { if (m.isMesh) m.castShadow = !on && m.receiveShadow; }); }
   function shelve(b, p) { stow(b, true); const c = cellAt(p.n, b.size); b.pos.set(c.x, c.y, c.z); b.yaw = 0; b.landed = true; b.where = 'store'; b.n = p.n; }
-  /** Someone is working at a lift's deck, on the side where boxes go in (leg 0) or come out (leg 2). */
-  sim.hold = (way, leg) => { const f = (way === 'up') === !leg ? 0 : 1; return [...workers.values()].some(w => w.airing === way && level(w.pos) === f || level(w.pos) === f && Math.abs(w.pos.x - GOODS[way].x) < 1.1 && w.pos.z < -2.5 && (leg ? w.box && w.target === w.box && w.box.where === way : w.placing?.to === way)) || !leg && sim.at(way).some(p => !p.leg && boxes.has(p.id) && !boxes.get(p.id).settled); }; // or a box is still rolling to its place
+  /** A lift has to wait: someone is putting boxes on its belt (leg 0), or boxes are still rolling out of it (leg 2). */
+  sim.hold = (way, leg) => { if (leg) return sim.at(way).some(p => { const b = boxes.get(p.id); return p.leg === 2 && b && !b.by && b.pos.z - b.dims[2] / 2 < GOODS.cage + GOODS.deep / 2; }); const f = way === 'up' ? 0 : 1; return [...workers.values()].some(w => w.airing === way && level(w.pos) === f || level(w.pos) === f && Math.abs(w.pos.x - GOODS[way].x) < 1.1 && w.pos.z < GOODS.z + GOODS.d / 2 + 1 && w.placing?.to === way) || sim.at(way).some(p => !p.leg && boxes.has(p.id) && !boxes.get(p.id).settled); }; // or a box is still rolling to its place
   sim.lifted = p => !!boxes.get(p.id)?.by;
   sim.crewOn = (f, who) => [...workers.values()].filter(w => w !== me && w.id !== who && !w.home && w.perch === undefined && (w.target ? ['up', 'store'].includes(w.target.where) || w.target.by && level(w.pos) === 1 ? 1 : 0 : level(w.pos)) === f).length;
   function goods(dt) {
@@ -298,13 +298,13 @@ export function createStage(gfx, sim, sound) {
       const l = sim.s.lifts[way], from = way === 'up' ? 0 : 1, y = f => f * HALL, t = l.t, k = l.away ? ease(smoothstep(t, .12, .95)) : ease(smoothstep(t, .22, .78)), h = l.away ? lerp(y(1 - from), y(from), k) : lerp(y(from), y(1 - from), k), out = l.away ? 0 : ease(smoothstep(t, 0, .2)) - ease(smoothstep(t, .8, 1));
       cages[way].position.set(GOODS[way].x, h, 0);
       doors[way].forEach((o, f) => { const open = Math.abs(h - y(f)) < .02 && (l.away ? f !== from && t < .1 : true); o.scale.y = 1 - .93 * (o.userData.open = damp(o.userData.open || 0, open ? 1 : 0, 12, dt)); });
-      const list = sim.at(way).map(p => [p, boxes.get(p.id)]).filter(([, b]) => b && !b.by), near = [...boxes.values()].filter(b => Math.abs(b.pos.x - GOODS[way].x) < 1.3 && b.pos.z < -2.9);
+      const list = sim.at(way).map(p => [p, boxes.get(p.id)]).filter(([, b]) => b && !b.by), near = [...boxes.values()].filter(b => Math.abs(b.pos.x - GOODS[way].x) < 1.3 && b.pos.z < GOODS.z + GOODS.d / 2 + .5);
       for (const [p, b] of list) {
         b.where = way; b.yaw = 0; b.landed = true;
-        if (p.leg === 1) { const q = deckSpot(way, from, b.size, p.spot); b.pos.set(q.x, h + GOODS.y, q.z + (GOODS.cage - GOODS.z) * out); b.settled = false; continue; }
-        const f = p.leg ? 1 - from : from, q = deckSpot(way, f, b.size, p.spot, p.leg && !sim.before(p) ? 'front' : undefined);
+        if (p.leg === 1) { const q = deckSpot(way, from, b.size, p.spot); b.pos.set(q.x, h + GOODS.y, lerp(q.z, cageZ(b.size, p.spot), out)); b.settled = false; continue; }
+        const f = p.leg ? 1 - from : from, q = deckSpot(way, f, b.size, p.spot);
         if (b.fresh) { b.pos.set(q.x, q.y, q.z); b.fresh = false; }
-        const step = clamp(q.z - b.pos.z, -1.25 * dt, 1.25 * dt), z = b.pos.z + step, stop = step && near.some(o => o !== b && Math.abs(o.pos.y - q.y) < .8 && Math.abs(o.pos.x - b.pos.x) < (o.dims[0] + b.dims[0]) / 2 && Math.abs(o.pos.z - z) < (o.dims[2] + b.dims[2]) / 2 + .015 && (o.pos.z - b.pos.z) * step > 0); // never through the one ahead, or one being lifted off
+        const step = clamp(q.z - b.pos.z, -1.7 * dt, 1.7 * dt), z = b.pos.z + step, stop = step && near.some(o => o !== b && Math.abs(o.pos.y - q.y) < .8 && Math.abs(o.pos.x - b.pos.x) < (o.dims[0] + b.dims[0]) / 2 && Math.abs(o.pos.z - z) < (o.dims[2] + b.dims[2]) / 2 + .015 && (o.pos.z - b.pos.z) * step > 0); // never through the one ahead, or one being lifted off
         b.pos.set(q.x, q.y, stop ? b.pos.z : z); b.settled = Math.abs(b.pos.z - q.z) < .01;
       }
     }
@@ -328,7 +328,7 @@ export function createStage(gfx, sim, sound) {
   function removeWorker(id) { const gone = workers.get(id) || desks.get(id); if (gone) leave(gone); if (gone && hoist.by === gone) free(); const d = desks.get(id); if (d) { scene.remove(d.model); desks.delete(id); } const w = workers.get(id); if (!w) return; if (w.rig) { w.rig.by = null; w.rig.load = false; w.rig.model.position.set(w.rig.home.x, stops[w.rig.floor], w.rig.home.z); w.rig.model.rotation.y = w.rig.home.yaw; } if (w.box) spill(w.box); if (w.cart) { for (const b of w.cart.items.splice(0)) spill(b); if (w.target?.by === w) spill(w.target); w.cart.free(); } scene.remove(w.model); workers.delete(id); }
   function spill(b) { const p = sim.find(b.id); b.by = null; if (!p) return; p.job = null; sim.toFloor(p); const s = slotAt(p.n); b.where = 'floor'; b.n = p.n; b.landed = true; b.pos.set(s.x, 0, s.z); }
 
-  const handy = p => { const b = boxes.get(p.id); return !!b?.landed && !b.by && (!['up', 'down', 'dock'].includes(p.where) || !!b.settled); };
+  const handy = p => { const b = boxes.get(p.id); return !!b?.landed && !b.by && (!['up', 'down', 'dock'].includes(p.where) || !!b.settled && (p.where === 'dock' || p.spot > (p.size === 'XL' ? 1 : 3))); }; // on a belt only at the front: the ones behind are about to roll up
   sim.handy = handy; // work waits until a box has landed, or rolled to where it can be reached
   function begin(w, p, solo) { // solo: a box you picked yourself is carried by hand
     const b = boxes.get(p.id); b.dest = { ...p.job }; w.target = b; const f = p.where === 'up' || p.where === 'store' ? 1 : 0, cart = !solo && carts.idle(f), all = cart ? sim.more(p, w.id) : [p]; if (all.length > 1) { cart.by = w; w.start(w.haul(all.map(q => { const box = boxes.get(q.id); return { box, dest: box.dest = { ...q.job } }; }), cart)); } else w.start(w.carry(b, b.dest)); }
