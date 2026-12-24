@@ -254,6 +254,17 @@ test('a rush box skips the racks when a vehicle is taking it, and is ready to go
   const slow = box(sim, 'S', 'strip', 1, 1), p = box(sim, 'S', 'strip', 1, 1, { contract: 7, svc: 'rush', due: s.time + 100, secs: 100 }); assert.equal(sim.scan('you'), p); sim.release(p); // nobody to take it: up it goes
   const n = sim.call('bike', { what: 'rush', zones: ['strip'] }); run(sim, 5); assert.equal(slow.dock, undefined); assert.equal(sim.load('you'), p); assert.equal(p.job.to, 'dock'); sim.move(p); assert.equal(sim.waiting(n), 'rush');
 });
+test('any box skips the racks when a vehicle at a dock is asking for it', () => {
+  const sim = depot(), s = sim.s, n = sim.call('bike', ORDER('strip')); run(sim, 6); assert.equal(s.docks[n].state, 'ready');
+  const p = box(sim, 'S', 'strip', 1, 1), other = box(sim, 'S', 'docks', 1, 1); run(sim, 1.5); assert.equal(p.dock, n); assert.equal(other.dock, undefined);
+  assert.equal(sim.scan('a'), other); assert.equal(other.job.to, 'up'); assert.equal(sim.scan('b'), null); assert.equal(sim.load('b'), p); assert.equal(p.job.to, 'dock'); sim.move(p);
+  s.docks[n].order = ORDER('strip', 'docks'); run(sim, 1.5); assert.equal(other.dock, undefined); // already on its way up
+  p.svc = 'rush'; const late = box(sim, 'S', 'strip', 1, 1); run(sim, 1.5); assert.equal(late.dock, undefined); // nothing more once a rush box is aboard
+});
+test('nobody queues for a machine: with the clamp in use the next person takes a light box', () => {
+  const sim = depot({ equip: { dolly: true, grav: true } }), a = box(sim, 'L', 'strip', 1, 1, { due: 1 }), b = box(sim, 'L', 'strip', 1, 1, { due: 2 }), c = box(sim, 'S', 'strip', 1, 1);
+  sim.call('van', ORDER()); run(sim, 6); assert.equal(sim.load('a'), a); assert.equal(sim.load('b'), c); assert.equal(sim.load('c'), null); sim.move(a); assert.equal(sim.load('a'), b);
+});
 test('a round in one district takes two to four hours, and every further district adds at least one', () => {
   const sim = make(5, { stage: 2 }), near = (d, n) => Array.from({ length: n }, () => sim.makeBox('S', d));
   for (const kind of Object.keys(CARRIERS)) for (const d of DISTRICTS) for (const n of [1, CARRIERS[kind].cap]) {
@@ -312,7 +323,7 @@ test('a trolley takes up to four light boxes the same way, back row first', () =
   const sim = make(1, { stage: 1, racks: [true] }), s = sim.s; s.packages.length = 0; for (let i = 0; i < 6; i++) box(sim, i % 2 ? 'M' : 'S', 'strip', 1, 1); box(sim, 'L', 'strip', 1, 1); s.packages.sort((a, b) => a.id - b.id);
   const p = sim.scan('a'), up = sim.more(p, 'a'); assert.equal(up.length, 4); assert.deepEqual(up.map(q => q.job.spot), [0, 1, 2, 3]); assert.ok(up.every(q => q.size !== 'L')); assert.equal(sim.scan('b'), null); // the lift is spoken for
   up.forEach(q => sim.move(q)); run(sim, 12); assert.ok(up.every(q => q.leg === 2)); const first = sim.shelve('b'), all = sim.more(first, 'b'); assert.equal(all.length, 4); assert.equal(new Set(all.map(q => q.cell)).size, 4); all.forEach(q => sim.move(q)); assert.equal(sim.at('store').length, 4);
-  const n = sim.call('van', ORDER()); run(sim, 6); const g = sim.more(sim.gather('b'), 'b'); assert.equal(g.length, 4); g.forEach(q => sim.move(q)); run(sim, 12); const l = sim.more(sim.load('c'), 'c'); assert.equal(l.length, 4); assert.ok(l.every(q => q.job.to === 'dock' && q.job.n === n)); l.forEach(q => sim.move(q)); assert.equal(sim.at('dock', n).length, 4);
+  s.packages = s.packages.filter(q => q.where !== 'floor'); const n = sim.call('van', ORDER()); run(sim, 6); const g = sim.more(sim.gather('b'), 'b'); assert.equal(g.length, 4); g.forEach(q => sim.move(q)); run(sim, 12); const l = sim.more(sim.load('c'), 'c'); assert.equal(l.length, 4); assert.ok(l.every(q => q.job.to === 'dock' && q.job.n === n)); l.forEach(q => sim.move(q)); assert.equal(sim.at('dock', n).length, 4);
   sim.letGo('x'); const one = box(sim, 'S', 'strip', 1, 1); s.packages = [one]; assert.equal(sim.more(sim.scan('a'), 'a').length, 1); assert.ok(!one.job.cart);
 });
 test('someone looks for work in every job that has a place', () => {
