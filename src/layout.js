@@ -1,9 +1,9 @@
 // Where things are, in metres. three.js axes: x right, y up, z towards the camera. Must match tools/build_assets.py.
-import { SIZES, CARRIERS, CELLS, RACKS, decks } from './sim.js';
+import { SIZES, CARRIERS, CELLS, RACKS, YARD, decks } from './sim.js';
 
 export const FLOOR_H = 3.7;
-/** Garage on the ground, racks on the first floor, units from the second up. The garage alone has neither. */
-export const UNITS = 2, floorsOf = stage => stage ? stage + 2 : 1;
+/** Garage on the ground, racks on the first floor, units from the second up once there's an office floor. The garage alone has neither. */
+export const UNITS = 2, floorsOf = sim => sim.s.stage ? UNITS + sim.s.floors : 1;
 /** Middle of a unit, on its floor. */
 export const roomAt = i => ({ x: (i % 3 - 1) * 4.72, y: (UNITS + Math.floor(i / 3)) * FLOOR_H, f: UNITS + Math.floor(i / 3) });
 const COLS = [-6.1, -4.85, -3.6, -2.35];
@@ -24,7 +24,7 @@ export const PADS = [{ x: 5.7, z: -.55 }, { x: 9.6, z: -.55 }], DECK = .7;
 /** The crew's lift in the back wall, beside the docks: middle of the cabin, where you stand in it, just outside it on any floor, and where you wait. */
 export const LIFT = { x: 6.17, z: -5.05, stand: -5.29, out: -3.45, gate: -4.42, wait: [{ x: 6.0, z: -1.85 }, { x: 5.2, z: -2.7 }] };
 /** The tail of whatever is parked at a dock. */
-export const berth = (sim, n) => sim.pad(n) ? { ...PADS[n - sim.stage.docks], y: floorsOf(sim.s.stage) * FLOOR_H + DECK } : { x: DOCK.x, y: 0, z: DOCK.z[n] };
+export const berth = (sim, n) => sim.pad(n) ? { ...PADS[n - YARD], y: floorsOf(sim) * FLOOR_H + DECK } : { x: DOCK.x, y: 0, z: DOCK.z[n] };
 // lifting gear, one set on the ground and one among the racks
 export const RIGS = [{ dolly: { x: .3, z: 1.92, yaw: 0 }, grav: { x: 1.7, z: 1.92, yaw: 0 } }, { dolly: { x: 3.5, z: -4.1, yaw: Math.PI }, grav: { x: 4.6, z: -4.1, yaw: Math.PI } }];
 // Everything fixed that a person or a lifter could run into, measured from the model: from x0 to x1, z0 to z1, up to a height
@@ -34,7 +34,11 @@ export const WALLS = [[-9, -6.95, -6, 5, 9], [-7, -6.6, -4.95, -2.97, 9], [-7, -
 export const SHELF = { x: 3.95, z: -5.2, hx: 1.0, hz: .76, top: 9, over: true };
 /** Hulls as a lifter sees them, measured from the tail: start, length, half width, height. */
 export const HULLS = { van: [-.27, 5.9, 1.21, 3.2], bike: [0, 2.8, .42, 1.23], drone: [-.56, 2.9, 1.56, 1.54], android: [0, 3.9, .66, 1.9] };
-export const HOME = { x: -.8, z: 2.2 };
+export const HOME = { x: -.52, z: 2.35 };
+/** Trolleys: where each stands when nobody needs it, on the ground and among the racks. yaw is the way its handle points. Size of the bed and its height; two boxes along it and two on top. */
+export const CARTS = [[{ x: -1.3, z: 1.95, yaw: Math.PI }, { x: 2.5, z: 1.95, yaw: Math.PI }], [{ x: -.98, z: -.98, yaw: Math.PI }, { x: 3.04, z: -.98, yaw: Math.PI }]], CART = { w: .46, l: 1.12, y: .5, off: .275 };
+/** Where a trolley stands to hand boxes over by itself, and where its user stands meanwhile. */
+export const quay = (where, n) => where === 'dock' ? { x: 6.95, z: DOCK.z[n], yaw: 0, by: { x: 6.05, z: DOCK.z[n] + (n === 1 ? .8 : 0) } } : { x: GOODS[where].x, z: -2.86, yaw: Math.PI / 2, by: { x: GOODS[where].x + .25, z: -2.05 } };
 // y is above the second floor. The office is the right-hand room, where the lift comes up
 export const OFFICE = { boss: { x: 4.82, z: -3.45, y: .16 }, sales: [{ x: 3.27, z: -2.05, y: .06 }, { x: 3.27, z: -.30, y: .06 }], manager: [{ x: 5.07, z: -.95, y: .06 }], desk: 1.03 };
 // the automation desk, measured from the middle of whichever room it's in

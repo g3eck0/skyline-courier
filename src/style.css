@@ -115,3 +115,4 @@ body.cinema #hud { display: none; }
 #hud:has(#panel.left:not([hidden])) #money { left: 392px; }
 #panel .slots .on { opacity: 1; color: var(--good); }
 #panel .plan .btn { padding: 5px 4px; font-size: 13px; line-height: 1.15; } .plan .dot { margin-right: 5px; } #panel .plan .top { background: none; border-style: dashed; font-weight: 500; } .plan .top:nth-child(odd) { grid-column: 1 / -1; }
+#panel .slots.pair { grid-template-columns: 1fr 1fr; } #panel .slots.pair button { text-align: left; min-height: 48px; } .slots .off { opacity: .6; } .cyan { color: var(--cyan); }

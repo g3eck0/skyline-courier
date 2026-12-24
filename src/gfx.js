@@ -16,6 +16,8 @@ import dayDress from '../assets/light_dress_day.webp';
 import { settings, choose } from './settings.js';
 import { decalSheet, screenSheet } from './decals.js';
 import { panelTextures } from './panels.js';
+import { createStill } from './still.js';
+import { createWelder } from './weld.js';
 import c0 from '../assets/asphalt_color.webp'; import n0 from '../assets/asphalt_normal.webp'; import r0 from '../assets/asphalt_rough.webp';
 import c1 from '../assets/floor_color.webp'; import n1 from '../assets/floor_normal.webp'; import r1 from '../assets/floor_rough.webp';
 import c2 from '../assets/brick_color.webp'; import n2 from '../assets/brick_normal.webp'; import r2 from '../assets/brick_rough.webp';
@@ -199,6 +201,8 @@ export async function createGfx(canvas) {
     });
   }
 
+  const { weld, recolour } = createWelder(tex); for (const n in models) if (!/^(base|dress|city)$/.test(n)) weld(models[n]);
+
   // ---------------------------------------------------------------- sky and light
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { ...sky3, uTime: mirror.time },
@@ -227,7 +231,9 @@ export async function createGfx(canvas) {
   scene.add(key, key.target, pink, cyan, sun);
   const WARM = new THREE.Color(1, .42, .16), NOON = new THREE.Color(1, .97, .92), { smoothstep: ss, lerp } = THREE.MathUtils;
   /** Move the sun, the sky and the lamps to an hour of the day, 0 to 24. */
+  let hour = 0;
   function setHour(h) {
+    hour = h;
     const up = Math.sin((h - 6) / 12 * Math.PI), day = ss(up, -.12, .42), glow = Math.exp(-(((up - .04) / .20) ** 2));
     sky3.uDay.value = day; sky3.uGlow.value = glow; sky3.uLamp.value = lerp(.56, .34, day);
     sky3.uSun.value.copy(WARM).lerp(NOON, ss(up, .02, .5)).multiplyScalar(day * .50 + glow * .24); sky3.uSun.value.r += .007 * (1 - day); sky3.uSun.value.g += .013 * (1 - day); sky3.uSun.value.b += .030 * (1 - day); // moonlight
@@ -243,10 +249,10 @@ export async function createGfx(canvas) {
   const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), .20, .6, 1.1);
   composer.addPass(bloom);
   const grade = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, time: { value: 0 }, fade: { value: 0 }, bars: { value: 0 }, exposure: { value: 1.5 } },
+    uniforms: { tDiffuse: { value: null }, time: { value: 0 }, fade: { value: 0 }, bars: { value: 0 }, shift: { value: new THREE.Vector2() }, exposure: { value: 1.5 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform sampler2D tDiffuse; uniform float time, fade, bars, exposure; varying vec2 vUv;
+      uniform sampler2D tDiffuse; uniform float time, fade, bars, exposure; uniform vec2 shift; varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       vec3 aces(vec3 c) { // Stephen Hill's fit
         c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c;
@@ -254,8 +260,8 @@ export async function createGfx(canvas) {
         return clamp(mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * c, 0.0, 1.0);
       }
       void main() {
-        vec2 c = vUv - 0.5; float r2 = dot(c, c); vec2 ca = c * r2 * 0.0025;
-        vec3 col = vec3(texture2D(tDiffuse, vUv + ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - ca).b);
+        vec2 c = vUv - 0.5; float r2 = dot(c, c); vec2 ca = c * r2 * 0.0025, u = vUv + shift;
+        vec3 col = vec3(texture2D(tDiffuse, u + ca).r, texture2D(tDiffuse, u).g, texture2D(tDiffuse, u - ca).b);
         col = aces(col * exposure);
         float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
         col = mix(vec3(l), col, 1.10);
@@ -280,19 +286,21 @@ export async function createGfx(canvas) {
       }`,
   }));
 
+  const hideInMirror = [], dry = [], still = createStill({ renderer, scene, camera, key, sky, mirror });
   let scale = 1, slow = 0, fast = 0, wait = 3, auto = true;
   const most = () => { const q = QUALITY[level]; return Math.min(devicePixelRatio * q.max, Math.sqrt(q.px / (innerWidth * innerHeight))); };
   function resize() {
     if (auto) scale = Math.min(scale, most());
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
     renderer.setPixelRatio(scale); renderer.setSize(innerWidth, innerHeight, false); composer.setPixelRatio(scale); composer.setSize(innerWidth, innerHeight);
-    const k = QUALITY[level].mirror || .02; mirror.target.setSize(Math.max(8, Math.round(innerWidth * k)), Math.max(8, Math.round(innerHeight * k)));
+    const k = QUALITY[level].mirror || .02, mw = Math.max(8, Math.round(innerWidth * k)), mh = Math.max(8, Math.round(innerHeight * k)); mirror.target.setSize(mw, mh);
+    still.fit(composer.renderTarget1.width, composer.renderTarget1.height, mw, mh);
   }
   function setLevel(n, save = true) {
     level = n; const q = QUALITY[n];
     if (save) choose('gfx', n);
     for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = q.msaa; t.dispose(); }
-    key.shadow.mapSize.setScalar(q.shadow); key.shadow.map?.dispose(); key.shadow.map = null;
+    key.shadow.mapSize.setScalar(q.shadow); key.shadow.map?.dispose(); key.shadow.map = null; still.relight(); still.on = !q.msaa; // pictures have no multisampling, and a computer that can afford it doesn't need them
     mirror.on.value = q.mirror ? 1 : 0; smooth.enabled = !q.msaa;
     scale = Math.min(most(), devicePixelRatio * q.scale); slow = fast = 0; wait = 3; resize();
   }
@@ -307,10 +315,10 @@ export async function createGfx(canvas) {
     else if (fast > wait && scale < most()) { fast = 0; scale = Math.min(most(), scale * 1.12); resize(); } // each slowdown makes it more careful about climbing again
   }
 
-  const hideInMirror = [], plane = new THREE.Plane(), clip = new THREE.Vector4(), q4 = new THREE.Vector4(), look = new THREE.Vector3(), up = new THREE.Vector3(), pos = new THREE.Vector3(), rotM = new THREE.Matrix4();
-  function drawMirror() {
+  const plane = new THREE.Plane(), clip = new THREE.Vector4(), q4 = new THREE.Vector4(), look = new THREE.Vector3(), up = new THREE.Vector3(), pos = new THREE.Vector3(), rotM = new THREE.Matrix4();
+  function drawMirror(use) {
     const c = mirror.cam;
-    camera.updateMatrixWorld(); pos.setFromMatrixPosition(camera.matrixWorld); rotM.extractRotation(camera.matrixWorld);
+    pos.setFromMatrixPosition(camera.matrixWorld); rotM.extractRotation(camera.matrixWorld);
     look.set(0, 0, -1).applyMatrix4(rotM).add(pos); up.set(0, 1, 0).applyMatrix4(rotM);
     c.position.set(pos.x, 2 * STREET_Y - pos.y, pos.z); look.y = 2 * STREET_Y - look.y; c.up.set(up.x, -up.y, up.z); c.lookAt(look); c.updateMatrixWorld(); c.projectionMatrix.copy(camera.projectionMatrix);
     mirror.matrix.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
@@ -320,23 +328,25 @@ export async function createGfx(canvas) {
     const p = c.projectionMatrix, e = p.elements;
     q4.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
     clip.multiplyScalar(2 / clip.dot(q4)); e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1 - .003; e[14] = clip.w;
-    const vis = [...wets, ...hideInMirror].map(o => [o, o.visible]); for (const [o] of vis) o.visible = false;
-    const sh = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+    const vis = [...wets, ...hideInMirror, ...dry].map(o => [o, o.visible]); for (const [o] of vis) o.visible = false;
+    const sh = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; still.puddles.visible = use;
     sky.position.copy(c.position); renderer.setRenderTarget(mirror.target); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(null);
-    renderer.shadowMap.autoUpdate = sh; for (const [o, v] of vis) o.visible = v;
+    renderer.shadowMap.autoUpdate = sh; still.puddles.visible = false; for (const [o, v] of vis) o.visible = v;
   }
   function render(dt) {
     govern(dt);
     mirror.time.value += dt; grade.uniforms.time.value = (grade.uniforms.time.value + dt) % 10;
-    if (QUALITY[level].mirror) drawMirror();
-    sky.position.copy(camera.position);
+    const flash = sky3.uFlash.value > .004, mirrored = !!QUALITY[level].mirror, use = still.ready(flash);
+    if (mirrored) drawMirror(use);
+    sky.position.copy(camera.position); still.main.visible = use;
     composer.render(dt);
+    still.main.visible = false; still.renew(dt, hour, flash, mirrored);
   }
   /** Capture the garage itself, as lit at night, as the light that falls on people, boxes and vehicles. */
   function probe() {
     setHour(0);
     const cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(.2, 200, cube), pm = new THREE.PMREMGenerator(renderer);
-    cam.position.set(1.5, 1.7, 2.6); scene.add(cam); sky.position.copy(cam.position);
+    cam.position.set(1.5, 1.7, 2.6); cam.layers.enableAll(); scene.add(cam); sky.position.copy(cam.position);
     key.visible = false; cam.update(renderer, scene); key.visible = true;
     scene.environment?.dispose?.(); scene.environment = pm.fromCubemap(cube.texture).texture; scene.environmentIntensity = 1.5;
     scene.remove(cam); cube.dispose(); pm.dispose();
@@ -345,5 +355,5 @@ export async function createGfx(canvas) {
   const span = p => camera.position.distanceTo(p) * Math.tan(camera.fov * Math.PI / 360) / Math.tan(16 * Math.PI / 180);
   /** The shadow lamp hangs over the floor being looked at. */
   const lampAt = y => { if (key.target.position.y === y) return; key.position.y = 9.5 + y; key.target.position.y = y; pink.position.y = 3.2 + y; cyan.position.y = 3 + y; };
-  return { span, lampAt, near: sky3.uNear, renderer, scene, camera, models, mats, tex, key, pink, cyan, look: grade.uniforms, setHour, rain: mirror.rain, time: mirror.time, hideInMirror, probe, render, gpu, setLevel, get level() { return level; }, get scale() { return scale; }, fix(s) { auto = false; scale = s; resize(); } };
+  return { span, lampAt, near: sky3.uNear, renderer, scene, camera, models, mats, tex, key, pink, cyan, look: grade.uniforms, setHour, rain: mirror.rain, time: mirror.time, hideInMirror, dry, still, weld, recolour, probe, render, gpu, setLevel, get level() { return level; }, get scale() { return scale; }, fix(s) { auto = false; scale = s; resize(); } };
 }

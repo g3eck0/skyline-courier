@@ -24,8 +24,7 @@ export function createStreet(gfx, dressUp) {
     diners.push({ b, seed: i * 2.1 });
   });
   const car = i => {
-    const o = models.car.clone(), own = {};
-    o.traverse(m => { if (m.isMesh && m.material.name === 'paint_body') { own.m ||= m.material.clone(); own.m.color.setRGB(...PAINT[i % PAINT.length]).multiplyScalar(own.m.userData.tint); m.material = own.m; } });
+    const o = models.car.clone(); gfx.recolour(o, { paint_body: PAINT[i % PAINT.length] });
     scene.add(o); return o;
   };
   car(3).position.set(-9.4, -.32, 6.6); // parked at the kerb

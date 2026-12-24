@@ -93,7 +93,7 @@ test('one of each unit, the office stays, and units that no longer exist are pai
   const sim = make(1, { stage: 2, cash: 1000, rooms: ['generator', 'server', 'office', 'cooler'] });
   assert.equal(sim.s.cash, 1850); assert.deepEqual(sim.s.rooms, [null, 'server', 'office', null]);
   assert.equal(sim.setRoom(2, 'lounge'), false); assert.equal(sim.setRoom(0, 'server'), false);
-  assert.ok(sim.setRoom(0, 'lounge')); assert.equal(sim.s.cash, 1400);
+  assert.ok(sim.setRoom(0, 'lounge')); assert.equal(sim.s.cash, 450);
 });
 
 test('pay follows the scale and stops at the cap; a new trade starts lower', () => {
@@ -139,22 +139,21 @@ test('single boxes can be put on the list or taken off it, even once they are ab
   assert.ok(sim.remove(n, a)); assert.equal(sim.cantSend(n), 'Still unloading'); const p = sim.load('you'); assert.equal(p, a); assert.equal(p.job.to, 'bay'); sim.move(p); run(sim, 2);
   assert.equal(a.where, 'bay'); assert.equal(a.dock, undefined); assert.equal(sim.load('you'), null); assert.ok(sim.add(n, a)); assert.equal(sim.load('you'), a); sim.release(a); assert.ok(sim.remove(n, a)); assert.ok(sim.send(n)); assert.equal(a.where, 'bay');
 });
-test('drones use the roof pads, everything else the yard', () => {
-  const sim = make(1, { stage: 2, cash: 1e5, docks: [null, null, null], rooms: [null, null, 'office'] }), s = sim.s; assert.equal(s.docks.length, 5); // an older save gains its pads
-  assert.equal(sim.call('drone', undefined, 0), -1); assert.equal(sim.call('van', undefined, 3), -1); assert.equal(sim.call('drone'), 3); assert.equal(sim.call('drone'), 4); assert.equal(sim.cantCall('drone'), 'No free pad'); assert.equal(sim.cantCall('van'), null);
-  s.docks[4] = null; assert.ok(sim.buyVehicle('drone')); assert.equal(s.fleet[0].bay, 4); assert.match(sim.cantBuy('drone'), /No pad/); assert.ok(sim.buyVehicle('van')); assert.ok(sim.buyVehicle('bike')); assert.match(sim.cantBuy('van'), /No dock/); assert.equal(sim.home(0), undefined);
-  assert.ok(sim.sellVehicle(s.fleet[0].id)); assert.equal(sim.home(4), undefined);
+test('drones are bought for a roof pad, everything else uses the yard', () => {
+  const sim = make(1, { stage: 2, cash: 1e5, docks: [null, null, null], rooms: [null, null, 'office'] }), s = sim.s; assert.equal(s.docks.length, 5); assert.deepEqual([s.yard, s.pads, s.floors, s.droid], [3, 2, 2, 1]); // an older save keeps what its stage used to bring
+  assert.equal(sim.call('drone', undefined, 3), -1); assert.equal(sim.call('van', undefined, 3), -1); assert.ok(!sim.options().some(o => o.kind === 'drone')); assert.match(sim.cantBuy('drone'), /workshop/); assert.ok(sim.setRoom(0, 'workshop'));
+  assert.ok(sim.buyVehicle('drone')); assert.ok(sim.buyVehicle('drone')); assert.deepEqual(s.fleet.map(f => f.bay), [3, 4]); assert.match(sim.cantBuy('drone'), /drone pad/); assert.ok(sim.buyVehicle('van')); assert.ok(sim.buyVehicle('bike')); assert.match(sim.cantBuy('van'), /another dock/); assert.equal(sim.home(0), undefined);
   const old = { ...newSave(), stage: 2, docks: [{ id: 5, kind: 'drone', state: 'ready', t: 0, order: null, skip: [] }, null, null], packages: [{ id: 1, size: 'S', d: 'strip', where: 'dock', n: 0, seq: 1 }] }, o = new Sim(old); assert.equal(o.s.docks[0], null); assert.equal(o.at('floor').length, 1);
 });
 // everyone working at once, instantly, for tests that aren't about time
 const work = (sim, secs = 60) => { for (let k = 0; k < secs; k++) { run(sim, 1); for (let p; (p = sim.chore('you', 'floor', false, k % 2));) sim.move(p); } };
 test('the desk does only what you set at each dock, and only with someone at it', () => {
   const sim = make(1, { ...STAFF, cash: 5000 }), s = sim.s, put = k => { while (k--) box(sim, 'S', 'strip', 1.5, .6, { due: s.time + 2e3 }); }; sim.accept = () => false; s.packages.length = 0;
-  s.boss = 'loader'; s.crew.push(hand(900, 'operator')); put(8); work(sim, 40); assert.deepEqual(s.docks, [null, null]); assert.equal(sim.at('store').length, 8); // sorted and stored, nothing hired
+  s.boss = 'loader'; s.crew.push(hand(900, 'operator')); put(8); work(sim, 40); assert.ok(s.docks.every(v => !v)); assert.equal(sim.at('store').length, 8); // sorted and stored, nothing hired
   Object.assign(sim.rule(1), { on: true, call: 'bike', zones: ['strip'], full: false, late: false }); work(sim); assert.equal(s.docks[0], null); assert.equal(sim.at('dock', 1).length, 4); assert.equal(sim.waiting(1), 'full'); assert.equal(sim.reason(1), null); // asks
   sim.rule(1).full = true; run(sim, 8); assert.equal(s.trips.length, 1); assert.equal(s.docks[1], null);
   s.packages = s.packages.filter(p => p.where === 'trip'); assert.equal(sim.call('bike', ORDER(), 1), 1); put(1); work(sim, 40); assert.equal(sim.waiting(1), 'empty'); assert.equal(sim.reason(1), null); sim.rule(1).empty = true; assert.equal(sim.reason(1), 'empty'); run(sim, 8); assert.equal(s.docks[1], null);
-  sim.log.length = 0; sim.fire(900, true); put(8); work(sim, 40); assert.deepEqual(s.docks, [null, null]); assert.ok(sim.log.some(e => e.type === 'auto' && !e.on)); // operator gone, all of it stops
+  sim.log.length = 0; sim.fire(900, true); put(8); work(sim, 40); assert.ok(s.docks.every(v => !v)); assert.ok(sim.log.some(e => e.type === 'auto' && !e.on)); // operator gone, all of it stops
   s.boss = 'operator'; work(sim, 40); assert.ok(s.docks[1] || s.trips.length); assert.ok(sim.log.some(e => e.type === 'auto' && e.on));
 });
 test('a dock can send at a set hour, or before a box would be late', () => {
@@ -171,7 +170,7 @@ test('you fill whatever job is empty, and drive when nobody else can', () => {
   const sim = make(1, STAFF), s = sim.s, roles = ['sorter', 'warehouse', 'loader', 'operator', 'sales', 'manager'], seen = [sim.duty];
   roles.forEach((role, i) => { s.crew.push(hand(900 + i, role)); seen.push(sim.duty); });
   assert.deepEqual(seen, ['floor', 'floor', 'floor', 'operator', 'sales', 'manager', 'lead']);
-  s.cash = 1e4; s.packages.length = 0; assert.ok(sim.buyVehicle('bike')); assert.match(sim.cantBuy('bike'), /No dock/); run(sim, 6); const p = box(sim, 'S', 'strip', 1.5, .6), v = s.docks[1]; assert.equal(v.driver, 'you'); assert.ok(v.owned); // one dock always stays free
+  s.cash = 1e4; s.packages.length = 0; assert.ok(sim.buyVehicle('bike')); assert.match(sim.cantBuy('bike'), /another dock/); run(sim, 6); const p = box(sim, 'S', 'strip', 1.5, .6), v = s.docks[1]; assert.equal(v.driver, 'you'); assert.ok(v.owned); // one dock always stays free
   sim.claim(p, 'dock', 1); sim.move(p); assert.ok(sim.send(1)); assert.ok(sim.away); assert.equal(sim.duty, 'driver');
   while (sim.away) { sim.tick(.25); if (sim.away) assert.equal(s.docks[1], null); } run(sim, 6); assert.equal(s.docks[1].fleet, s.fleet[0].id); // home only once the run is done
   assert.equal(sim.dismiss(1), false); const q = box(sim, 'S', 'strip', 1.5, .6); sim.claim(q, 'dock', 1); sim.move(q); s.boss = 'sales'; run(sim, .5); assert.equal(sim.cantSend(1), 'Needs a driver');
@@ -182,7 +181,7 @@ test('older saves open: jobs are split, pay is capped, the office takes its room
   s.fleet = [{ id: 5, kind: 'bike', driver: null, busy: false, km: 0 }, { id: 6, kind: 'van', driver: null, busy: false, km: 0 }];
   delete s.set; delete s.terms; const sim = new Sim({ ...newSave(), ...s }, seeded(1));
   assert.deepEqual(sim.s.crew.map(m => m.role).sort(), ['loader', 'sorter']); assert.equal(sim.s.crew[0].wage, 90); assert.deepEqual(sim.s.rooms, ['server', 'lounge', 'office']); assert.ok(!sim.staffed);
-  assert.equal(sim.s.fleet.length, 1); assert.equal(sim.s.fleet[0].bay, 1); assert.equal(sim.s.cash, 2100); // no bay for the van, so it's bought back
+  assert.equal(sim.s.fleet.length, 1); assert.equal(sim.s.fleet[0].bay, 1); assert.equal(sim.s.cash, CARRIERS.van.price); // no bay for the van, so it's bought back
 });
 
 test('saves with lanes and a shuttle open: boxes go to the racks, orders and rules carry over, the shuttle is paid back', () => {
@@ -207,13 +206,13 @@ test('no box is ever lost track of', () => {
 
 test('pacing: nobody goes broke, and the company grows at a steady rate', () => {
   const rows = [], times = { 1: [], 2: [] };
-  for (let seed = 1; seed <= 12; seed++) {
-    const a = play(seed, 75); for (const k of [1, 2]) times[k].push(a.at[k] ?? 99);
+  for (let seed = 1; seed <= 6; seed++) {
+    const a = play(seed, 240); for (const k of [1, 2]) times[k].push(a.at[k] ?? 999);
     rows.push(`seed ${seed}: stage 1 at ${a.at[1]?.toFixed(0)} min, stage 2 at ${a.at[2]?.toFixed(0)} min, cash ${a.sim.s.cash}, delivered ${a.sim.s.delivered}, late ${a.sim.s.stats.late}, lost ${a.sim.s.stats.lost}, days ${a.sim.s.stats.days}, terms ${a.sim.s.stats.terms}, crew ${a.sim.s.crew.map(m => m.role).join(' ')}`);
     assert.ok(a.sim.s.cash > 0, `seed ${seed} went broke`);
   }
-  console.log(rows.join('\n')); const mid = k => times[k].sort((x, y) => x - y)[6];
-  assert.ok(mid(1) > 4 && mid(1) < 20, `stage 1 at ${mid(1)}`); assert.ok(mid(2) > 22 && mid(2) < 65, `stage 2 at ${mid(2)}`);
+  console.log(rows.join('\n')); const mid = k => times[k].sort((x, y) => x - y)[3];
+  assert.ok(mid(1) > 5 && mid(1) < 20, `stage 1 at ${mid(1)}`); assert.ok(mid(2) > 150 && mid(2) < 220, `stage 2 at ${mid(2)}`);
 });
 
 const depot = (over = {}) => { const sim = make(3, { stage: 1, cash: 5000, ...over }); sim.s.offers.length = sim.s.packages.length = sim.s.contracts.length = 0; sim.accept = () => false; return sim; };
@@ -293,4 +292,30 @@ test('nobody is sent to put a box in front of one that is still on its way there
   s.packages = ['L', 'M', 'S'].map((size, i) => ({ id: i + 1, size, d: 'strip', where: 'floor', n: i, seq: i, due: 9e9, svc: 'next', job: null }));
   const [a, b] = s.packages; assert.equal(sim.claim(a, 'up', 0), null); assert.equal(sim.cant(b, 'up', 0), 'The lift is full');
   sim.move(a); assert.equal(sim.claim(b, 'up', 0), null); assert.equal(b.job.spot, 2);
+});
+
+test('docks, pads, office floors, trolleys and androids are bought one at a time', () => {
+  const sim = make(1, { cash: 0, delivered: 30 }), s = sim.s; assert.deepEqual([s.yard, s.pads, s.floors, s.droid, s.cart0], [1, 0, 0, 0, 0]); assert.equal(sim.cantPart('yard'), 'Needs the Shopfront'); assert.ok(!sim.options().some(o => o.kind === 'android'));
+  s.cash = 1e5; assert.ok(sim.grow()); assert.deepEqual([s.yard, s.pads, s.floors], [1, 0, 0]); assert.deepEqual(s.crew.map(m => m.role), ['warehouse']); assert.ok(s.racks[0]); assert.equal(sim.rooms, 0); assert.ok(!sim.setRoom(0, 'server')); assert.match(sim.cantBuy('van'), /another dock/); assert.match(sim.cantTake('sales'), /office/);
+  assert.ok(sim.call('van') === 0); assert.equal(sim.call('van'), -1); for (const n of [1, 2]) { assert.ok(!sim.has(n)); assert.ok(sim.buyPart('yard')); assert.equal(sim.call('bike'), n); } assert.equal(sim.cantPart('yard'), 'Built');
+  assert.ok(!sim.has(3)); assert.ok(sim.buyPart('pads')); assert.ok(sim.has(3) && !sim.has(4)); assert.ok(sim.buyPart('floors')); assert.equal(s.rooms[2], 'office'); assert.equal(sim.rooms, 3); assert.equal(sim.cantPart('floors'), 'Needs the Depot'); assert.ok(sim.buyPart('droid')); assert.ok(sim.options().some(o => o.kind === 'android'));
+  assert.ok(sim.setRoom(0, 'workshop')); assert.ok(sim.buyVehicle('drone')); assert.equal(s.fleet[0].bay, 3);
+});
+test('drones wear out, slow down and stop until they are serviced', () => {
+  const sim = make(1, { stage: 1, cash: 1e5, pads: 1, rooms: ['workshop', null, 'office'], delivered: 0 }), s = sim.s; s.packages.length = 0; assert.ok(sim.buyVehicle('drone')); run(sim, 6); const f = s.fleet[0], load = () => { const p = box(sim, 'S', 'strip', 1.5, .6); sim.order(3, ORDER()); p.where = 'dock'; p.n = p.dock = 3; p.col = 0; return p; };
+  const p = load(), fresh = sim.route('drone', [p], s.docks[3]).secs; f.wear = 90; assert.ok(sim.route('drone', [p], s.docks[3]).secs >= fresh); assert.equal(sim.worn, null); // not with a box aboard
+  assert.ok(sim.send(3)); while (s.trips.length) sim.tick(.5); assert.ok(f.wear > 90); f.wear = 100; run(sim, 6); assert.match(sim.cantSend(3), /Nothing loaded/); const q = box(sim, 'S', 'strip', 1.5, .6, { where: 'store', cell: 0 }); sim.order(3, ORDER()); assert.equal(q.dock, undefined); // nothing is planned for a worn-out drone
+  assert.equal(sim.service('you'), f); assert.equal(sim.unfit(3), 'Being serviced'); assert.equal(sim.service('someone'), null); while (!sim.mend(f, 1, 4)); assert.equal(f.wear, 0); assert.equal(f.fix, null); run(sim, 3); assert.equal(q.dock, 3); // back to work by itself
+  sim.setRoom(0, null); f.wear = 80; assert.equal(sim.worn, null); assert.match(sim.cantTake('mechanic'), /workshop/);
+});
+test('a trolley takes up to four light boxes the same way, back row first', () => {
+  const sim = make(1, { stage: 1, racks: [true] }), s = sim.s; s.packages.length = 0; for (let i = 0; i < 6; i++) box(sim, i % 2 ? 'M' : 'S', 'strip', 1, 1); box(sim, 'L', 'strip', 1, 1); s.packages.sort((a, b) => a.id - b.id);
+  const p = sim.scan('a'), up = sim.more(p, 'a'); assert.equal(up.length, 4); assert.deepEqual(up.map(q => q.job.spot), [0, 1, 2, 3]); assert.ok(up.every(q => q.size !== 'L')); assert.equal(sim.scan('b'), null); // the lift is spoken for
+  up.forEach(q => sim.move(q)); run(sim, 12); assert.ok(up.every(q => q.leg === 2)); const first = sim.shelve('b'), all = sim.more(first, 'b'); assert.equal(all.length, 4); assert.equal(new Set(all.map(q => q.cell)).size, 4); all.forEach(q => sim.move(q)); assert.equal(sim.at('store').length, 4);
+  const n = sim.call('van', ORDER()); run(sim, 6); const g = sim.more(sim.gather('b'), 'b'); assert.equal(g.length, 4); g.forEach(q => sim.move(q)); run(sim, 12); const l = sim.more(sim.load('c'), 'c'); assert.equal(l.length, 4); assert.ok(l.every(q => q.job.to === 'dock' && q.job.n === n)); l.forEach(q => sim.move(q)); assert.equal(sim.at('dock', n).length, 4);
+  sim.letGo('x'); const one = box(sim, 'S', 'strip', 1, 1); s.packages = [one]; assert.equal(sim.more(sim.scan('a'), 'a').length, 1); assert.ok(!one.job.cart);
+});
+test('someone looks for work in every job that has a place', () => {
+  const sim = make(1, { stage: 1, floors: 0, crew: [] }), s = sim.s, roles = () => s.applicants.map(m => m.role).sort(); assert.deepEqual(roles(), ['driver', 'loader', 'sorter', 'warehouse']); const id = s.applicants.find(m => m.role === 'sorter').id;
+  assert.ok(sim.hire(id)); assert.ok(!roles().includes('sorter')); s.cash = 1e5; sim.buyPart('floors'); assert.ok(roles().includes('sales') && roles().includes('manager') && roles().includes('sorter')); sim.payday(); assert.equal(new Set([...s.crew, ...s.applicants].map(m => m.name)).size, s.crew.length + s.applicants.length);
 });

@@ -63,6 +63,7 @@ const NEWS = {
   night: e => { hurry = false; ui.toast(e.on ? 'Deliveries stop until 06:00' : '06:00. The roads are open', e.on ? 'cyan' : 'good'); },
   weather: e => { ui.toast(e.storm ? 'Storm rolling in. Drones are grounded' : 'The storm has passed', e.storm ? 'amber' : 'cyan'); }, event: () => { if (sim.crew('manager').length) ui.toast('Trouble on the road. Your manager is on it', 'amber'); else ui.trouble(); }, answer: e => { ui.closeEvent(); ui.toast(e.text); },
   auto: e => { ui.toast(e.on ? 'Automation is running' : 'Automation has stopped. Nobody is at the desk', e.on ? 'good' : 'bad'); if (!e.on) sound('bad'); }, depart: e => { const t = sim.s.trips.find(t => t.id === e.id); if (t?.driver === 'you') ui.toast(`You’re driving this one. Back in ${Math.round(t.secs)} seconds`); },
+  worn: e => { ui.toast(`Your drone on ${sim.dockName(e.n).toLowerCase()} is worn out${sim.room('workshop') ? '. It needs a service' : ' and needs a workshop'}`, 'amber'); }, serviced: e => ui.toast(`${sim.dockName(e.n)}: drone serviced`, 'good'),
   stage: e => { ui.toast(`Welcome to the ${STAGES[e.stage].name}`, 'good'); },
 };
 

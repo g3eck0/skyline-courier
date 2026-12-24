@@ -14,9 +14,9 @@ export function listItems(sim, boxes) {
   add('board:company', WALL, [-6.12, 1.33, -4.98], [-3.58, 2.27, -4.70]); add('board:jobs', WALL, [-3.56, 1.33, -4.98], [-2.24, 2.27, -4.70]);
   for (const b of boxes.values()) { const q = sim.find(b.id); if (!q || !['floor', 'bay'].includes(q.where) || q.job || !b.landed || b.by) continue; const [w, h, d] = b.dims, r = Math.max(w, d) / 2 + .05; add('box:' + b.id, rowAt(b.pos.z), [b.pos.x - r, 0, b.pos.z - r], [b.pos.x + r, h + .06, b.pos.z + r]); }
   if (sim.stage.store) ['up', 'down'].forEach((way, i) => add('lift:' + i, WALL - 1, [GOODS[way].x - .8, .02, GOODS.z - GOODS.d / 2], [GOODS[way].x + .8, 2.5, GOODS.z + GOODS.d / 2]));
-  sim.s.docks.forEach((v, i) => { const { x, y, z } = berth(sim, i), roof = sim.pad(i); add('dock:' + i, roof ? ROOF : rowAt(z), [x - .1, y, z - 1.12], [x + (v ? LONG[v.kind] : roof ? 2 : 4.6), y + (v ? (v.kind === 'van' ? 2.65 : 1.9) : .12), z + 1.12], roof ? floorsOf(n) : 0); });
+  sim.s.docks.forEach((v, i) => { if (!sim.has(i) && (!n || i !== sim.s.yard)) return; const { x, y, z } = berth(sim, i), roof = sim.pad(i); add('dock:' + i, roof ? ROOF : rowAt(z), [x - .1, y, z - 1.12], [x + (v ? LONG[v.kind] : roof ? 2 : 4.6), y + (v ? (v.kind === 'van' ? 2.65 : 1.9) : .12), z + 1.12], roof ? floorsOf(sim) : 0); });
   if (sim.stage.store) RACKS.forEach((r, i) => { if (r.stage > n) return; const { x, z } = RACK_AT[i]; add('rack:' + i, z < -3 ? WALL + 3 : z < 0 ? WALL + 2 : WALL + 1, [x - .6, HALL, z - RACK_D / 2 - .05], [x + r.n * CELL_W - .5, HALL + (sim.s.racks[i] ? SHELVES[r.h - 1] + .7 : .1), z + RACK_D / 2 + .05], 1); });
-  if (n) for (let i = 0; i < sim.stage.rooms; i++) { const { x, y, f } = roomAt(i); add('bay:' + i, WALL + 2 + f, [x - 2.25, y + .08, -4.3], [x + 2.25, y + 1.05, 1.55], f); }
+  for (let i = 0; i < sim.rooms; i++) { const { x, y, f } = roomAt(i); add('bay:' + i, WALL + 2 + f, [x - 2.25, y + .08, -4.3], [x + 2.25, y + 1.05, 1.55], f); }
   return out;
 }
 
