@@ -61,7 +61,7 @@ float hazeAmount(vec3 rel, float camY) {
 }
 // fog lying over the street, about as deep as a van is high, lit by the two street lamps. None gets into the garage.
 vec4 mist(vec3 rel, vec3 eye) {
-  vec3 p = eye + rel, d = normalize(rel); vec2 room = max(vec2(abs(p.x) - 7.6, abs(p.z + 1.8) - 3.8), 0.0);
+  vec3 p = eye + rel, d = normalize(rel); vec2 room = max(vec2(abs(p.x) - 7.6, abs(p.z - 3.0) - 8.6), 0.0);
   float a = 1.0 - exp(-uMist * 0.55 * exp(-max(p.y, 0.0) / 1.3) / max(-d.y, 0.2)); a *= smoothstep(0.0, 2.5, length(room));
   vec2 l = p.xz - vec2(p.x < 1.8 ? -9.6 : 13.2, ${(5.7 + FRONT).toFixed(1)}); float lamp = exp(-dot(l, l) / 14.0) * (1.0 - uDay);
   return vec4(mix(vec3(0.045, 0.080, 0.140), hazeColor(d) * 0.7 + 0.06, max(uDay, uGlow * 0.6)) + vec3(0.24, 0.40, 0.56) * lamp, a);
@@ -240,10 +240,10 @@ export async function createGfx(canvas) {
   scene.add(sky);
   // one shadow lamp over the floor; the bake does the rest. Two coloured lamps give people and vehicles their neon edges
   const key = new THREE.SpotLight(0xe2efff, 85, 36, .86, .85, 1.7);
-  let hung = 1.6; key.position.set(1.2, 13, 10.5); key.target.position.set(1.2, 0, 3); // hung: how much brighter it is for hanging higher, see lampAt key.castShadow = true;
+  key.position.set(1.2, 13, 10.5); key.target.position.set(1.2, 0, 3); key.castShadow = true;
   key.shadow.mapSize.setScalar(QUALITY[level].shadow); key.shadow.bias = -.0006; key.shadow.normalBias = .025; key.shadow.camera.near = 3; key.shadow.camera.far = 30;
   const pink = new THREE.PointLight(0xffc08a, 11, 15, 1.8), cyan = new THREE.PointLight(0x58c8ff, 24, 15, 1.8);
-  pink.position.set(9.5, 3.2, 5.5); cyan.position.set(-6.5, 3.0, 5.5);
+  pink.position.set(9.5, 3.2, 5.5); cyan.position.set(-4.4, 3.0, 5.5);
   const sun = new THREE.DirectionalLight(0xffffff, 0); sun.position.set(-3, 5, 8);
   scene.add(key, key.target, pink, cyan, sun);
   const WARM = new THREE.Color(1, .42, .16), NOON = new THREE.Color(1, .97, .92), { smoothstep: ss, lerp } = THREE.MathUtils;
@@ -255,7 +255,7 @@ export async function createGfx(canvas) {
     air.mist = sky3.uMist.value = Math.max(mirror.rain.value * .9, .7 * Math.exp(-(((h - 5.6) / 1.3) ** 2)), .12 * night); // rain and early mornings are foggy
     sky3.uDay.value = day; sky3.uGlow.value = glow; sky3.uLamp.value = lerp(.56, .34, day);
     sky3.uSun.value.copy(WARM).lerp(NOON, ss(up, .02, .5)).multiplyScalar(day * .50 + glow * .24); sky3.uSun.value.r += .007 * (1 - day); sky3.uSun.value.g += .013 * (1 - day); sky3.uSun.value.b += .030 * (1 - day); // moonlight
-    sun.color.copy(WARM).lerp(NOON, ss(up, .02, .5)); sun.intensity = day * 2 + glow; key.intensity = lerp(70, 40, day) * hung;
+    sun.color.copy(WARM).lerp(NOON, ss(up, .02, .5)); sun.intensity = day * 2 + glow; key.intensity = lerp(112, 64, day);
     for (const k in mats) if (/^(flats|tower)/.test(k)) mats[k].emissiveIntensity = lerp(.8, .10, day);
     grade.uniforms.exposure.value = lerp(lerp(1.45, 1.32, night), 1.10, day); bloom.threshold = lerp(1.0, 2.2, Math.max(day, glow * .7)); bloom.strength = lerp(.20, .38, night); grade.uniforms.punch.value = .6 * night; scene.environmentIntensity = lerp(1.5, 1.2, night);
   }
@@ -373,7 +373,7 @@ export async function createGfx(canvas) {
   }
   /** How far away a point would be through the ordinary lens, for things that keep their size on screen. */
   const span = p => camera.position.distanceTo(p) * Math.tan(camera.fov * Math.PI / 360) / Math.tan(16 * Math.PI / 180);
-  /** The shadow lamp hangs over the floor being looked at. On the ground it hangs higher and further out, so it takes in the forecourt too. */
-  const lampAt = y => { if (key.target.position.y === y) return; key.position.set(1.2, y ? 9.5 + y : 13, y ? 6.5 : 10.5); key.target.position.set(1.2, y, y ? -.8 : 3); key.intensity *= (y ? 1 : 1.6) / hung; hung = y ? 1 : 1.6; pink.position.y = 3.2 + y; cyan.position.y = 3 + y; };
+  /** The shadow lamp hangs over the floor being looked at. */
+  const lampAt = y => { if (key.target.position.y === y) return; key.position.y = 13 + y; key.target.position.y = y; pink.position.y = 3.2 + y; cyan.position.y = 3 + y; };
   return { span, lampAt, air, near: sky3.uNear, renderer, scene, camera, models, mats, tex, key, pink, cyan, look: grade.uniforms, setHour, rain: mirror.rain, time: mirror.time, hideInMirror, dry, still, weld, recolour, probe, render, gpu, setLevel, get level() { return level; }, get scale() { return scale; }, fix(s) { auto = false; scale = s; resize(); } };
 }

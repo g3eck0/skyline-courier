@@ -10,13 +10,13 @@ export function createCamera(gfx, stage, sim) {
   /** One of your own may have to wait on the street: its dock takes hired vehicles too, or it's there already. */
   const lends = () => sim.s.fleet.some(f => f.wait !== undefined || sim.s.rules[f.bay]?.on && sim.s.rules[f.bay].call);
   /** The whole floor being looked at, vehicles and all. */
-  const wide = () => { const f = Math.min(stage.view, floorsOf(sim)), more = Math.max(lends() ? 4.5 : 0, sim.s.yard - 3); return { at: f ? V(1.2, f * FLOOR_H + .8, -1.2) : V(3.0, 1.9, -.8 + 1.4 * more), dist: f ? 55 : 57 + 6 * more }; }; // steps back for docks on the forecourt, and for the spaces on the street
+  const wide = () => { const f = Math.min(stage.view, floorsOf(sim)), out = !f && lends(); return { at: f ? V(1.2, f * FLOOR_H + .8, 2.8) : V(3.0, 1.9, out ? 5.5 : 3.4), dist: out ? 84 : 75 }; }; // steps back for the spaces on the street
   /** Hold on a point for a few seconds, then go back. */
   const take = (p, dist, secs, yaw = 0, pitch = .2, hard = false) => { shot = { p, dist, left: secs, yaw, pitch }; if (hard) cut = true; };
-  const all = () => { const n = floorsOf(sim); return { p: V(2.6, n * 1.75, -.6), dist: 16 + n * 5.4 }; };
+  const all = () => { const n = floorsOf(sim); return { p: V(2.6, n * 1.75, 2.6), dist: 24 + n * 5.4 }; };
   const list = [ // cinema mode rotates through these
-    () => ({ p: V(16, 1.8, -4), dist: 11, yaw: -.35, pitch: .06 }), () => ({ p: V(-3.8, .8, -.5), dist: 9, yaw: .55, pitch: .28 }),
-    () => ({ ...all(), p: V(0, 9, -10), dist: 34, yaw: .3, pitch: .02 }), () => ({ p: V(2.4, 1, -2), dist: 8, yaw: -.6, pitch: .22 }), () => ({ p: V(9, 1.3, 0), dist: 10, yaw: -.75, pitch: .14 }), () => ({ ...all(), yaw: 0, pitch: .2 }), () => ({ ...all(), yaw: .5, pitch: .3 }),
+    () => ({ p: V(16, 1.8, -4), dist: 11, yaw: -.35, pitch: .06 }), () => ({ p: V(-3.8, .8, 3), dist: 9, yaw: .55, pitch: .28 }),
+    () => ({ ...all(), p: V(0, 9, -10), dist: 34, yaw: .3, pitch: .02 }), () => ({ p: V(1.4, 1, 3), dist: 8, yaw: -.6, pitch: .22 }), () => ({ p: V(9, 1.3, 4), dist: 10, yaw: -.75, pitch: .14 }), () => ({ ...all(), yaw: 0, pitch: .2 }), () => ({ ...all(), yaw: .5, pitch: .3 }),
   ];
   return {
     goal, user, take, get cinema() { return cinema; }, set cinema(v) { if (cinema !== v) cut = true; cinema = v; next = 0; shot = null; },

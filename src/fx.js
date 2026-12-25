@@ -13,7 +13,7 @@ function rain(n, near) {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 }, amount: { value: 0 }, top: { value: 3.8 }, uFlash: { value: 0 }, uNear: near },
     vertexShader: `attribute vec2 k; uniform float t, amount, top, uNear; varying float a;
       void main() { vec3 p = position; float v = 13.0 + k.x * 5.0; p.y = mod(p.y - t * v, 24.0) - 0.15; p += vec3(0.035, 0.42, 0.01) * k.y * (0.8 + amount * 0.5); p.x += (p.y) * 0.05;
-        a = k.x < amount ? 1.0 : 0.0; if (p.x > -7.6 && p.x < 7.6 && p.z > -5.6 && p.z < 1.95 && p.y < top + 0.5) a = 0.0;
+        a = k.x < amount ? 1.0 : 0.0; if (p.x > -7.6 && p.x < 7.6 && p.z > -5.6 && p.z < ${(1.95 + FRONT).toFixed(2)} && p.y < top + 0.5) a = 0.0;
         vec4 mv = modelViewMatrix * vec4(p, 1.0); ${FADE} a *= haze * (0.35 + 0.65 * k.y); gl_Position = a > 0.0 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0); }`,
     fragmentShader: 'varying float a; uniform float uFlash; void main() { gl_FragColor = vec4(vec3(0.42, 0.55, 0.75) * (0.34 + uFlash * 2.0) * a, 1.0); }',
   });
@@ -58,7 +58,7 @@ function shaft(x, y, z, r, len, rgb, k) {
 
 export function createFx(gfx) {
   const { scene } = gfx, drops = rain(3400, gfx.near), smoke = new Puffs(150, false), spark = new Puffs(220, true);
-  const cones = [shaft(-9.6, 6, 5.7 + FRONT, 2.3, 6.1, [.6, .82, 1], .10), shaft(13.2, 6, 5.7 + FRONT, 2.3, 6.1, [.6, .82, 1], .10), ...[-5.2, -1.8, 1.7, 5.3].map((x, i) => shaft(x, 2.95, -.2, 1.5, 2.95, i < 2 ? [1, .8, .58] : [.7, .88, 1], .05))];
+  const cones = [shaft(-9.6, 6, 5.7 + FRONT, 2.3, 6.1, [.6, .82, 1], .10), shaft(13.2, 6, 5.7 + FRONT, 2.3, 6.1, [.6, .82, 1], .10), ...[-.2, 8].flatMap(z => [-5.2, -1.8, 1.7, 5.3].map((x, i) => shaft(x, 2.95, z, 1.5, 2.95, i < 2 ? [1, .8, .58] : [.7, .88, 1], .05)))];
   scene.add(drops, smoke.o, spark.o, ...cones);
   const cars = 90, traffic = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), cars * 2), lanes = [];
   traffic.frustumCulled = false; const m = new THREE.Matrix4(), col = new THREE.Color();

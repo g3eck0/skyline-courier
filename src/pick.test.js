@@ -28,7 +28,7 @@ test('left and right stay on a row, up and down leave it', () => {
     for (const d of [-1, 1]) { const b = steer(items, a, 0, d); if (b) assert.ok((b.row - a.row) * -d > 0); }
   }
   const back = items.filter(i => i.row === 6).sort((a, b) => a.c.x - b.c.x).map(i => i.id.split(':')[0]);
-  assert.deepEqual(back, ['box', 'box', 'box', 'box', 'lift', 'lift', 'dock'], 'boxes, then the lifts, then a dock');
+  assert.deepEqual(back, ['box', 'box', 'box', 'dock'], 'boxes, then a dock');
 });
 
 test('a fingertip finds the nearest small thing, but not at the cost of a big one under it', () => {

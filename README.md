@@ -21,10 +21,12 @@ Whatever the job, the crew takes the box that is due soonest first. There are sh
 
 ### Goods lifts
 
-- Each lift has a belt at both ends, on both floors. A belt is two wide and three rows long, so it holds 6 small boxes. A crate takes 2 places, freight takes 4.
+- The two lifts stand in the middle of the building with a walkway between them, facing opposite ways: the lift up faces the drop zone, the lift down faces the docks. The crew's lift is in the back wall.
+- Each lift has a belt on both floors. A belt is two wide and three rows long, so it holds 6 small boxes. Longer belts (Gear, or the lift's own panel) add a row at a time, up to five. A crate takes 2 places, freight takes 4.
+- Light boxes go on and off at both long sides, in any order. Crates and freight go on and off at the end of the belt.
 - The lift carries two rows (4 places) a trip. It leaves when full, or a moment after the last box was put on.
 - At the far end boxes roll out one by one as soon as there is room. A box left on the belt doesn't hold up the rest.
-- At most 10 places' worth of boxes can be on, in or on the way to one lift (`FLOW` in `src/sim.js`). That much always finds room, so the crew can't all get stuck at one end with a box in hand.
+- At most 10 places' worth of boxes can be on, in or on the way to one lift (`FLOW` in `src/sim.js`), and 2 more for each extra row. That much always finds room, so the crew can't all get stuck at one end with a box in hand.
 - People carrying a box get a place on the belt when they arrive, first come, first served. Heavy boxes get theirs just before they are picked up.
 
 ### Contracts
@@ -60,7 +62,7 @@ Two parcels can be carried by hand, one on top of the other. Trolleys take six l
 
 ### Growing
 
-Garage, then Shopfront (racks, both lifts and one warehouse worker), then Depot, which should take about three hours to reach. Docks, drone pads, office floors, racks and trolleys are bought one at a time.
+Garage, then Shopfront (racks, both lifts and one warehouse worker), then Depot, which should take about three hours to reach. Docks, drone pads, office floors, racks, trolleys and longer belts are bought one at a time. An office floor has six units. A second server room, lounge or workshop adds half as much as the first.
 
 Planned: bots at the Depot that can replace warehouse workers and loaders, and need maintenance the way drones do.
 

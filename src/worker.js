@@ -3,7 +3,7 @@ import { Vector3, Quaternion, MathUtils } from 'three';
 import { Body, SIDES, rot, handTurn, wristFor, gait, step, hips, armSwing } from './body.js';
 import { findPath, planRig, rigClear, rigHits, RIG } from './nav.js';
 import { SIZES } from './sim.js';
-import { quay, CART } from './layout.js';
+import { quay, CART, liftYaw } from './layout.js';
 import { pusher, PUSHED } from './trolley.js';
 
 const V = (x, y, z) => new Vector3(x, y, z), { damp, clamp, lerp } = MathUtils;
@@ -71,13 +71,13 @@ export class Worker {
   *follow(path, face = null, pace = STROLL, wary = false) {
     const top = pace * this.walkRate * (this.rig?.load ? .72 : this.box ? .86 : 1);
     for (let i = 0; i < path.length; i++) {
-      const p = path[i], last = i === path.length - 1, from = i ? path[i - 1] : this.pos.clone(), next = path[i + 1];
+      const p = path[i], last = i === path.length - 1, from = i ? path[i - 1] : this.pos.clone(), next = path[i + 1], rest = path.slice(i + 1).reduce((n, q, k) => n + Math.hypot(q.x - path[i + k].x, q.z - path[i + k].z), 0); // slows down over the last metre, however many corners are in it
       const sharp = next && Math.abs(wrap(Math.atan2(next.x - p.x, next.z - p.z) - Math.atan2(p.x - from.x, p.z - from.z))) > .5; // slow for corners, or the leading foot clips them
       for (;;) {
         const dt = yield, dx = p.x - this.pos.x, dz = p.z - this.pos.z, d = Math.hypot(dx, dz);
         if (d < (last ? .006 : .06)) break;
         if (wary && d > .3 && this.world.barred?.(this, dx / d, dz / d, Math.min(d, .5))) { this.speed = 0; this.vel.set(0, 0, 0); return true; }
-        const goal = this.world.yields(this) ? 0 : last ? Math.min(top, .10 + d * 2.6) : sharp ? Math.min(top, .5 + d * 2.6) : top;
+        const goal = this.world.yields(this) ? 0 : Math.min(top, .10 + (d + rest) * 2.6, sharp ? .5 + d * 2.6 : top);
         this.speed = damp(this.speed, goal, goal < this.speed ? 22 : 7, dt);
         const go = Math.min(d, this.speed * dt), want = face === null ? Math.atan2(dx, dz) : face;
         this.vel.set(dx / d, 0, dz / d).multiplyScalar(this.speed);
@@ -226,10 +226,10 @@ export class Worker {
   *linger(stop) { this.still = true; while (!stop()) yield; this.still = false; }
 
   // ------------------------------------------------------------ whole jobs
-  /** Where to stand for a box that's lifted by hand, and which way to face. On a deck, bay or rack that's always the front, else whichever side is easier to get to. */
+  /** Where to stand for a box that's lifted by hand, and which way to face. On a bay or rack that's always the front and at a belt the side it's on, else whichever side is easier to get to. */
   reach(box, extra = 0) {
     const w = this.world, off = REACH + box.dims[2] / 2 + extra, c = box.pos, loose = box.where === 'floor' && !box.by; let best = null;
-    for (const yaw of loose ? [box.yaw, box.yaw + Math.PI] : [w.side(box.where, box.n)]) { const at = { x: c.x - Math.sin(yaw) * off, z: c.z - Math.cos(yaw) * off }, len = Math.hypot(at.x - this.pos.x, at.z - this.pos.z) + (loose && !w.standable(at, box, this) ? 50 : 0); if (!best || len < best.len) best = { at, yaw, len }; }
+    for (const yaw of loose ? [box.yaw, box.yaw + Math.PI] : [w.side(box.where, box.n, c, box.size)]) { const at = { x: c.x - Math.sin(yaw) * off, z: c.z - Math.cos(yaw) * off }, len = Math.hypot(at.x - this.pos.x, at.z - this.pos.z) + (loose && !w.standable(at, box, this) ? 50 : 0); if (!best || len < best.len) best = { at, yaw, len }; }
     return best;
   }
   /** from: where it stands, if it's on top of another box. */
@@ -247,7 +247,7 @@ export class Worker {
   }
   /** roof: straight there, on the way in from the lift by hand. laid: instead of letting go of it for good. */
   *place(box, dest, roof, laid) {
-    const w = this.world, off = REACH + box.dims[2] / 2, spot = w.spot(dest, box), yaw = w.side(dest.to, dest.n), shelf = dest.to === 'store', stand = this.behind({ ...spot, yaw }, off), at = shelf ? this.behind({ ...stand, yaw }, .42) : stand;
+    const w = this.world, off = REACH + box.dims[2] / 2, spot = w.spot(dest, box), yaw = w.side(dest.to, dest.n, spot, box.size), shelf = dest.to === 'store', stand = this.behind({ ...spot, yaw }, off), at = shelf ? this.behind({ ...stand, yaw }, .42) : stand;
     if (roof) { yield* this.follow([at], null, 1.6); yield* this.turn(yaw); } else yield* this.go(at, yaw); yield* this.putDown(V(0, spot.y - this.base + box.dims[1] / 2, off), shelf ? .42 : 0, laid);
   }
   /** Take a trolley by its handle, and let go of it. */
@@ -302,7 +302,7 @@ export class Worker {
     }
     if (!this.rig) yield* this.grab(bay);
     // stand square to whichever face is easier to get to. On a deck, bay or rack that's always the front
-    const c = box.pos, off = GRIP + FACE + d[2] / 2, sides = loose ? [box.yaw, box.yaw + Math.PI] : [w.side(box.where, box.n)];
+    const c = box.pos, off = GRIP + FACE + d[2] / 2, sides = loose ? [box.yaw, box.yaw + Math.PI] : [w.side(box.where, box.n, c, box.size)];
     let best = null;
     for (const yaw of sides) {
       const at = { x: c.x - Math.sin(yaw) * off, z: c.z - Math.cos(yaw) * off };
@@ -322,7 +322,7 @@ export class Worker {
     if (!loose) { yield* this.raise(y0 + (rack ? .03 : .08)); yield* this.straight(away(d[2] + (rack ? .16 : .3)), best.yaw); } // straight back out before it goes up: there may be a shelf over it
     yield* this.raise(HIGH);
     yield* this.turnFor(dest, box);
-    const spot = w.spot(dest, box), yaw = w.side(dest.to, dest.n), shelf = dest.to === 'store', stand = { ...this.behind({ ...spot, yaw }, off), yaw }, y = spot.y - this.base;
+    const spot = w.spot(dest, box), yaw = w.side(dest.to, dest.n, spot, box.size), shelf = dest.to === 'store', stand = { ...this.behind({ ...spot, yaw }, off), yaw }, y = spot.y - this.base;
     // line up outside, bring the load to the height of the bed, then push it straight in
     yield* this.drive({ ...this.behind(stand, d[2] + (dest.to === 'dock' ? .40 : .12)), yaw }); yield* this.raise(y + (shelf ? .03 : .08)); yield* this.straight(stand, yaw, 1.5);
     yield* this.raise(y + .004);
@@ -331,7 +331,7 @@ export class Worker {
     this.placing = null;
   }
   /** Wait for places on a goods lift. to: by hand they wait near it, out of the way of the racks. */
-  *room(boxes, to) { const w = this.world; if (!w.seat || w.seat(boxes)) return; const at = to && w.queue(this, to); if (at) { if (this.cart) yield* this.shove(this.cart, { x: at.x + CART.push, z: at.z, yaw: -Math.PI / 2 }); else { yield* this.walk(at); yield* this.turn(Math.PI); } this.still = true; } while (!w.seat(boxes)) yield; this.still = false; this.waits = null; }
+  *room(boxes, to) { const w = this.world; if (!w.seat || w.seat(boxes)) return; const at = to && w.queue(this, to); if (at) { if (this.cart) yield* this.shove(this.cart, { x: at.x + CART.push, z: at.z, yaw: -Math.PI / 2 }); else { yield* this.walk(at); yield* this.turn(liftYaw(to)); } this.still = true; } while (!w.seat(boxes)) yield; this.still = false; this.waits = null; }
   /** Wait until there's room to put it there. */
   *turnFor(dest, box) { const w = this.world; if (w.clear) { const at = dest.to === 'dock' && !this.rig && w.queue && !w.clear(dest, box, this) && w.queue(this, 'dock' + dest.n); if (at) { yield* this.walk(at); yield* this.turn(Math.PI / 2); this.still = true; } for (let t = 0; t < 8 && !w.clear(dest, box, this);) t += yield; this.placing = dest; this.still = false; this.waits = null; } }
   start(gen) { this.busy = gen; gen.next(); }
@@ -373,7 +373,7 @@ export class Worker {
     b.drop = lerp(.012 + .003 * breath, hips(this.phase, pace), this.gait) - .075 * tip + .33 * (this.seat || 0); b.sit = this.seat > 0;
     // keep the weight between the feet when standing
     const mid = b.feet.l.p.clone().add(b.feet.r.p).multiplyScalar(.5 * (1 - this.gait));
-    b.shift.set(mid.x + .022 * Math.sin(this.phase * 2 * Math.PI) * this.gait, 0, (mid.z - SEAT * (this.seat || 0)) * .8);
+    b.shift.set(mid.x + .022 * Math.sin(this.phase * 2 * Math.PI) * this.gait, 0, Math.min((mid.z - SEAT * (this.seat || 0)) * .8, this.box && !this.rig ? .01 : 1)); // not into the box they hold, with a foot still ahead in a turn
     b.lean = damp(b.lean, .55 * Math.sin(Math.PI * (this.seat || 0)) + (load && this.box && !this.rig ? -.07 : this.trolley ? .05 : .015) + (.03 * k + .09 * pace.run) * ahead, 9, dt);
     b.twist = -.22 * s1 * this.gait * ahead * (1 - .75 * load); b.roll = .045 * Math.sin(this.phase * 2 * Math.PI) * this.gait;
     b.kneeOut = damp(b.kneeOut, b.kneeWant || 0, 12, dt);

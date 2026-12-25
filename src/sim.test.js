@@ -460,7 +460,7 @@ test('docks, pads, office floors, trolleys and androids are bought one at a time
   const sim = make(1, { cash: 0, delivered: 30 }), s = sim.s; assert.deepEqual([s.yard, s.pads, s.floors, s.droid, s.cart0], [1, 0, 0, 0, 0]); assert.equal(sim.cantPart('yard'), 'Needs the Shopfront'); assert.ok(!sim.options().some(o => o.kind === 'android'));
   s.cash = 1e5; assert.ok(sim.grow()); assert.deepEqual([s.yard, s.pads, s.floors], [1, 0, 0]); assert.deepEqual(s.crew.map(m => m.role), ['warehouse']); assert.ok(s.racks[0]); assert.equal(sim.rooms, 0); assert.ok(!sim.setRoom(0, 'server')); assert.match(sim.cantBuy('van'), /another dock/); assert.match(sim.cantTake('sales'), /office/);
   assert.ok(sim.call('van') === 0); assert.equal(sim.call('van'), -1); for (const n of [1, 2]) { assert.ok(!sim.has(n)); assert.ok(sim.buyPart('yard')); assert.equal(sim.call('bike'), n); } assert.equal(sim.cantPart('yard'), 'Needs the Depot');
-  assert.ok(!sim.has(6)); assert.ok(sim.buyPart('pads')); assert.ok(sim.has(6) && !sim.has(7)); assert.ok(sim.buyPart('floors')); assert.equal(s.rooms[2], 'office'); assert.equal(sim.rooms, 3); assert.equal(sim.cantPart('floors'), 'Needs the Depot'); assert.ok(sim.buyPart('droid')); assert.ok(sim.options().some(o => o.kind === 'android'));
+  assert.ok(!sim.has(6)); assert.ok(sim.buyPart('pads')); assert.ok(sim.has(6) && !sim.has(7)); assert.ok(sim.buyPart('floors')); assert.equal(s.rooms[2], 'office'); assert.equal(sim.rooms, 6); assert.equal(sim.cantPart('floors'), 'Needs the Depot'); assert.ok(sim.buyPart('droid')); assert.ok(sim.options().some(o => o.kind === 'android'));
   assert.ok(sim.setRoom(0, 'workshop')); assert.ok(sim.buyVehicle('drone')); assert.equal(s.fleet[0].bay, 6);
   s.stage = 2; for (const n of [3, 4, 5]) { assert.ok(!sim.has(n)); assert.ok(sim.buyPart('yard')); assert.equal(sim.call('van'), n); } assert.equal(sim.cantPart('yard'), 'Built');
 });
@@ -502,4 +502,21 @@ test('on the map every place can be reached through the streets, blocks don\'t f
   assert.ok(city.blocks.every(b => area(b.edge) > 40), 'folded');
   for (const p of places) { const w = city.way({ x: 0, y: 0 }, p); assert.ok(w.length > 2 && w.slice(1, -1).every(q => streets.has(q)), 'off the street'); assert.deepEqual(w.at(-1), city.spot(p)); assert.deepEqual(city.rest(w, 0)[0], { x: w[0].x, y: w[0].y }); const end = city.rest(w, 1)[0]; assert.ok(Math.hypot(end.x - w.at(-1).x, end.y - w.at(-1).y) < .01); }
   for (const d of DISTRICTS) { const mine = city.blocks.filter(b => b.zone === d.id), seen = [mine[0]]; for (const b of seen) for (const o of mine) if (!seen.includes(o) && o.edge.some(p => b.edge.includes(p))) seen.push(o); assert.equal(seen.length, mine.length, d.id); }
+});
+
+test('floors have six units: a save from when they had three keeps each unit on its floor, and a second server room adds half', () => {
+  const { wide, ...old } = newSave(), sim = new Sim({ ...old, stage: 2, floors: 2, cash: 1e5, rooms: ['server', 'lounge', 'office', 'workshop', null, 'dispatch'], docks: [null, null, null] }), s = sim.s;
+  assert.deepEqual([0, 1, 2, 6, 8].map(i => s.rooms[i]), ['server', 'lounge', 'office', 'workshop', 'dispatch']); assert.equal(sim.rooms, 12);
+  const again = new Sim(structuredClone(s)); assert.deepEqual(again.s.rooms, s.rooms); // only once
+  assert.equal(sim.room('server'), 1); assert.ok(sim.setRoom(3, 'server')); assert.equal(sim.room('server'), 1.5); assert.ok(!sim.setRoom(4, 'server')); assert.ok(!sim.setRoom(4, 'dispatch')); assert.ok(sim.beside(3).includes(0) && !sim.beside(3).includes(6));
+});
+
+test('light boxes go on and off a belt in any order, freight only at its end, and longer belts hold more', () => {
+  const sim = depot(), s = sim.s; s.packages.length = 0; for (const n of s.docks.keys()) s.docks[n] = null; sim.hold = () => false; s.cash = 1e5; s.equip.grav = true;
+  const put = (size, spot, extra) => Object.assign(box(sim, size, 'strip', 1, 1, { where: 'up', n: 0 }), { leg: 2, spot, ...extra }), big = put('XL', 0), a = put('S', 4), b = put('M', 5);
+  assert.equal(sim.cant(big, 'store', 0), 'Behind another box'); assert.ok(!sim.cant(a, 'store', 0)); assert.ok(!sim.claim(b, 'store', 0, 1));
+  s.packages = s.packages.filter(p => p !== a); sim.roll('up', 2); assert.deepEqual([b.spot, big.spot], [5, 0]); // someone is coming for that one
+  s.packages.length = 0; const load = n => Array.from({ length: n }, () => box(sim, 'S', 'strip')), fit = l => l.filter(p => !sim.claim(p, 'up', 0, 'you')).length;
+  assert.equal(fit(load(16)), 10); assert.ok(sim.buyPart('belt')); s.packages.length = 0; assert.equal(fit(load(16)), 12); assert.equal(sim.rows, 4);
+  const l = s.packages.filter(p => p.job).slice(0, 4); sim.flank = () => 1; for (const p of s.packages) if (!l.includes(p)) p.job = null; assert.ok(sim.seat(l)); assert.deepEqual(l.map(p => p.job.spot), [1, 3, 5, 7]); // all on the side they stand on
 });

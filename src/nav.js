@@ -55,6 +55,14 @@ function touches(x, z, hx, hz, yaw, o) {
   return Math.abs(dx * c - dz * s) < hx + o.hx * same + o.hz * cross && Math.abs(dx * s + dz * c) < hz + o.hx * cross + o.hz * same
     && Math.abs(dx * d - dz * t) < o.hx + hx * same + hz * cross && Math.abs(dx * t + dz * d) < o.hz + hx * cross + hz * same;
 }
+/** Smallest first: entries are [value, what]. */
+function queue() {
+  const heap = [];
+  return {
+    push(e) { let i = heap.push(e) - 1; while (i) { const u = (i - 1) >> 1; if (heap[u][0] <= e[0]) break; heap[i] = heap[u]; i = u; } heap[i] = e; },
+    pop() { const top = heap[0], e = heap.pop(); if (heap.length) { let i = 0; for (;;) { let k = i * 2 + 1; if (k >= heap.length) break; if (k + 1 < heap.length && heap[k + 1][0] < heap[k][0]) k++; if (heap[k][0] >= e[0]) break; heap[i] = heap[k]; i = k; } heap[i] = e; } return top; },
+  };
+}
 /** rig: { half, load: [width, depth] or null, low: the clamp is down, so it can't pass over anything, far: how far ahead it reaches when it isn't a lifter } */
 export function rigHits(p, solids, rig, gap = GAP) {
   const s = Math.sin(p.yaw), c = Math.cos(p.yaw), far = rig.far || RIG.far, mid = (RIG.near + far) / 2, at = f => [p.x + s * f, p.z + c * f];
@@ -71,20 +79,23 @@ export function* planRig(from, to, solids, rig) {
   const free = n => { let f = ok.get(n); if (f === undefined) ok.set(n, f = !rigHits(pose(n), solids, rig)); return f; };
   const near = p => { let best = -1, bd = 1e9; const cx = Math.round((p.x - X0) / C), cz = Math.round((p.z - Z1) / C), ca = Math.round(p.yaw / TURN); for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (let k = -1; k <= 1; k++) { const x = cx + i, z = cz + j; if (x < 0 || z < 0 || x >= W || z >= H2) continue; const n = id(x, z, ((ca + k) % N + N) % N), q = pose(n), d = Math.hypot(q.x - p.x, q.z - p.z) + Math.abs(bend(q.yaw - p.yaw)) * .5; if (d < bd && free(n) && rigClear(p, q, solids, rig)) { bd = d; best = n; } } return best; };
   const s = near(from), g = near(to); if (s < 0 || g < 0) return null;
-  const end = pose(g), guess = p => Math.hypot(p.x - end.x, p.z - end.z) + .45 * Math.abs(bend(p.yaw - end.yaw)), cost = new Map([[s, 0]]), prev = new Map(), done = new Set(), heap = [[guess(pose(s)), s]];
-  const push = e => { let i = heap.push(e) - 1; while (i) { const u = (i - 1) >> 1; if (heap[u][0] <= e[0]) break; heap[i] = heap[u]; i = u; } heap[i] = e; };
-  const pop = () => { const top = heap[0], e = heap.pop(); if (heap.length) { let i = 0; for (;;) { let k = i * 2 + 1; if (k >= heap.length) break; if (k + 1 < heap.length && heap[k + 1][0] < heap[k][0]) k++; if (heap[k][0] >= e[0]) break; heap[i] = heap[k]; i = k; } heap[i] = e; } return top; };
-  while (heap.length) {
-    const n = pop()[1]; if (done.has(n)) continue; done.add(n); if (done.size % 100 === 0) yield;
+  // how far it still is on foot, round everything: without that it would search every dead end between the racks
+  const way = new Float64Array(W * H2).fill(Infinity), shut = new Uint8Array(W * H2), walk = queue(); { const c = g % (W * H2); way[c] = 0; walk.push([0, c]); }
+  for (let e; (e = walk.pop());) { const [d, n] = e, x = n % W, z = Math.floor(n / W); if (d > way[n]) continue; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const u = x + i, v = z + j, m = v * W + u, c = d + Math.hypot(i, j) * C; if (u < 0 || v < 0 || u >= W || v >= H2 || c >= way[m] - 1e-9 || (shut[m] ||= solids.some(o => !o.over && near2(o, X0 + u * C, Z1 + v * C) < .25 + GAP) ? 2 : 1) > 1) continue; way[m] = c; walk.push([c, m]); } }
+  yield; if (way[s % (W * H2)] === Infinity) return null;
+  const end = pose(g), guess = (p, n) => way[n % (W * H2)] + .45 * Math.abs(bend(p.yaw - end.yaw)), cost = new Map([[s, 0]]), prev = new Map(), done = new Set(), open = queue(); open.push([guess(pose(s), s), s]);
+  for (let e; (e = open.pop());) {
+    const n = e[1]; if (done.has(n)) continue; done.add(n); if (done.size % 100 === 0) yield;
     if (n === g) {
       const pts = [to]; for (let q = g; q !== undefined; q = prev.get(q)) pts.push(pose(q)); pts.push(from); pts.reverse();
       const out = [], sum = [0]; for (let i = 1; i < pts.length; i++) sum.push(sum[i - 1] + effort(pts[i - 1], pts[i]));
       for (let i = 0; i < pts.length - 1;) { let j = pts.length - 1; while (j > i + 1 && !(effort(pts[i], pts[j]) <= (sum[j] - sum[i]) * 1.05 + .02 && rigClear(pts[i], pts[j], solids, rig))) j--; out.push(pts[j]); i = j; yield; }
       return out;
     }
-    const x = n % W, z = Math.floor(n / W) % H2, a = Math.floor(n / W / H2), p = pose(n), step = m => { if (done.has(m) || !free(m)) return; const c = cost.get(n) + effort(p, pose(m)); if (c < (cost.get(m) ?? 1e9)) { cost.set(m, c); prev.set(m, n); push([c + guess(pose(m)), m]); } };
+    const x = n % W, z = Math.floor(n / W) % H2, a = Math.floor(n / W / H2), p = pose(n), step = m => { if (done.has(m) || !free(m)) return; const c = cost.get(n) + effort(p, pose(m)); if (c < (cost.get(m) ?? 1e9) - 1e-9 && rigClear(p, pose(m), solids, rig)) { cost.set(m, c); prev.set(m, n); open.push([c + guess(pose(m), m), m]); } };
+    // every step is tried all the way, or whoever walks it finds it blocked: a corner can stick out halfway, and in a turn the far end swings wide
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i || j) && x + i >= 0 && x + i < W && z + j >= 0 && z + j < H2) step(id(x + i, z + j, a));
-    for (const k of [1, N - 1]) { const m = id(x, z, (a + k) % N); if (!done.has(m) && free(m) && rigClear(p, pose(m), solids, rig)) step(m); } // all the way round: the far end swings wide
+    for (const k of [1, N - 1]) step(id(x, z, (a + k) % N));
   }
   return null;
 }

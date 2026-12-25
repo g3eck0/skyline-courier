@@ -5,8 +5,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rigHits, standable } from './nav.js';
 import { CARTS, CART, SLOTS } from './layout.js';
 
-// ways that have to stay open: into the narrow aisle from either side, and out of the lift
-const OPEN = [[{ x: 6.1, z: -3.2 }], [{ x: -1.35, z: .05 }, { x: 3.4, z: .05 }, { x: 5.9, z: -3.0 }]];
+// ways that have to stay open on either floor: out of the lift
+const OPEN = [[{ x: 6.1, z: -3.2 }], [{ x: 5.9, z: -3.0 }]];
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 /** Where someone stands to push a trolley that's at q, and which way they face. */
 export const pusher = q => ({ x: q.x + Math.sin(q.yaw) * CART.push, z: q.z + Math.cos(q.yaw) * CART.push, yaw: wrap(q.yaw + Math.PI) });
