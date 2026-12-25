@@ -455,3 +455,11 @@ test('someone looks for work in every job that has a place', () => {
   const sim = make(1, { stage: 1, floors: 0, crew: [] }), s = sim.s, roles = () => s.applicants.map(m => m.role).sort(); assert.deepEqual(roles(), ['driver', 'loader', 'sorter', 'warehouse']); const id = s.applicants.find(m => m.role === 'sorter').id;
   assert.ok(sim.hire(id)); assert.ok(!roles().includes('sorter')); s.cash = 1e5; sim.buyPart('floors'); assert.ok(roles().includes('sales') && roles().includes('manager') && roles().includes('sorter')); sim.payday(); assert.equal(new Set([...s.crew, ...s.applicants].map(m => m.name)).size, s.crew.length + s.applicants.length);
 });
+test('the map follows a vehicle from home past its stops and back, also when it has to take the long way round', () => {
+  const sim = depot(), s = sim.s, n = sim.call('van', ORDER()); run(sim, 6); s.trace = 0; box(sim, 'S', 'strip', 1.5, .6, { where: 'dock', n, dock: n }); box(sim, 'S', 'stacks', -1.3, 1.5, { where: 'dock', n, dock: n }); assert.ok(sim.send(n));
+  const t = s.trips[0], near = (a, b) => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < .05, `${a.x}, ${a.y}`), [a, b] = t.stops; t.ev = null;
+  near(sim.where(t), { x: 0, y: 0 }); assert.equal(sim.where(t).next, a.d); assert.equal(sim.where(t).way.length, 3);
+  t.t = a.at / 2; near(sim.where(t), { x: a.x / 2, y: a.y / 2 }); const { x, y } = sim.where(t), secs = t.secs; s.event = { kind: 'ambush', trip: t.id, fee: 1, left: 9 }; sim.answer('reroute'); assert.ok(t.secs > secs); near(sim.where(t), { x, y }); assert.equal(sim.where(t).next, a.d);
+  t.t = a.at; near(sim.where(t), a); assert.equal(sim.where(t).next, b.d); t.t = b.at; near(sim.where(t), b); assert.equal(sim.where(t).next, undefined); t.t = t.secs; near(sim.where(t), { x: 0, y: 0 });
+  t.t = 0; delete t.stops; assert.deepEqual(sim.where(t).way.map(w => w.d).sort(), ['stacks', 'strip', undefined]); // a trip from an older save
+});

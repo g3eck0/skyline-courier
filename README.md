@@ -53,6 +53,7 @@ Two parcels can be carried by hand, one on top of the other. Trolleys take six l
 ### Vehicles and orders
 
 - An order says what to load (rush only, due today, or everything) and for which zones. The player picks the load first, then compares vehicles. Load until full takes what was picked first, then any box that comes in, and is there for a dock's automation too.
+- The Map button shows where every vehicle on the road is, its stops still to make, and what time it's back.
 - Bikes and vans can be hired from the start, androids once the agency is bought. Drones can only be bought, and need servicing by a mechanic from the workshop. Your own carry the company's name, hired ones the hire firm's.
 - The automation desk gives each dock a standing order and sends vehicles by rule: when full, before a box would be late, when nothing is left to load, or at a set time.
 
