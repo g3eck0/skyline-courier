@@ -17,6 +17,7 @@ export function createWelder(tex) {
   const body = new THREE.MeshStandardMaterial({ vertexColors: true, map: blank, normalMap: blank, envMapIntensity: 1.15 }), light = new THREE.MeshBasicMaterial({ vertexColors: true });
   body.name = 'body'; light.name = 'glow';
   body.onBeforeCompile = s => {
+    THREE.Material.prototype.onBeforeCompile(s); // the hour and the haze, which gfx.js gives every material
     Object.assign(s.uniforms, { uSkin, uRelief });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 wear; varying vec4 vWear;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWear = wear;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform highp sampler2DArray uSkin, uRelief; varying vec4 vWear;')
