@@ -125,7 +125,8 @@ function frame(dt) {
   if ((saved += dt) > 5 && !paused) { saved = 0; store(); }
   if ((sent += dt) > 60 && !paused) { sent = 0; upload(); }
 }
-stage.update(.016); view.update(.016); gfx.probe();
+stage.update(.016); view.update(.016);
+const { traffic } = stage.fx; traffic.visible = false; gfx.probe(); traffic.visible = true; // or a passing tail light would stay reflected in every flat roof
 // frames that come within 10.5 ms are skipped: a 120 Hz screen would otherwise do all the work twice
 if (!args.has('still')) { view.cinema = true; requestAnimationFrame(function loop(n) { requestAnimationFrame(loop); if (n - last < 10.5) return; const dt = Math.min(.1, (n - last) / 1000); last = n; frame(dt); }); }
 window.game = { pick, sim, stage, view, ui, gfx, frame, sys, start: () => $('play').click() };

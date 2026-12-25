@@ -41,11 +41,11 @@ const STREET_Y = -.15;
 
 // ---------------------------------------------------------------- the hour: every material reads these. uDay is daylight, uGlow the warmth of dawn and dusk, uSun the colour of the baked sunlight
 export const flash = { value: 0 }; // lightning
-const sky3 = { uFlash: flash, uDay: { value: 0 }, uGlow: { value: 0 }, uSun: { value: new THREE.Color(0, 0, 0) }, uLamp: { value: 1 }, uNear: { value: 14 } };
+const sky3 = { uFlash: flash, uDay: { value: 0 }, uGlow: { value: 0 }, uSun: { value: new THREE.Color(0, 0, 0) }, uLamp: { value: 1 }, uNear: { value: 14 }, uMist: { value: 0 } }; // uMist: how much fog lies in the street
 THREE.Material.prototype.onBeforeCompile = s => { Object.assign(s.uniforms, sky3); };
 // smog: warm one way, teal the other, thicker near the street
 const HAZE = `
-uniform float uFlash, uDay, uGlow, uNear;
+uniform float uFlash, uDay, uGlow, uNear, uMist;
 vec3 hazeColor(vec3 d) {
   float side = d.x * 0.5 + 0.5, low = exp(-max(d.y, 0.0) * 4.0);
   vec3 c = mix(vec3(0.40, 0.33, 0.30), vec3(0.15, 0.27, 0.42), smoothstep(0.1, 0.9, side));
@@ -57,6 +57,13 @@ vec3 hazeColor(vec3 d) {
 float hazeAmount(vec3 rel, float camY) {
   float k = 0.03, dy = k * rel.y, slab = abs(dy) < 1e-3 ? 1.0 : (1.0 - exp(-dy)) / dy, far = max(length(rel) - uNear, 0.0);
   return 1.0 - exp(-0.0125 * (1.0 - 0.62 * uDay) * exp(-k * max(camY, 0.0)) * far * slab);
+}
+// fog lying over the street, about as deep as a van is high, lit by the two street lamps. None gets into the garage.
+vec4 mist(vec3 rel, vec3 eye) {
+  vec3 p = eye + rel, d = normalize(rel); vec2 room = max(vec2(abs(p.x) - 7.6, abs(p.z + 1.8) - 3.8), 0.0);
+  float a = 1.0 - exp(-uMist * 0.55 * exp(-max(p.y, 0.0) / 1.3) / max(-d.y, 0.2)); a *= smoothstep(0.0, 2.5, length(room));
+  vec2 l = p.xz - vec2(p.x < 1.8 ? -9.6 : 13.2, 5.7); float lamp = exp(-dot(l, l) / 14.0) * (1.0 - uDay);
+  return vec4(mix(vec3(0.045, 0.080, 0.140), hazeColor(d) * 0.7 + 0.06, max(uDay, uGlow * 0.6)) + vec3(0.24, 0.40, 0.56) * lamp, a);
 }`;
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogRel;\n#endif';
 THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogRel = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;\n#endif';
@@ -64,6 +71,7 @@ THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG\n varying vec3 vFogRel;\n$
 // the clamp keeps one stray infinite pixel from blacking out the bloom
 THREE.ShaderChunk.tonemapping_fragment = `#ifdef USE_FOG
  gl_FragColor.rgb = mix(clamp(gl_FragColor.rgb, 0.0, 30.0), hazeColor(normalize(vFogRel)), hazeAmount(vFogRel, cameraPosition.y));
+ if (uMist > 0.0) { vec4 low = mist(vFogRel, cameraPosition); gl_FragColor.rgb = mix(gl_FragColor.rgb, low.rgb, low.a); }
 #endif
 ${THREE.ShaderChunk.tonemapping_fragment}`;
 THREE.ShaderChunk.fog_fragment = '';
@@ -147,7 +155,7 @@ export async function createGfx(canvas) {
   const sheen = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetUnits: -2, fog: false, uniforms: { ...sky3, ...shineUniforms },
     vertexShader: 'uniform mat4 uMirrorM; varying vec4 vMir; varying vec3 vW; void main() { vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vMir = uMirrorM * wp; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: `${HAZE} ${SHINE} void main() { gl_FragColor = vec4(shine() * (1.0 - hazeAmount(vW - cameraPosition, cameraPosition.y)), 1.0); }`,
+    fragmentShader: `${HAZE} ${SHINE} void main() { gl_FragColor = vec4(shine() * (1.0 - hazeAmount(vW - cameraPosition, cameraPosition.y)) * (1.0 - mist(vW - cameraPosition, cameraPosition).a), 1.0); }`,
   });
 
   function dress(src, lit) {
@@ -239,15 +247,16 @@ export async function createGfx(canvas) {
   scene.add(key, key.target, pink, cyan, sun);
   const WARM = new THREE.Color(1, .42, .16), NOON = new THREE.Color(1, .97, .92), { smoothstep: ss, lerp } = THREE.MathUtils;
   /** Move the sun, the sky and the lamps to an hour of the day, 0 to 24. */
-  let hour = 0;
+  let hour = 0; const air = { night: 0, mist: 0 };
   function setHour(h) {
     hour = h;
-    const up = Math.sin((h - 6) / 12 * Math.PI), day = ss(up, -.12, .42), glow = Math.exp(-(((up - .04) / .20) ** 2));
+    const up = Math.sin((h - 6) / 12 * Math.PI), day = ss(up, -.12, .42), glow = Math.exp(-(((up - .04) / .20) ** 2)), night = air.night = (1 - day) * (1 - glow * .6);
+    air.mist = sky3.uMist.value = Math.max(mirror.rain.value * .9, .7 * Math.exp(-(((h - 5.6) / 1.3) ** 2)), .12 * night); // rain and early mornings are foggy
     sky3.uDay.value = day; sky3.uGlow.value = glow; sky3.uLamp.value = lerp(.56, .34, day);
     sky3.uSun.value.copy(WARM).lerp(NOON, ss(up, .02, .5)).multiplyScalar(day * .50 + glow * .24); sky3.uSun.value.r += .007 * (1 - day); sky3.uSun.value.g += .013 * (1 - day); sky3.uSun.value.b += .030 * (1 - day); // moonlight
     sun.color.copy(WARM).lerp(NOON, ss(up, .02, .5)); sun.intensity = day * 2 + glow; key.intensity = lerp(70, 40, day);
     for (const k in mats) if (/^(flats|tower)/.test(k)) mats[k].emissiveIntensity = lerp(.8, .10, day);
-    grade.uniforms.exposure.value = lerp(1.45, 1.10, day); bloom.threshold = lerp(1.0, 2.2, Math.max(day, glow * .7));
+    grade.uniforms.exposure.value = lerp(lerp(1.45, 1.32, night), 1.10, day); bloom.threshold = lerp(1.0, 2.2, Math.max(day, glow * .7)); bloom.strength = lerp(.20, .38, night); grade.uniforms.punch.value = .6 * night; scene.environmentIntensity = lerp(1.5, 1.2, night);
   }
 
   // ---------------------------------------------------------------- post
@@ -257,10 +266,10 @@ export async function createGfx(canvas) {
   const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), .20, .6, 1.1);
   composer.addPass(bloom);
   const grade = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, time: { value: 0 }, fade: { value: 0 }, bars: { value: 0 }, shift: { value: new THREE.Vector2() }, exposure: { value: 1.5 } },
+    uniforms: { tDiffuse: { value: null }, time: { value: 0 }, fade: { value: 0 }, bars: { value: 0 }, shift: { value: new THREE.Vector2() }, exposure: { value: 1.5 }, punch: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform sampler2D tDiffuse; uniform float time, fade, bars, exposure; uniform vec2 shift; varying vec2 vUv;
+      uniform sampler2D tDiffuse; uniform float time, fade, bars, exposure, punch; uniform vec2 shift; varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       vec3 aces(vec3 c) { // Stephen Hill's fit
         c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c;
@@ -272,7 +281,8 @@ export async function createGfx(canvas) {
         vec3 col = vec3(texture2D(tDiffuse, u + ca).r, texture2D(tDiffuse, u).g, texture2D(tDiffuse, u - ca).b);
         col = aces(col * exposure);
         float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        col = mix(vec3(l), col, 1.10);
+        col *= pow(clamp(l / 0.16, 0.05, 3.0), punch); // at night the dark goes darker and the light brighter
+        l = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = max(mix(vec3(l), col, 1.10 + 0.25 * punch), 0.0);
         col += vec3(-0.002, 0.004, 0.014) * (1.0 - l) + vec3(0.006, 0.002, -0.004) * l;
         col *= 1.0 - 0.6 * r2 * r2 - 0.18 * r2;
         col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
@@ -353,16 +363,16 @@ export async function createGfx(canvas) {
   }
   /** Capture the garage itself, as lit at night, as the light that falls on people, boxes and vehicles. */
   function probe() {
-    setHour(0);
+    setHour(0); sky3.uMist.value = 0;
     const cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(.2, 200, cube), pm = new THREE.PMREMGenerator(renderer);
     cam.position.set(1.5, 1.7, 2.6); cam.layers.enableAll(); scene.add(cam); sky.position.copy(cam.position);
     key.visible = false; cam.update(renderer, scene); key.visible = true;
-    scene.environment?.dispose?.(); scene.environment = pm.fromCubemap(cube.texture).texture; scene.environmentIntensity = 1.5;
+    scene.environment?.dispose?.(); scene.environment = pm.fromCubemap(cube.texture).texture; 
     scene.remove(cam); cube.dispose(); pm.dispose();
   }
   /** How far away a point would be through the ordinary lens, for things that keep their size on screen. */
   const span = p => camera.position.distanceTo(p) * Math.tan(camera.fov * Math.PI / 360) / Math.tan(16 * Math.PI / 180);
   /** The shadow lamp hangs over the floor being looked at. */
   const lampAt = y => { if (key.target.position.y === y) return; key.position.y = 9.5 + y; key.target.position.y = y; pink.position.y = 3.2 + y; cyan.position.y = 3 + y; };
-  return { span, lampAt, near: sky3.uNear, renderer, scene, camera, models, mats, tex, key, pink, cyan, look: grade.uniforms, setHour, rain: mirror.rain, time: mirror.time, hideInMirror, dry, still, weld, recolour, probe, render, gpu, setLevel, get level() { return level; }, get scale() { return scale; }, fix(s) { auto = false; scale = s; resize(); } };
+  return { span, lampAt, air, near: sky3.uNear, renderer, scene, camera, models, mats, tex, key, pink, cyan, look: grade.uniforms, setHour, rain: mirror.rain, time: mirror.time, hideInMirror, dry, still, weld, recolour, probe, render, gpu, setLevel, get level() { return level; }, get scale() { return scale; }, fix(s) { auto = false; scale = s; resize(); } };
 }

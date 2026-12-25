@@ -67,7 +67,7 @@ export function createFx(gfx) {
   }
   scene.add(traffic);
   gfx.hideInMirror.push(drops, smoke.o, spark.o, traffic, ...cones);
-  let steam = 0, mote = 0, neon = 0;
+  const shine = cones.map(c => c.material.uniforms.k.value); let steam = 0, mote = 0, neon = 0, bank = 0;
   const vents = [[-9.2, .1, -6.4, [.20, .26, .36]], [-3, -.1, 7.5, [.18, .23, .32]], [16.2, 2.6, -6.4, [.42, .28, .18]], [6.6, -.1, 7.2, [.18, .23, .32]]];
   return {
     drops, traffic,
@@ -77,6 +77,8 @@ export function createFx(gfx) {
     update(dt, storm, top, h) {
       const u = drops.material.uniforms; u.t.value += dt; u.amount.value += (storm - u.amount.value) * Math.min(1, dt * .5); u.top.value = top; smoke.m.uniforms.h.value = spark.m.uniforms.h.value = h;
       if ((steam -= dt) < 0) { steam = .16; const [x, y, z, rgb] = vents[Math.floor(Math.random() * vents.length)]; smoke.add({ x: x + rnd(-.2, .2), y, z: z + rnd(-.2, .2), vx: rnd(-.1, .3), vy: rnd(.5, 1), vz: rnd(-.1, .1), drag: .25, size: .5, grow: 2.6, life: rnd(2.5, 4), rgb, a: .15 }); }
+      const { night, mist } = gfx.air; cones.forEach((c, i) => { c.material.uniforms.k.value = shine[i] * (1 + night * .7 + (i < 2 ? mist * 1.6 : 0)); }); // the street lamps' beams show up in fog
+      if ((bank -= dt) < 0 && mist > .2) { bank = .5; const g = .10 + .3 * (1 - night); smoke.add({ x: rnd(-16, 18), y: rnd(0, .5), z: rnd(4.5, 11), vx: rnd(.25, .6), vy: 0, vz: rnd(-.06, .06), size: 2.5, grow: 2.5, life: rnd(7, 11), rgb: [g * .8, g, g * 1.3], a: .10 * mist }); } // drifting banks of it
       if ((mote -= dt) < 0) { mote = .12; spark.add({ x: rnd(-6.5, 6.5), y: rnd(.4, 2.8), z: rnd(-4.5, 2.5), vx: rnd(-.06, .06), vy: rnd(-.03, .03), vz: rnd(-.06, .06), size: .018, life: rnd(3, 6), rgb: [.9, .8, .65], a: .35 }); }
       if ((neon -= dt) < 0) { neon = rnd(5, 13); this.sparks({ x: 17.6, y: 3.3, z: -5.3 }, 12, [.8, 1.8, 2.6], 1.6); }
       lanes.forEach((c, i) => { c.x += c.v * dt; if (Math.abs(c.x) > 95) c.x *= -1; const s = Math.sign(c.v); traffic.setMatrixAt(i * 2, m.makeScale(1.5, .16, .5).setPosition(c.x + s * 1.1, c.y, c.z)); traffic.setMatrixAt(i * 2 + 1, m.makeScale(2.6, .12, .42).setPosition(c.x - s * 1.3, c.y, c.z)); });
