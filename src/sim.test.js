@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createCity } from './city.js';
 import { Sim, newSave, autoplay, SIZES, STAGES, SHIFT, AWARDS, JOBS, DAY, level, RACKS, CELLS, HOUR, CARRIERS, DISTRICTS, holds, volume } from './sim.js';
 import { pack, BEDS } from './layout.js';
 
@@ -462,4 +463,10 @@ test('the map follows a vehicle from home past its stops and back, also when it 
   t.t = a.at / 2; near(sim.where(t), { x: a.x / 2, y: a.y / 2 }); const { x, y } = sim.where(t), secs = t.secs; s.event = { kind: 'ambush', trip: t.id, fee: 1, left: 9 }; sim.answer('reroute'); assert.ok(t.secs > secs); near(sim.where(t), { x, y }); assert.equal(sim.where(t).next, a.d);
   t.t = a.at; near(sim.where(t), a); assert.equal(sim.where(t).next, b.d); t.t = b.at; near(sim.where(t), b); assert.equal(sim.where(t).next, undefined); t.t = t.secs; near(sim.where(t), { x: 0, y: 0 });
   t.t = 0; delete t.stops; assert.deepEqual(sim.where(t).way.map(w => w.d).sort(), ['stacks', 'strip', undefined]); // a trip from an older save
+});
+test('on the map every place can be reached through the streets, blocks don\'t fold over and each zone hangs together', () => {
+  const city = createCity(), area = l => l.reduce((n, p, i) => { const q = l[(i + 1) % l.length]; return n + p.x * q.y - q.x * p.y; }, 0) / 2, places = DISTRICTS.flatMap(d => [-.55, 0, .55].map(k => ({ x: d.x + k, y: d.y - k }))), streets = new Set(city.corners);
+  assert.ok(city.blocks.every(b => area(b.edge) > 60), 'folded');
+  for (const p of places) { const w = city.way({ x: 0, y: 0 }, p); assert.ok(w.length > 2 && w.slice(1, -1).every(q => streets.has(q)), 'off the street'); assert.deepEqual(w.at(-1), city.spot(p)); assert.deepEqual(city.rest(w, 0)[0], { x: w[0].x, y: w[0].y }); const end = city.rest(w, 1)[0]; assert.ok(Math.hypot(end.x - w.at(-1).x, end.y - w.at(-1).y) < .01); }
+  for (const d of DISTRICTS) { const mine = city.blocks.filter(b => b.zone === d.id), seen = [mine[0]]; for (const b of seen) for (const o of mine) if (!seen.includes(o) && o.edge.some(p => b.edge.includes(p))) seen.push(o); assert.equal(seen.length, mine.length, d.id); }
 });

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GOODS, berth, RACK_AT, RACK_D, CELL_W, HALL, SHELVES, UNITS, floorsOf, roomAt } from './layout.js';
 import { RACKS } from './sim.js';
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z), GROUPS = ['board', 'box', 'lift', 'dock', 'rack', 'bay'];
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
 /** Rows from the front of the garage to the back, then the wall screens, three rows of racks, the units and the roof. */
 const ROWS = [1.4, -.8, -2.2, -4.1], WALL = ROWS.length, ROOF = 99, rowAt = z => ROWS.reduce((best, r, i) => Math.abs(r - z) < Math.abs(ROWS[best] - z) ? i : best, 0);
 const LONG = { bike: 3, van: 5.7, drone: 2.4, android: 4 };
@@ -27,12 +27,6 @@ export function steer(items, from, dx, dy, x = from.c.x) {
   const next = Math.min(...beyond.map(i => Math.abs(i.row - from.row)));
   return beyond.filter(i => Math.abs(i.row - from.row) === next).reduce((a, b) => Math.abs(b.c.x - x) < Math.abs(a.c.x - x) ? b : a);
 }
-/** First item of the next group along: boxes, lifts, docks and so on. */
-export function jump(items, id, d) {
-  const g = GROUPS.filter(t => items.some(i => i.id.startsWith(t))), i = g.indexOf(id?.split(':')[0]);
-  return items.find(q => q.id.startsWith(g[(i + d + g.length) % g.length]));
-}
-
 /** What a fingertip at x, y means: rects are { id, x, y, w, h } on screen, x and y their middles. Small things get a fingertip's worth of room and the nearest wins; exact is what's right under the finger, keep what it was on a moment ago. */
 export const FINGER = 44;
 export function touched(rects, x, y, exact, keep) {

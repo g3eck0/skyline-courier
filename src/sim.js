@@ -777,11 +777,11 @@ export class Sim {
     s.fleet.splice(s.fleet.indexOf(f), 1); this.pay(CARRIERS[f.kind].price / 2, 'vehicle'); return true;
   }
   /** Seconds until a vehicle of yours is back from its run, or 0. */
-  /** Where a vehicle on the road is, in km from home. next: the zone it's heading for, undefined on the way home. there: it's already in that zone. way: the stops it still has to make, then home. */
+  /** Where a vehicle on the road is, in km from home. next: the zone it's heading for, undefined on the way home. there: it's already in that zone. from: where it was last, k: how much of the way from there is done. way: the stops it still has to make, then home. */
   where(t) {
     const stops = t.stops || this.at('trip', t.id).map(p => ({ d: p.d, x: p.x, y: p.y, at: p.eta })).sort((a, b) => a.at - b.at); // trips in older saves didn't keep theirs
     const all = [{ x: 0, y: 0, at: 0 }, ...stops, { x: 0, y: 0, at: Math.max(t.secs, t.t + .01) }], i = all.findIndex(w => w.at > t.t), a = all[i - 1], b = all[i], k = (t.t - a.at) / (b.at - a.at);
-    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, next: b.d, there: !!b.d && a.d === b.d, way: all.slice(i) };
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, from: a, k, next: b.d, there: !!b.d && a.d === b.d, way: all.slice(i) };
   }
   backIn(f) { const t = this.s.trips.find(t => t.fleet === f.id); return t ? t.secs - t.t : 0; }
   learn(id, n) {

@@ -53,7 +53,7 @@ Two parcels can be carried by hand, one on top of the other. Trolleys take six l
 ### Vehicles and orders
 
 - An order says what to load (rush only, due today, or everything) and for which zones. The player picks the load first, then compares vehicles. Load until full takes what was picked first, then any box that comes in, and is there for a dock's automation too.
-- The Map button shows where every vehicle on the road is, its stops still to make, and what time it's back.
+- The Map button shows the city street by street and where every vehicle on the road is, its stops still to make, and what time it's back.
 - Bikes and vans can be hired from the start, androids once the agency is bought. Drones can only be bought, and need servicing by a mechanic from the workshop. Your own carry the company's name, hired ones the hire firm's.
 - The automation desk gives each dock a standing order and sends vehicles by rule: when full, before a box would be late, when nothing is left to load, or at a set time.
 
@@ -71,6 +71,7 @@ Planned: bots at the Depot that can replace warehouse workers and loaders, and n
 
 - `src/sim.js`: all the rules and tuning numbers, with no graphics code
 - `src/layout.js`, `src/nav.js`: floor plan and path finding. Sizes and places in `layout.js` must match `tools/build_assets.py`: change both, then rebuild the models
+- `src/city.js`: the blocks and streets of the map, and the way through them
 - `src/body.js`, `src/worker.js`: how people stand, walk, lift and carry
 - `src/stage.js`, `src/street.js`: everything on screen, kept in step with the rules
 - `src/gfx.js`, `src/fx.js`, `src/decals.js`, `src/camera.js`: rendering, particles, signs, camera
