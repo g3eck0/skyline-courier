@@ -2,6 +2,8 @@
 import { SIZES, CARRIERS, CELLS, RACKS, YARD, decks } from './sim.js';
 
 export const FLOOR_H = 3.7;
+/** How far the forecourt, with docks 4 to 6, reaches beyond the front of the building. Must match FRONT in tools/build_assets.py */
+export const FRONT = 8.4;
 /** Garage on the ground, racks on the first floor, units from the second up once there's an office floor. The garage alone has neither. */
 export const UNITS = 2, floorsOf = sim => sim.s.stage ? UNITS + sim.s.floors : 1;
 /** Middle of a unit, on its floor. */
@@ -18,9 +20,9 @@ export function deckSpot(way, floor, size, spot, row = spot < 2 ? 'back' : spot 
 /** The same for its place in the lift itself, which holds two rows. */
 export const cageZ = (size, spot) => GOODS.cage + (GOODS.deep / 2 - .04 - SIZES[size].dims[2] / 2) * (spot < 2 ? -1 : 1);
 /** Floor bays, one in front of each street dock: left edge, middle of the back row, the way it faces, and how far apart the places are. */
-export const BAY = { x: 2.95, z: [-.6, -4.5, 2.6], face: [-1, 1, -1], dx: .75, dz: .7 };
+export const BAY = { x: 2.95, z: [-.6, -4.5, 2.6, 3.65, 7.65, 8.45], face: [-1, 1, -1, 1, -1, 1], dx: .75, dz: .7 };
 export const baySpot = (n, size, spot) => ({ x: BAY.x + BAY.dx * (spot % 3 + (size === 'XL' ? 1 : .5)), y: 0, z: BAY.z[n] + BAY.face[n] * BAY.dz * (size === 'XL' ? .5 : Math.floor(spot / 3)) });
-export const DOCK = { x: 7.9, z: [-.6, -3.4, 2.2] };
+export const DOCK = { x: 7.9, z: [-.6, -3.4, 2.2, 5, 7.8, 10.6] };
 // Drones land on a deck over the roof. y is above the roof, which is the top of the building. Must match lift() in tools/build_assets.py
 export const PADS = [{ x: 5.7, z: -.55 }, { x: 9.6, z: -.55 }], DECK = .7;
 /** The crew's lift in the back wall, beside the docks: middle of the cabin, where you stand in it, just outside it on any floor, and where you wait. */
@@ -28,6 +30,8 @@ export const LIFT = { x: 6.07, z: -5.175, stand: -5.29, out: -3.45, gate: -4.42,
   wait: [{ x: 6.0, z: -1.85 }, { x: 5.2, z: -2.7 }],
   // up to six people ride together: where they line up on each floor, first in line first, and where they stand inside, the back filled first
   line: [[[6.07, -3.45], [5.6, -2.75], [4.85, -2.5], [4.1, -2.4], [3.45, -2.35], [2.8, -2.3]], [[6.07, -3.45], [5.5, -2.85], [4.75, -2.6], [4.0, -2.4], [3.35, -2.35], [2.7, -2.3]], [[6.07, -3.45], [6.05, -2.65], [6.05, -1.85], [6.05, -1.05], [6.05, -.35], [6.05, .35]]].map(l => l.map(([x, z]) => ({ x, z }))), inside: [[-.36, -5.56], [.36, -5.56], [0, -5.29], [-.36, -5.02], [.36, -5.02], [0, -4.75]].map(([x, z]) => ({ x: 6.07 + x, z })) };
+/** Spaces along the kerb where your own vehicles wait for their dock: the tail of each, nose to the right. */
+export const KERB = [-6.2, .4, 7].map(x => ({ x, y: -.15, z: 6.7 + FRONT }));
 /** The tail of whatever is parked at a dock. */
 export const berth = (sim, n) => sim.pad(n) ? { ...PADS[n - YARD], y: floorsOf(sim) * FLOOR_H + DECK } : { x: DOCK.x, y: 0, z: DOCK.z[n] };
 // lifting gear on the ground and among the racks: up to three of each, by where the handle is. The clamps stand one before the other between the goods lifts' belts, so they're filled in this order and leave in the opposite one. The rigs stand side by side, on the 0.2 m grid lifters are steered by: there is no room to be off it
@@ -38,7 +42,7 @@ export const LANE_OUT = { x: .95, z: -1.5, yaw: Math.PI };
 /** What a parked lifter blocks: its body, and the mast. */
 export const parkedRig = ({ x, z, yaw }) => { const s = Math.cos(yaw); return [{ x, z: z + .4 * s, hx: .28, hz: .36, top: 1.21 }, { x, z: z + .5 * s, hx: .36, hz: .13, top: 2 }]; };
 // Everything fixed that a person or a lifter could run into, measured from the model: from x0 to x1, z0 to z1, up to a height
-export const WALLS = [[-9, -6.95, -6, 5, 9], [-7, -6.6, -4.95, -2.97, 9], [-7, -6.81, -2.97, -2.45, 9], [-7, -6.8, 1.53, 3.2, 9], [-9, 5.25, -6, -4.64, 9], [5.25, 6.9, -6, -4.36, 9], [6.9, 7.56, -6, -4.41, 9], [6.85, 7.5, 2.72, 3.2, 9], [7.44, 7.56, -2.25, -1.75, .34], [7.44, 7.56, .55, 1.05, .34]]
+export const WALLS = [[-9, -6.95, -6, 5, 9], [-7, -6.6, -4.95, -2.97, 9], [-7, -6.81, -2.97, -2.45, 9], [-7, -6.8, 1.53, 3.2, 9], [-9, 5.25, -6, -4.64, 9], [5.25, 6.9, -6, -4.36, 9], [6.9, 7.56, -6, -4.41, 9], [6.85, 7.5, 2.72, 3.2, 9], [7.44, 7.56, -2.25, -1.75, .34], [7.44, 7.56, .55, 1.05, .34], [7.44, 7.56, 6.15, 6.65, .34], [7.44, 7.56, 8.95, 9.45, .34], [6.85, 7.5, 11.12, 11.6, 9], [-9, -6.95, 3.2, 11.6, 9]]
   .map(([a, b, c, d, top]) => ({ x: (a + b) / 2, z: (c + d) / 2, hx: (b - a) / 2, hz: (d - c) / 2, top }));
 /** The shelf above the back floor bay. A person fits under it, a raised load doesn't. */
 export const SHELF = { x: 3.95, z: -5.2, hx: 1.0, hz: .76, top: 9, over: true };
@@ -51,7 +55,7 @@ export const CARTS = [[{ x: -1.3, z: 1.95, yaw: Math.PI }, { x: 2.5, z: 1.95, ya
 export const QUEUE = { up: [[-1.2, -2.7], [-1.3, -1.1], [.2, -1.0], [1.2, -.6]], down: [[1.8, -.75], [1.2, -.75], [.6, -.75], [0, -.75]], cart: [[2.9, -2.0]], ...Object.fromEntries(DOCK.z.map((z, n) => ['dock' + n, n === 1 ? [[5.95, z + 1.0], [5.3, z + .75]] : [[5.95, z + .95], [5.95, z - .95]]])) };
 /** Where a trolley stands while its user works at a belt, a vehicle or, on the roof, by the lift: the deck is too narrow to turn one. There's room to walk between it and the belt or the tail. */
 export const MOUTH = { x: LIFT.x + LIFT.cart, z: -3.5, yaw: 0 };
-export const quay = (where, n) => where === 'dock' ? n >= YARD ? MOUTH : { x: 6.6, z: DOCK.z[n] + (n === 2 ? -.8 : .8), yaw: -Math.PI / 2 } : { x: where === 'up' ? -.1 : 2.15, z: -1.75, yaw: -Math.PI / 2 };
+export const quay = (where, n) => where === 'dock' ? n >= YARD ? MOUTH : { x: 6.6, z: DOCK.z[n] + (n === 2 || n === 5 ? -.8 : .8), yaw: -Math.PI / 2 } : { x: where === 'up' ? -.1 : 2.15, z: -1.75, yaw: -Math.PI / 2 };
 /** Fixed things on the roof: the rails, the top of the lift, and round a drone its fans and the body between them. */
 const block = ([a, b, c, d]) => ({ x: (a + b) / 2, z: (c + d) / 2, hx: (b - a) / 2, hz: (d - c) / 2, top: 9 });
 export const ROOF = [[3, 4.36, -4, 2], [3, 13, 1.2, 2], [3, 5.26, -6, -3.23], [6.79, 13, -6, -3.23], [5.25, 6.9, -6, -4.36]].map(block);
@@ -64,9 +68,9 @@ export const OFFICE = { boss: { x: 4.82, z: -3.45, y: .16 }, sales: [{ x: 3.27, 
 // places to rest in the lounge, measured from the middle of the room: where you stand, the way you face, and how you get there from the front. The first three are on the sofa
 export const REST = [[.24, -2.35, 0, [[.6, -.9], [.24, -1.82]]], [-.5, -2.35, 0, [[.6, -.9], [.4, -1.82], [-.5, -1.82]]], [-1.24, -2.35, 0, [[.6, -.9], [.4, -1.82], [-1.24, -1.82]]], [1.45, -3.0, Math.PI, [[.6, -.9], [.7, -1.85], [1.4, -2.4]]], [-.95, -.3, Math.PI, []], [-.05, -.3, Math.PI, []], [-1.52, -1.15, Math.PI / 2, []], [1.7, .3, -1.9, []]].map(([x, z, yaw, way], i) => ({ x, z, yaw, way, seat: i < 3 }));
 /** Where the crew goes out for a vape: on the pavement, clear of the way home and of where deliveries come in. */
-export const CORNER = [{ x: -5.5, z: 3.95, yaw: .5 }, { x: -4.6, z: 3.95, yaw: -.5 }];
+export const CORNER = [{ x: -5.5, z: 3.95 + FRONT, yaw: .5 }, { x: -4.6, z: 3.95 + FRONT, yaw: -.5 }];
 /** The crew walks home along the pavement in three lanes, until they're out of sight. */
-export const HOMEWARD = { z: [4.6, 5.02, 5.44], far: -25, y: -.04 };
+export const HOMEWARD = { edge: 3.25 + FRONT, z: [4.6 + FRONT, 5.02 + FRONT, 5.44 + FRONT], far: -25, y: -.04 };
 export const CONSOLE = { x: -1.2, z: -1.10, y: .06, top: .84 };
 // top and up: length and height of the upper deck. bed height, usable depth, sideways offset of the two columns of small boxes. Mirrors CARRIERS in sim.js
 export const BEDS = { bike: { y: .785, len: 1.0, off: .205, wide: .8 }, van: { y: .625, len: 3.4, off: .4, wide: 1.4, top: CARRIERS.van.top, up: .92 }, drone: { y: .505, len: 1.0, off: .185, wide: .74 }, android: { y: .455, len: 2.75, off: .3, wide: 1.2 } };

@@ -1,12 +1,13 @@
 // Rain, steam, sparks, dust, light shafts and air traffic.
 import * as THREE from 'three';
+import { FRONT } from './layout.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const FADE = 'float haze = exp(-0.012 * max(length(mv.xyz) - uNear, 0.0));';
 
 function rain(n, near) {
   const p = new Float32Array(n * 6), k = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) { const x = rnd(-24, 36), z = rnd(-24, 17), y = rnd(0, 24), r = Math.random(); p.set([x, y, z, x, y, z], i * 6); k.set([r, 0, r, 1], i * 4); }
+  for (let i = 0; i < n; i++) { const x = rnd(-24, 36), z = rnd(-24, 17 + FRONT), y = rnd(0, 24), r = Math.random(); p.set([x, y, z, x, y, z], i * 6); k.set([r, 0, r, 1], i * 4); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('k', new THREE.BufferAttribute(k, 2));
   const m = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 }, amount: { value: 0 }, top: { value: 3.8 }, uFlash: { value: 0 }, uNear: near },
@@ -57,7 +58,7 @@ function shaft(x, y, z, r, len, rgb, k) {
 
 export function createFx(gfx) {
   const { scene } = gfx, drops = rain(3400, gfx.near), smoke = new Puffs(150, false), spark = new Puffs(220, true);
-  const cones = [shaft(-9.6, 6, 5.7, 2.3, 6.1, [.6, .82, 1], .10), shaft(13.2, 6, 5.7, 2.3, 6.1, [.6, .82, 1], .10), ...[-5.2, -1.8, 1.7, 5.3].map((x, i) => shaft(x, 2.95, -.2, 1.5, 2.95, i < 2 ? [1, .8, .58] : [.7, .88, 1], .05))];
+  const cones = [shaft(-9.6, 6, 5.7 + FRONT, 2.3, 6.1, [.6, .82, 1], .10), shaft(13.2, 6, 5.7 + FRONT, 2.3, 6.1, [.6, .82, 1], .10), ...[-5.2, -1.8, 1.7, 5.3].map((x, i) => shaft(x, 2.95, -.2, 1.5, 2.95, i < 2 ? [1, .8, .58] : [.7, .88, 1], .05))];
   scene.add(drops, smoke.o, spark.o, ...cones);
   const cars = 90, traffic = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), cars * 2), lanes = [];
   traffic.frustumCulled = false; const m = new THREE.Matrix4(), col = new THREE.Color();
@@ -68,7 +69,7 @@ export function createFx(gfx) {
   scene.add(traffic);
   gfx.hideInMirror.push(drops, smoke.o, spark.o, traffic, ...cones);
   const shine = cones.map(c => c.material.uniforms.k.value); let steam = 0, mote = 0, neon = 0, bank = 0;
-  const vents = [[-9.2, .1, -6.4, [.20, .26, .36]], [-3, -.1, 7.5, [.18, .23, .32]], [16.2, 2.6, -6.4, [.42, .28, .18]], [6.6, -.1, 7.2, [.18, .23, .32]]];
+  const vents = [[-9.2, .1, -6.4, [.20, .26, .36]], [-3, -.1, 7.5 + FRONT, [.18, .23, .32]], [16.2, 2.6, -6.4, [.42, .28, .18]], [6.6, -.1, 7.2 + FRONT, [.18, .23, .32]]];
   return {
     drops, traffic,
     sparks(p, n = 14, rgb = [2.4, 1.3, .4], power = 2.4) { for (let i = 0; i < n; i++) { const a = rnd(0, 6.28), v = rnd(.3, 1) * power; spark.add({ x: p.x, y: p.y, z: p.z, vx: Math.cos(a) * v * .6, vy: rnd(.2, 1) * power, vz: Math.sin(a) * v * .6, g: 7, size: rnd(.02, .05), life: rnd(.3, .8), rgb, a: 1 }); } },
@@ -80,7 +81,7 @@ export function createFx(gfx) {
       const u = drops.material.uniforms; u.t.value += dt; u.amount.value += (storm - u.amount.value) * Math.min(1, dt * .5); u.top.value = top; smoke.m.uniforms.h.value = spark.m.uniforms.h.value = h;
       if ((steam -= dt) < 0) { steam = .16; const [x, y, z, rgb] = vents[Math.floor(Math.random() * vents.length)]; smoke.add({ x: x + rnd(-.2, .2), y, z: z + rnd(-.2, .2), vx: rnd(-.1, .3), vy: rnd(.5, 1), vz: rnd(-.1, .1), drag: .25, size: .5, grow: 2.6, life: rnd(2.5, 4), rgb, a: .15 }); }
       const { night, mist } = gfx.air; cones.forEach((c, i) => { c.material.uniforms.k.value = shine[i] * (1 + night * .7 + (i < 2 ? mist * 1.6 : 0)); }); // the street lamps' beams show up in fog
-      if ((bank -= dt) < 0 && mist > .2) { bank = .5; const g = .10 + .3 * (1 - night); smoke.add({ x: rnd(-16, 18), y: rnd(0, .5), z: rnd(4.5, 11), vx: rnd(.25, .6), vy: 0, vz: rnd(-.06, .06), size: 2.5, grow: 2.5, life: rnd(7, 11), rgb: [g * .8, g, g * 1.3], a: .10 * mist }); } // drifting banks of it
+      if ((bank -= dt) < 0 && mist > .2) { bank = .5; const g = .10 + .3 * (1 - night); smoke.add({ x: rnd(-16, 18), y: rnd(0, .5), z: rnd(4.5, 11) + FRONT, vx: rnd(.25, .6), vy: 0, vz: rnd(-.06, .06), size: 2.5, grow: 2.5, life: rnd(7, 11), rgb: [g * .8, g, g * 1.3], a: .10 * mist }); } // drifting banks of it
       if ((mote -= dt) < 0) { mote = .12; spark.add({ x: rnd(-6.5, 6.5), y: rnd(.4, 2.8), z: rnd(-4.5, 2.5), vx: rnd(-.06, .06), vy: rnd(-.03, .03), vz: rnd(-.06, .06), size: .018, life: rnd(3, 6), rgb: [.9, .8, .65], a: .35 }); }
       if ((neon -= dt) < 0) { neon = rnd(5, 13); this.sparks({ x: 17.6, y: 3.3, z: -5.3 }, 12, [.8, 1.8, 2.6], 1.6); }
       lanes.forEach((c, i) => { c.x += c.v * dt; if (Math.abs(c.x) > 95) c.x *= -1; const s = Math.sign(c.v); traffic.setMatrixAt(i * 2, m.makeScale(1.5, .16, .5).setPosition(c.x + s * 1.1, c.y, c.z)); traffic.setMatrixAt(i * 2 + 1, m.makeScale(2.6, .12, .42).setPosition(c.x - s * 1.3, c.y, c.z)); });

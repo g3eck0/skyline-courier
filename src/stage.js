@@ -11,13 +11,13 @@ import { createTrolleys } from './trolley.js';
 import { flash } from './gfx.js';
 import { logo } from './decals.js';
 import { SIZES, DISTRICTS, STAGES, RACKS, CELLS, YARD, arriving, IN, level as skill } from './sim.js';
-import { slotAt, GOODS, cageZ, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, LANE_OUT, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, roomAt, LIFT, WAY, REST, HOMEWARD, CORNER, OFFICE, CONSOLE, quay, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
+import { FRONT, KERB, slotAt, GOODS, cageZ, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, LANE_OUT, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, roomAt, LIFT, WAY, REST, HOMEWARD, CORNER, OFFICE, CONSOLE, quay, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { lerp, clamp, damp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const COATS = [[.035, .035, .045, .95, .58, .08], [.06, .10, .18, .30, .72, .90], [.84, .32, .05, .70, .74, .80], [.05, .24, .36, .80, .84, .88], [.70, .74, .80, .06, .30, .45], [.20, .23, .30, .86, .50, .10]];
 
 export function createStage(gfx, sim, sound) {
-  const { scene, models, mats } = gfx, fx = createFx(gfx), boxes = new Map(), workers = new Map(), docks = [], leaving = [], hauls = [], upper = new THREE.Group(), shake = { v: 0 };
+  const { scene, models, mats } = gfx, fx = createFx(gfx), boxes = new Map(), workers = new Map(), docks = [], parked = new Map(), leaving = [], hauls = [], upper = new THREE.Group(), shake = { v: 0 };
   scene.add(models.base, models.dress, models.city, upper);
   const WAYS = ['up', 'down'], cages = {}, doors = {}; for (const way of WAYS) { cages[way] = models.goods_cage.clone(); scene.add(cages[way]); doors[way] = [0, 1].map(f => { const o = models.goods_shutter.clone(); o.position.set(GOODS[way].x, f * HALL + 1.95, 0); scene.add(o); return o; }); }
   const tagMats = Object.fromEntries(DISTRICTS.map(d => [d.id, new THREE.MeshStandardMaterial({ color: d.color, emissive: d.color, emissiveIntensity: .12, roughness: .4 })]));
@@ -81,7 +81,7 @@ export function createStage(gfx, sim, sound) {
       const at = this.spot({ to, n }, b), [i, k] = to === 'dock' ? [2, 0] : [0, 2];
       return ![...boxes.values()].some(o => o !== b && o.where === to && (to === 'up' || to === 'down' || o.n === n) && !o.by && Math.abs(o.pos.y - at.y) < b.dims[1] + .05 && Math.abs(o.pos.x - at.x) < (o.dims[i] + b.dims[i]) / 2 && Math.abs(o.pos.z - at.z) < (o.dims[k] + b.dims[k]) / 2); // one on another floor or the upper deck is out of the way
     },
-    layby: me => me.rank >= 100 ? { x: 1 + (me.rank - 100) * .6, z: 3.25 } : level(me.pos) === 1 ? { x: me.rank % 5 * .55, z: -.4 } : { x: me.rank < 5 ? 3.7 + me.rank * .6 : -.6 * (me.rank - 4), z: 3.25 }, // along the front, or in the gap between the racks: clear of the lifters' way
+    layby: me => me.rank >= 100 ? { x: -.6 * (me.rank - 99), z: 4.65 } : level(me.pos) === 1 ? { x: me.rank % 5 * .55, z: -.4 } : { x: -.6 * (me.rank < 5 ? me.rank + 1 : me.rank - 4), z: me.rank < 5 ? 3.95 : 3.25 }, // where the forecourt begins, or in the gap between the racks: clear of the lifters' way
     /** The way to face to work on something: in at a tail, or at the front of a deck, bay or rack. */
     side: (where, n) => where === 'dock' ? Math.PI / 2 : (where === 'bay' ? BAY.face[n] : where === 'store' ? RACK_AT[CELLS[n].bay].face : 1) > 0 ? Math.PI : 0,
     take(b, by) { b.by = by; b.settled = false; stow(b, false); sound?.('grab', b.size); if (SIZES[b.size].need) fx.sparks(b.pos.clone().setY(b.pos.y + .3), 10, [.6, 1.8, 2.6], 1.6); },
@@ -161,21 +161,38 @@ export function createStage(gfx, sim, sound) {
     for (const [k, x] of SIDES) { const s = step(it.walk + (x > 0 ? 0 : .5), pace), arm = armSwing(it.walk, pace, x, g); b.feet[k] = { p: V(x * .1, .085 + s.y * g, s.s * g), yaw: x * .06, pitch: s.pitch * g }; b.hands[k].hang = arm.p; b.hands[k].q = handTurn(k, arm.f, V(-x, 0, .1).normalize()); b.hands[k].curl = .3; }
     b.drop = lerp(.012, hips(it.walk, pace), g); b.lean = .05 * g; b.look = rot(.05, Math.sin(gfx.time.value * .5) * .2 * (1 - g)); b.solve();
   }
+  /** In from the left to a space on the street, to wait for its dock. */
+  function parkPath(it, k) {
+    const { x, y, z } = KERB[it.spot]; if (it.bot) { const left = (1 - k) * it.T * 1.9; it.o.position.set(x - left, y, z + 2.1 * smoothstep(left, .5, 3.5)); it.pace = left > 0 ? 1.9 : 0; return; }
+    const a = smoothstep(k, 0, .6), down = ease(smoothstep(k, .5, 1)); it.o.position.set(lerp(-34, x, 1 - (1 - a) ** 2), y + 6.6 * (1 - down), z); it.o.rotation.z = (1 - a) * -.12 + down * (1 - down) * .18;
+  }
+  /** From there to the dock: up, along the street until it's clear of the building, across over the others and back in. On foot it's round by the yard. */
+  function movePath(it, k) {
+    const from = KERB[it.from], z = DOCK.z[it.n];
+    if (it.bot) {
+      const turn = 15.6, back = DOCK.x + 1.5, legs = [turn - from.x, from.z - z, turn - back], all = legs[0] + legs[1] + legs[2], s = Math.min(all, k * all / .93), at = s - legs[0] - legs[1], bend = Math.PI / 2 * (smoothstep(s, legs[0] - .5, legs[0] + .5) - smoothstep(at, -.5, .5)), round = ease(smoothstep(k, .93, 1));
+      it.o.position.set(at > 0 ? turn - at - 1.5 * round : from.x + Math.min(s, legs[0]), s < legs[0] ? from.y : 0, from.z + 2.1 * (smoothstep(s, .3, 2.8) - smoothstep(s, legs[0] - 3, legs[0])) - clamp(s - legs[0], 0, legs[1])); it.o.rotation.y = bend; it.bot.root.rotation.y = at > 0 ? -Math.PI / 2 + Math.PI * round : Math.PI / 2; it.pace = k < .93 ? all / it.T : .55; return;
+    }
+    const along = ease(smoothstep(k, .08, .45)), across = ease(smoothstep(k, .38, .72)), down = ease(smoothstep(k, .60, .90)), back = ease(smoothstep(k, .86, 1));
+    it.o.position.set(lerp(from.x, DOCK.x + 1.5, along) - 1.5 * back, lerp(from.y + (6.6 - from.y) * ease(smoothstep(k, 0, .3)), 0, down), lerp(from.z, z, across));
+    it.o.rotation.set((1 - across) * across * -1.3, across * (1 - across) * 1.5, along * (1 - along) * -.4 + down * (1 - down) * .18);
+  }
   /** Over the street from the left, down beside the dock, then back in to the kerb. */
   function arrivePath(it, k) {
+    if (it.from !== undefined && k < 1) return movePath(it, k);
     if (it.bot) { // walks in pushing its sled ahead, then turns round to pull it out again
       const left = Math.max(0, (1 - k) * it.T - .9), turn = ease(clamp(1 - ((1 - k) * it.T) / .9, 0, 1)); it.o.position.set(DOCK.x + (left < 1.58 ? .6 * left * left : 1.5 + 1.9 * (left - 1.58)), 0, DOCK.z[it.n]); it.bot.root.rotation.y = -Math.PI / 2 + Math.PI * turn; it.pace = left > 0 ? Math.min(1.9, 1.2 * left) : turn < 1 ? .55 : 0; return;
     }
     const { x, y, z } = berth(sim, it.n), past = y ? 0 : 1.5, // drones set down where they stop
       a = smoothstep(k, 0, .52), down = ease(smoothstep(k, .46, .84)), back = ease(smoothstep(k, .80, 1)), across = ease(smoothstep(k, .25, .60));
-    it.o.position.set(lerp(-34, x + past, 1 - (1 - a) ** 2) - past * back, y + lerp(6.6, 0, down), lerp(9.5, z, across));
+    it.o.position.set(lerp(-34, x + past, 1 - (1 - a) ** 2) - past * back, y + lerp(6.6, 0, down), lerp(9.5 + FRONT, z, across));
     it.o.rotation.set((1 - across) * across * -1.3, across * (1 - across) * 1.5, (1 - a) * -.12 + (down * (1 - down)) * .18);
   }
   function departPath(it, t) {
     const { x: x0, y: y0, z } = berth(sim, it.n), o = it.o;
-    if (y0) { const f = Math.max(0, t - 1.1), x = 1.8 * f * f, a = ease(smoothstep(x, 3.5, 22)); o.position.set(x0 + x, y0 + 3.4 * ease(smoothstep(t, 0, 1.9)) + 3 * ease(smoothstep(x, 4, 40)), lerp(z, 9, a)); o.rotation.set(a * (1 - a) * 1.1, -a * (1 - a) * 2, -.16 * smoothstep(f, 0, .6)); return x < 75 ? 1 : -1; } // drones go straight up before they go anywhere
+    if (y0) { const f = Math.max(0, t - 1.1), x = 1.8 * f * f, a = ease(smoothstep(x, 3.5, 22)); o.position.set(x0 + x, y0 + 3.4 * ease(smoothstep(t, 0, 1.9)) + 3 * ease(smoothstep(x, 4, 40)), lerp(z, 9 + FRONT, a)); o.rotation.set(a * (1 - a) * 1.1, -a * (1 - a) * 2, -.16 * smoothstep(f, 0, .6)); return x < 75 ? 1 : -1; } // drones go straight up before they go anywhere
     if (it.bot) { const v = Math.min(1.9, t * 1.2), x = t < 1.58 ? .6 * t * t : 1.5 + 1.9 * (t - 1.58); o.position.set(DOCK.x + x, 0, z); return t < 9 ? v : -1; }
-    const x = 1.6 * t * t + (t > 2 ? 3 * (t - 2) ** 2 : 0), a = ease(smoothstep(x, 3.5, 17)); o.position.set(DOCK.x + x, .5 * smoothstep(t, .1, .8) + 2.4 * ease(smoothstep(x, .8, 6)) + 4 * ease(smoothstep(x, 7, 40)), lerp(z, 10, a)); o.rotation.set(a * (1 - a) * 1.1, -a * (1 - a) * 2.6, smoothstep(t, .1, 1.2) * -.06 + .07 * smoothstep(x, 7, 20)); return x < 75 ? 1 : -1;
+    const x = 1.6 * t * t + (t > 2 ? 3 * (t - 2) ** 2 : 0), a = ease(smoothstep(x, 3.5, 17)); o.position.set(DOCK.x + x, .5 * smoothstep(t, .1, .8) + 2.4 * ease(smoothstep(x, .8, 6)) + 4 * ease(smoothstep(x, 7, 40)), lerp(z, 10 + FRONT, a)); o.rotation.set(a * (1 - a) * 1.1, -a * (1 - a) * 2.6, smoothstep(t, .1, 1.2) * -.06 + .07 * smoothstep(x, 7, 20)); return x < 75 ? 1 : -1;
   }
   const local = V();
   function ride_(it, list, dt, snap) { // boxes ride with the vehicle, sliding to their place in the bed
@@ -187,6 +204,15 @@ export function createStage(gfx, sim, sound) {
       if (snap || b.fresh) { Object.assign(b.bed, goal); b.fresh = false; } else { b.bed.y += clamp(goal.y - b.bed.y, -1.1 * dt, 1.1 * dt); if (!blocked && b.bed.y === goal.y) b.bed.x += clamp(goal.x - b.bed.x, -1.7 * dt, 1.7 * dt); b.bed.z += clamp(goal.z - b.bed.z, -.5 * dt, .5 * dt); } b.settled = !out || b.bed.x < goal.x + .01;
       it.o.updateMatrixWorld(); local.set(b.bed.x, bed.y + b.bed.y, b.bed.z).applyMatrix4(it.o.matrixWorld); b.pos.copy(local); b.tilt = it.o.quaternion; b.yaw = Math.PI / 2;
     });
+  }
+
+  /** One of your own takes a space on the street. there: it was already standing in it. */
+  function park(f, there) { const it = makeVehicle({ id: f.id, kind: f.kind, owned: true, driver: sim.driverOf(f, f.bay), spot: f.wait }); it.t = there ? 1 : 0; parked.set(f.id, it); parkPath(it, it.t); }
+  function unpark(id) { const it = parked.get(id); if (it) { scene.remove(it.o); parked.delete(id); } }
+  const spaces = new THREE.Group(); scene.add(spaces); { // the spaces, painted on the street
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 512; c.height = 128; g.fillStyle = '#fff'; g.font = '64px Michroma, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('WAITING', 256, 68, 480);
+    const paint = new THREE.MeshBasicMaterial({ color: new THREE.Color(.30, .33, .37) }), word = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: paint.color, transparent: true, depthWrite: false }), line = (x, z, w, d) => { const o = new THREE.Mesh(slab, paint); o.scale.set(w, .006, d); o.position.set(x, KERB[0].y + .004, z); spaces.add(o); };
+    for (const { x, y, z } of KERB) { for (const s of [-1, 1]) line(x + 2.8, z + s * 1.3, 6.2, .08); for (const e of [-.3, 5.9]) line(x + e, z, .08, 2.6); const o = new THREE.Mesh(plane, word); o.scale.set(2.6, 2.6 * .25 / .1875, 1); o.rotation.x = -Math.PI / 2; o.position.set(x + 2.8, y + .01, z); spaces.add(o); }
   }
 
   // ---------------------------------------------------------------- incoming loads
@@ -305,7 +331,7 @@ export function createStage(gfx, sim, sound) {
     put('sign', 0, l => l > 0, 0, -.65); put('roof', n, l => l >= n);
     raiseTower(n);
     docks.forEach((it, i) => { if (it && sim.pad(i) && it.t >= 1) arrivePath(it, 1); }); // parked drones go up with the roof
-    gfx.still.keep([models.base, models.dress, models.city, upper, shell, models.deck]); look(view); paint();
+    gfx.still.keep([models.base, models.dress, models.city, upper, shell, models.deck, spaces]); look(view); paint();
   }
   // each rack column has a strip of light in the colour of the zone it holds
   function label(i, shown) { const r = RACK_AT[i], y = HALL + SHELVES[RACKS[i].h - 1] + (RACKS[i].cold ? 1.0 : .40); for (let k = 0; k < RACKS[i].n; k++) for (const s of [-1, 1]) { const o = new THREE.Mesh(stripGeo, stripMats[DISTRICTS[0].id]); o.position.set(r.x + k * CELL_W, y, r.z + s * (RACK_D / 2 + .02)); o.userData = { shown: l => shown(l) && !!o.userData.zone, col: i * 10 + k }; upper.add(o); strips.push(o); } }
@@ -355,11 +381,13 @@ export function createStage(gfx, sim, sound) {
   // pick up where a saved game left off
   for (const p of sim.s.packages) if (p.where !== 'trip') { p.job = null; const b = addBox(p, true); if (p.where !== 'floor') b.fresh = true; if (p.where === 'store') shelve(b, p); }
   sim.s.docks.forEach((v, n) => { if (v && !sim.far(v)) { docks[n] = makeVehicle({ ...v, n }); docks[n].t = v.state === 'ready' ? 1 : 0; arrivePath(docks[n], docks[n].t); } });
+  for (const f of sim.s.fleet) if (f.wait !== undefined) park(f, true);
 
   // ---------------------------------------------------------------- each frame
   const q1 = new THREE.Quaternion(), yAxis = V(0, 1, 0), on = {
     dump: e => hauls.push(e.ids),
-    arrive: e => { docks[e.n] = makeVehicle({ ...sim.s.docks[e.n], n: e.n }); arrivePath(docks[e.n], 0); sound?.('arrive', e.kind); },
+    park: e => { park(sim.s.fleet.find(f => f.id === e.id)); sound?.('arrive'); }, unpark: e => unpark(e.id),
+    arrive: e => { const v = sim.s.docks[e.n]; unpark(v.fleet); docks[e.n] = makeVehicle({ ...v, n: e.n, from: e.from }); arrivePath(docks[e.n], 0); sound?.('arrive', e.kind); },
     leave: e => { const it = docks[e.n]; docks[e.n] = null; if (it) leaving.push(Object.assign(it, { t: 0, list: [] })); },
     depart: e => { const it = docks[e.n]; docks[e.n] = null; if (!it) return; it.list = [...boxes.values()].filter(b => b.where === 'dock' && b.n === e.n); it.list.sort((a, b) => (sim.find(a.id)?.seq || 0) - (sim.find(b.id)?.seq || 0)); for (const b of it.list) b.where = 'trip'; if (it.rider) it.rider.visible = true; it.t = 0; leaving.push(it); sound?.('depart', it.kind); },
     stage: () => { build(); fx.sparks(V(0, FLOOR_H * (floorsOf(sim) - .6), 1.8), 60, [2.4, 1.4, .5], 4); sound?.('stage'); }, part: () => { build(); sound?.('build'); }, room: () => { build(); sound?.('build'); }, equip: () => { build(); sound?.('build'); },
@@ -404,17 +432,17 @@ export function createStage(gfx, sim, sound) {
   /** Out on the pavement with a vape until there's work, or they've had enough. */
   function* vape(w, i) {
     const at = CORNER[i], hand = w.body.bones.hand_r, mine = pen.clone(); w.perch = 'out' + i; w.called = 0;
-    yield* share(w, 0); yield* w.walk({ x: at.x, z: 3.25 }); w.base = HOMEWARD.y; yield* w.follow([at]); yield* w.turn(at.yaw);
+    yield* share(w, 0); yield* w.walk({ x: at.x, z: HOMEWARD.edge }); w.base = HOMEWARD.y; yield* w.follow([at]); yield* w.turn(at.yaw);
     mine.quaternion.copy(hand.q).invert(); mine.position.set(.03, -.12, .004).applyQuaternion(mine.quaternion); hand.o.add(mine); // held between two fingers
     yield* w.vape(4 + Math.random() * 5, () => w.called > 1 || !sim.onShift, p => fx.vapour(p, w.yaw));
-    hand.o.remove(mine); yield* w.follow([{ x: at.x, z: 3.25 }]); w.base = 0; w.perch = undefined; w.slack = w.rest = 0;
+    hand.o.remove(mine); yield* w.follow([{ x: at.x, z: HOMEWARD.edge }]); w.base = 0; w.perch = undefined; w.slack = w.rest = 0;
   }
   /** Out through the garage and away along the pavement, back just before five. gone: they already left. */
   function* night(w, gone) {
     const { far, y } = HOMEWARD, z = HOMEWARD.z[w.rank % 3], pace = () => STROLL / w.walkRate; // all at one speed, so nobody catches up with anyone
-    if (!gone) { if (w.gear) yield* w.park(); yield* share(w, 0); const q = world.layby(w); yield* w.walk(q); w.base = y; const go = w.follow([{ x: q.x - .5, z }, { x: far - 9, z }], null, pace()); go.next(); while (w.pos.x > far) go.next(yield); }
+    if (!gone) { if (w.gear) yield* w.park(); yield* share(w, 0); const q = world.layby(w); yield* w.walk(q); yield* w.follow([{ x: q.x, z: HOMEWARD.edge }], null, pace()); w.base = y; const go = w.follow([{ x: q.x - .5, z }, { x: far - 9, z }], null, pace()); go.next(); while (w.pos.x > far) go.next(yield); }
     w.home = true; put(w, { x: far, y, z }); while (away()) yield; yield* w.wait(1 + (w.rank % 100) * 1.4 + (w.rank >= 100 ? .7 : 0));
-    w.home = false; w.yaw = Math.PI / 2; const q = world.layby(w); yield* w.follow([{ x: q.x - .5, z }, { x: q.x, z: 3.7 }], null, pace()); w.base = 0; yield* w.walk(q);
+    w.home = false; w.yaw = Math.PI / 2; const q = world.layby(w); yield* w.follow([{ x: q.x - .5, z }, { x: q.x, z: 3.7 + FRONT }], null, pace()); w.base = 0; yield* w.walk(q);
   }
   let bell = 0;
   /** Everyone in the lounge or out with a vape counts how long there has been a job for them. Each is given one, then all are handed back, so one box doesn't bring them all down. */
@@ -517,6 +545,10 @@ export function createStage(gfx, sim, sound) {
       if (it.bot) botPose(it, it.t < 1 ? it.pace : 0, dt);
       for (const f of it.fans) f.rotation.y += dt * (it.t < 1 ? 40 : 7);
     });
+    for (const it of parked.values()) {
+      if (it.t < 1) { it.t = Math.min(1, it.t + dt / it.T); parkPath(it, it.t); if (!it.bot && it.t > .7 && Math.random() < .5) fx.wash(it.o.position.clone().add(V(1.5, 0, 0)), 2); }
+      if (it.bot) botPose(it, it.t < 1 ? it.pace : 0, dt);
+    }
     for (const it of [...leaving]) {
       if (sim.pad(it.n) && [...workers.values()].some(w => w.pos.y > 5 && Math.abs(w.pos.x - PADS[it.n - YARD].x) < .85 && w.pos.z > -2.2)) continue; // not with someone standing between its fans
       const v = departPath(it, it.t += dt); for (const f of it.fans) f.rotation.y += dt * 45; if (it.bot) botPose(it, Math.max(0, v), dt);
@@ -540,7 +572,7 @@ export function createStage(gfx, sim, sound) {
   }
 
   return {
-    look, get view() { return view; }, level, carts, boxes, workers, docks, me, queue, rigs, world, shake, street, fx, on, build, update, hauler, hauls, hoist, get haul() { return haul; }, get gone() { return gone; }, get working() { return queue.length > 0 || !!(me.busy && me.target); }, desks,
+    look, get view() { return view; }, level, carts, boxes, workers, docks, parked, me, queue, rigs, world, shake, street, fx, on, build, update, hauler, hauls, hoist, get haul() { return haul; }, get gone() { return gone; }, get working() { return queue.length > 0 || !!(me.busy && me.target); }, desks,
     event(e) { on[e.type]?.(e); },
     enqueue(p, to, n) { const no = sim.claim(p, to, n, 'you'); if (!no) queue.push({ id: p.id }); return no; },
     cancel() { for (const q of queue.splice(0)) { const p = sim.find(q.id); if (p && boxes.get(p.id) !== me.target) p.job = null; } },

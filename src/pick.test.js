@@ -7,7 +7,7 @@ import { SLOTS } from './layout.js';
 import { listItems, steer, touched } from './pick.js';
 
 function world(stage, full) {
-  const s = { ...newSave(), stage }; s.docks = Array(stage + 1).fill(null);
+  const s = { ...newSave(), stage }; s.docks = Array(stage + 1).fill(null); if (stage > 1) s.yard = 6;
   const sim = new Sim(s), boxes = new Map();
   if (full) SLOTS.slice(0, sim.stage.slots).forEach((p, i) => { const size = ['S', 'M', 'L', 'XL'][i % 4]; s.packages.push({ id: 100 + i, size, where: 'floor', n: i, seq: i }); boxes.set(100 + i, { id: 100 + i, size, dims: SIZES[size].dims, pos: new Vector3(p.x, 0, p.z), landed: true }); });
   return listItems(sim, boxes);
@@ -27,7 +27,7 @@ test('left and right stay on a row, up and down leave it', () => {
     for (const d of [-1, 1]) { const b = steer(items, a, d, 0); if (b) { assert.equal(b.row, a.row); assert.ok((b.c.x - a.c.x) * d >= 0); } }
     for (const d of [-1, 1]) { const b = steer(items, a, 0, d); if (b) assert.ok((b.row - a.row) * -d > 0); }
   }
-  const back = items.filter(i => i.row === 3).sort((a, b) => a.c.x - b.c.x).map(i => i.id.split(':')[0]);
+  const back = items.filter(i => i.row === 6).sort((a, b) => a.c.x - b.c.x).map(i => i.id.split(':')[0]);
   assert.deepEqual(back, ['box', 'box', 'box', 'box', 'lift', 'lift', 'dock'], 'boxes, then the lifts, then a dock');
 });
 

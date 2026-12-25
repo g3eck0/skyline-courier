@@ -7,8 +7,10 @@ const { clamp, lerp } = MathUtils, V = (x, y, z) => new Vector3(x, y, z), LENS =
 export function createCamera(gfx, stage, sim) {
   const cam = gfx.camera, at = V(1.5, 2, -1), now = { yaw: .0, pitch: .24, dist: 30 }, goal = { yaw: 0, pitch: .24, zoom: 0 }, user = { yaw: 0, pitch: 0 }, look = V(0, 0, 0);
   const focus = V(2.1, 1.4, -.6); let t = 0, shot = null, cut = true, cinema = false, next = 0;
+  /** One of your own may have to wait on the street: its dock takes hired vehicles too, or it's there already. */
+  const lends = () => sim.s.fleet.some(f => f.wait !== undefined || sim.s.rules[f.bay]?.on && sim.s.rules[f.bay].call);
   /** The whole floor being looked at, vehicles and all. */
-  const wide = () => { const f = Math.min(stage.view, floorsOf(sim)); return { at: f ? V(1.2, f * FLOOR_H + .8, -1.2) : V(3.0, 1.9, -.8), dist: f ? 55 : 57 }; };
+  const wide = () => { const f = Math.min(stage.view, floorsOf(sim)), more = Math.max(lends() ? 4.5 : 0, sim.s.yard - 3); return { at: f ? V(1.2, f * FLOOR_H + .8, -1.2) : V(3.0, 1.9, -.8 + 1.4 * more), dist: f ? 55 : 57 + 6 * more }; }; // steps back for docks on the forecourt, and for the spaces on the street
   /** Hold on a point for a few seconds, then go back. */
   const take = (p, dist, secs, yaw = 0, pitch = .2, hard = false) => { shot = { p, dist, left: secs, yaw, pitch }; if (hard) cut = true; };
   const all = () => { const n = floorsOf(sim); return { p: V(2.6, n * 1.75, -.6), dist: 16 + n * 5.4 }; };

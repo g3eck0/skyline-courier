@@ -1,8 +1,9 @@
 // People and cars that only pass by. Nothing here touches the game's rules.
 import * as THREE from 'three';
+import { FRONT } from './layout.js';
 import { Body, SIDES, handTurn, wristFor, rot, gait, step, hips, armSwing } from './body.js';
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z), WALK_Z = 4.05, SPAN = 46, STOOLS = [14.9, 17.1, 18.2];
+const V = (x, y, z) => new THREE.Vector3(x, y, z), WALK_Z = 4.05 + FRONT, SPAN = 46, STOOLS = [14.9, 17.1, 18.2];
 const PAINT = [[.70, .74, .80], [.04, .16, .28], [.80, .28, .04], [.55, .60, .68]];
 
 export function createStreet(gfx, dressUp) {
@@ -27,7 +28,7 @@ export function createStreet(gfx, dressUp) {
     const o = models.car.clone(); gfx.recolour(o, { paint_body: PAINT[i % PAINT.length] });
     scene.add(o); return o;
   };
-  car(3).position.set(-9.4, -.32, 6.6); // parked at the kerb
+  car(3).position.set(-9.4, -.32, 6.6 + FRONT); // parked at the kerb
   for (let i = 0; i < 3; i++) cars.push({ o: car(i), x: -60 + i * 47, dir: i % 2 ? -1 : 1, v: 8 + i * 1.3 });
   const train = models.monorail; scene.add(train); let tx = -30;
   return {
@@ -50,7 +51,7 @@ export function createStreet(gfx, dressUp) {
       tx += dt * 13; if (tx > 190) tx = -150; train.position.set(tx, 11, -13.2);
       for (const c of cars) {
         c.x += c.dir * c.v * dt; if (Math.abs(c.x) > 72) c.x = -c.dir * 72;
-        c.o.position.set(c.x, .25 + Math.sin(T * 1.6 + c.v) * .04, c.dir > 0 ? 10.4 : 13.0); c.o.rotation.y = c.dir > 0 ? 0 : Math.PI;
+        c.o.position.set(c.x, .25 + Math.sin(T * 1.6 + c.v) * .04, (c.dir > 0 ? 10.4 : 13) + FRONT); c.o.rotation.y = c.dir > 0 ? 0 : Math.PI;
       }
     },
   };

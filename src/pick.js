@@ -4,8 +4,8 @@ import { GOODS, berth, RACK_AT, RACK_D, CELL_W, HALL, SHELVES, UNITS, floorsOf, 
 import { RACKS } from './sim.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-/** Rows from the front of the garage to the back, then the wall screens, three rows of racks, the units and the roof. */
-const ROWS = [1.4, -.8, -2.2, -4.1], WALL = ROWS.length, ROOF = 99, rowAt = z => ROWS.reduce((best, r, i) => Math.abs(r - z) < Math.abs(ROWS[best] - z) ? i : best, 0);
+/** Rows from the front of the forecourt to the back of the garage, then the wall screens, three rows of racks, the units and the roof. */
+const ROWS = [10.4, 7.6, 4.8, 1.4, -.8, -2.2, -4.1], WALL = ROWS.length, ROOF = 99, rowAt = z => ROWS.reduce((best, r, i) => Math.abs(r - z) < Math.abs(ROWS[best] - z) ? i : best, 0);
 const LONG = { bike: 3, van: 5.7, drone: 2.4, android: 4 };
 
 export function listItems(sim, boxes) {

@@ -64,7 +64,7 @@ export const STAGES = [
 ];
 /** What's bought one at a time: the price of each next one and the stage it needs. The save counts them under the same names. */
 export const PARTS = {
-  yard: { name: 'Dock', cost: [0, 2400, 9000], stage: [0, 1, 1], text: 'One more vehicle at a time, or a place for one of your own.' },
+  yard: { name: 'Dock', cost: [0, 2400, 9000, 14000, 20000, 27000], stage: [0, 1, 1, 2, 2, 2], text: 'One more vehicle at a time, or a place for one of your own.' },
   pads: { name: 'Drone pad', cost: [5500, 11000], stage: [1, 1], text: 'A place on the roof for one drone of your own.' },
   floors: { name: 'Office floor', cost: [3800, 14000], stage: [1, 2], text: 'Room for three units. The first comes with your office, where sales reps and a manager work.' },
   cart0: { name: 'Floor trolley', cost: [350, 1400], stage: [0, 1], text: 'Whoever is sorting or loading pushes it along. Takes six light boxes at once.' },
@@ -78,7 +78,7 @@ export const PARTS = {
 };
 /** Seconds a vehicle takes to pull in. Androids come on foot. */
 export const arriving = kind => kind === 'android' ? 11 : 4.5;
-export const YARD = 3, PADS = 2, CART = 6, TIRED = 50; // docks are numbered from the street up: three in the yard, then the pads. A trolley holds six boxes. Wear at which a drone gets a service
+export const YARD = 6, PADS = 2, WAIT = 3, CART = 6, TIRED = 50; // docks are numbered: six in the yard, then the pads. WAIT: spaces on the street for your own vehicles while a hired one is at their dock. A trolley holds six boxes. Wear at which a drone gets a service
 export const OFFICE = 2; // the room that comes with the Shopfront and can't be swapped
 export const ROOMS = {
   office: { name: 'Your office', cost: 0, text: 'Where you, sales and management work.' },
@@ -166,6 +166,10 @@ export class Sim {
       for (const o of [...s.packages, ...s.contracts]) { set(o, 'due', 'secs', 'eta'); late(o, 'due'); } for (const r of s.rules || []) if (r?.at > CLOSE - 4) r.at = CLOSE - 4;
       s.pace = DAY;
     }
+    if (s.docks.length === 5) { // the yard used to hold three, so the pads were numbers 3 and 4
+      const up = YARD - 3, on = n => n > 2 ? n + up : n; for (const l of [s.docks, s.plans || [], s.rules || []]) if (l.length > 3) l.splice(3, 0, ...Array(up).fill(null));
+      for (const p of s.packages) { if (p.dock !== undefined) p.dock = on(p.dock); if (p.where === 'dock') p.n = on(p.n); } for (const f of s.fleet) if (f.bay != null) f.bay = on(f.bay);
+    }
     const fresh = newSave(), { stage } = s; while (s.docks.length < YARD + PADS) s.docks.push(null);
     s.yard ??= stage + 1; s.floors ??= stage; s.pads ??= stage > 1 ? 2 : 0; s.droid ??= stage > 1 ? 1 : 0; s.cart0 ??= 0; s.cart1 ??= 0; for (const k in PARTS) if (PARTS[k].gear) s[k] ??= 1; // docks, pads and office floors used to come with each stage
     for (const f of s.fleet) { f.wear ??= 0; f.fix = null; } for (const r of s.rules) if (r?.call === 'drone') r.call = null;
@@ -245,7 +249,7 @@ export class Sim {
   }
   /** Someone is at the automation desk. atDesk is false while you're still on your way to it. */
   get running() { return this.room('dispatch') > 0 && (this.onShift && this.crew('operator').length > 0 || (this.duty === 'operator' && this.s.atDesk !== false)); }
-  /** One dock's automation. on: give each vehicle there the standing order { what, zones, top }. call: null, 'best' or a kind to hire. full, late, empty and at (an hour) are the reasons to send. */
+  /** One dock's automation. on: give each vehicle there the standing order { what, zones, top }. call: null, 'best', 'spare' (the best one, but only while none of your own is in) or a kind to hire. full, late, empty and at (an hour) are the reasons to send. */
   rule(n) { return this.s.rules[n] ||= { on: false, what: 'all', zones: this.zones, top: null, call: null, full: true, late: true, empty: false, at: null }; }
   crew(role) { return this.s.crew.filter(m => m.role === role); }
   /** Combined level of everyone in a job. */
@@ -505,16 +509,25 @@ export class Sim {
   call(kind, order, dock) {
     if (this.cantCall(kind)) return -1;
     const s = this.s, open = this.berths(kind).filter(i => !s.docks[i]), n = dock ?? open.find(i => !this.home(i)) ?? open[0]; if (!open.includes(n)) return -1;
+    if (s.plans[n]) { this.unplan(n); s.plans[n] = null; }
     s.docks[n] = { id: s.nextId++, kind, state: 'arriving', t: this.opens + arriving(kind), owned: false, fleet: null, driver: null, order: order ? { top: null, ...order } : null, skip: [], mine: !!order };
     this.fill(n); if (!this.far(s.docks[n])) this.emit('arrive', { n, kind });
     return n;
   }
-  /** Your vehicles wait at their own dock and come back to it when a run is over, never before. */
+  /** Your vehicle that's back while a hired one is still at its dock. */
+  waiter(n) { const f = this.home(n), v = this.s.docks[n]; return f && !f.busy && v && v.fleet !== f.id ? f : null; }
+  /** A dock of yours can take a hired vehicle while its own is out for another hour or more, as long as there's a space on the street for every one of yours that could have to wait. Not at night: the hired one would only come at 6am. */
+  lends(n) { const f = this.home(n); return !!f?.busy && !this.shut && this.backIn(f) > HOUR && this.s.fleet.filter(g => g.bay !== null && this.s.docks[g.bay] && this.s.docks[g.bay].fleet !== g.id).length < WAIT; }
+  /** Your vehicles wait at their own dock and come back to it when a run is over, never before. With a hired one still there they park on the street first. */
   comeHome() {
     const s = this.s;
+    for (const f of s.fleet) if (!f.busy && f.bay !== null && this.waiter(f.bay) && f.wait === undefined) {
+      const k = [...Array(WAIT).keys()].find(k => !s.fleet.some(g => g.wait === k)); if (k !== undefined) { f.wait = k; this.emit('park', { id: f.id }); }
+    }
     for (const f of s.fleet) if (!f.busy && f.bay !== null && !s.docks[f.bay]) {
+      if (f.wait !== undefined && s.docks.some(v => v?.owned && v.state === 'arriving')) continue; // off the street one at a time, so they don't meet in the air
       s.docks[f.bay] = { id: s.nextId++, kind: f.kind, state: 'arriving', t: arriving(f.kind), owned: true, fleet: f.id, driver: this.driverOf(f, f.bay), order: this.slot(f.bay)?.order || null, skip: this.slot(f.bay)?.skip || [], mine: !!this.slot(f.bay)?.order };
-      s.plans[f.bay] = null; this.emit('arrive', { n: f.bay, kind: f.kind });
+      s.plans[f.bay] = null; this.emit('arrive', { n: f.bay, kind: f.kind, from: f.wait }); delete f.wait;
     }
     s.docks.forEach((v, n) => { if (v?.owned) { const f = s.fleet.find(f => f.id === v.fleet); if (f) v.driver = this.driverOf(f, n); } });
   }
@@ -536,8 +549,9 @@ export class Sim {
   meant(n) { return this.s.packages.filter(p => p.dock === n && p.where !== 'trip' && !p.off); }
   /** Boxes still to come aboard, or to come off. */
   rest(n) { return this.s.packages.filter(p => p.dock === n && p.where !== 'dock' && p.where !== 'trip' || p.where === 'dock' && p.n === n && p.off); }
-  /** Give the vehicle what its order asks for. later: only what turned up since and is at hand. New boxes on the floor count while it stands at the dock, unless it has a rush box to get away with and wasn't told to fill up. */
+  /** Give the vehicle what its order asks for. later: only what turned up since and is at hand. New boxes on the floor count while it stands at the dock, unless it has a rush box to get away with and wasn't told to fill up. A hired one that's keeping yours from its dock gets nothing more. */
   fill(n, later) {
+    if (later && this.waiter(n) && !this.s.docks[n].mine) return;
     const v = this.slot(n); if (!v?.order || this.unfit(n)) return; const here = !!this.s.docks[n] && (v.order.top === 'full' || !this.meant(n).some(p => this.hurried(p)));
     for (const p of this.takes(v.kind, v.order, n)) if (!later || !this.stage.store || p.where === 'store' || p.where === 'bay' || this.hurried(p) || p.where === 'floor' && !p.job && (here || this.cellFor(p) === undefined)) p.dock = n;
   }
@@ -581,6 +595,7 @@ export class Sim {
   /** The desk's reason to send this vehicle now, by the dock's rules, or null. */
   reason(n) {
     if (!this.running || this.cantSend(n)) return null; const r = this.rule(n), why = this.waiting(n);
+    if (this.waiter(n) && !this.s.docks[n].mine && !this.rest(n).length) return 'home'; // your own wants its dock back
     return r.late && this.tight(n) ? 'late' : r.at !== null && Math.floor(this.hour) === r.at ? 'time' : r.full && why === 'full' ? 'full' : r.empty && why ? 'empty' : null;
   }
   /** The desk will send this one by itself, so there's no need to ask. */
@@ -774,7 +789,7 @@ export class Sim {
   sellVehicle(id) {
     const s = this.s, f = s.fleet.find(f => f.id === id), n = s.docks.findIndex(v => v?.fleet === id); if (!f || f.busy || f.fix) return false;
     if (n >= 0) { if (this.at('dock', n).length || s.packages.some(p => p.job?.to === 'dock' && p.job.n === n)) return false; const v = s.docks[n]; this.unplan(n); s.docks[n] = null; this.emit('leave', { n, id: v.id }); }
-    s.fleet.splice(s.fleet.indexOf(f), 1); this.pay(CARRIERS[f.kind].price / 2, 'vehicle'); return true;
+    if (f.wait !== undefined) this.emit('unpark', { id }); s.fleet.splice(s.fleet.indexOf(f), 1); this.pay(CARRIERS[f.kind].price / 2, 'vehicle'); return true;
   }
   /** Seconds until a vehicle of yours is back from its run, or 0. */
   /** Where a vehicle on the road is, in km from home. next: the zone it's heading for, undefined on the way home. there: it's already in that zone. from: where it was last, k: how much of the way from there is done. way: the stops it still has to make, then home. */
@@ -807,7 +822,8 @@ export class Sim {
   }
 
   // ------------------------------------------------------------ the crew's work
-  hurried(p) { return p.svc === 'rush'; }
+  /** Priority: a 2-hour rush, or anything that's late. */
+  hurried(p) { return p.svc === 'rush' || p.due < this.s.time; }
   /** Next box for someone, claimed for them. at: the floor they're on, so they finish there before taking the lift. rush keeps to boxes that can't wait. */
   chore(who, role = 'loader', rush = false, at = 0) {
     if (who !== 'you' && !this.onShift) return null;
@@ -889,6 +905,8 @@ export class Sim {
     const each = o => o.pay / o.items.length, o = s.offers.filter(o => !o.shady && !this.blocked(o) && (o.svc !== 'rush' || this.handyDock)).sort((a, b) => each(b) - each(a))[0];
     if (o) { this.accept(o.id); this.emit('signed', { client: o.client }); this.learn(m.id, .06); }
   }
+  /** None of your own vehicles is there to take a load: they're all out for delivery, or a drone needs a service. */
+  get allOut() { return this.s.fleet.every(f => f.busy || this.unfit(f.bay)); }
   /** The automation desk works through the docks you set up. */
   automate(dt, turn) {
     const s = this.s, on = this.running; if (on !== !!s.auto) { s.auto = on; this.emit('auto', { on, turn }); }
@@ -902,11 +920,16 @@ export class Sim {
         if (r.on && r.call && !v.mine && !this.meant(n).length && !this.at('dock', n).length) this.dismiss(n); // what it was called for has gone
         return;
       }
+      if (r.on && r.call && (!this.home(n) || this.lends(n) && (!s.plans[n]?.set || s.plans[n].desk)) && (r.call !== 'spare' || this.allOut) && this.summon(n, o, r.call)) return did();
       if (r.on && this.home(n) && !s.plans[n]?.set) { this.order(n, o); s.plans[n].desk = true; } // picked and waiting for when it's back
-      if (!r.on || !r.call || this.home(n)) return;
-      const list = this.pool(o, n), due = Math.min(...list.map(p => p.due)) - s.time; if (!list.length || volume(list) < 8 && due > 6 * HOUR) return;
-      const a = this.advise(o, n, k => r.call === 'best' || k === r.call); if (a && this.call(a.kind, o, n) >= 0) { s.docks[n].mine = false; did(); }
     });
+  }
+  /** Hire a vehicle for a dock by its rule, if enough is waiting or something is due soon. */
+  summon(n, o, kind) {
+    const list = this.pool(o, n), due = Math.min(...list.map(p => p.due)) - this.s.time; if (!list.length || volume(list) < 8 && due > 6 * HOUR) return false;
+    if (this.s.plans[n]) { this.unplan(n); this.s.plans[n] = null; } // what it had picked for your own goes with this one
+    const a = this.advise(o, n, k => ['best', 'spare', k].includes(kind)); if (!a || this.call(a.kind, o, n) < 0) return false;
+    this.s.docks[n].mine = false; return true;
   }
 
 

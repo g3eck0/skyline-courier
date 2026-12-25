@@ -1,5 +1,5 @@
 // A* on a 0.2 m grid round whatever is standing on the floor.
-const X0 = -6.8, Z0 = -4.8, W = 82, H = 39, C = .2;
+const X0 = -6.8, Z0 = -4.8, W = 82, H = 81, C = .2;
 const cx = x => Math.round((x - X0) / C), cz = z => Math.round((z - Z0) / C);
 
 const near2 = (o, x, z) => { const c = Math.cos(o.yaw || 0), s = Math.sin(o.yaw || 0), dx = x - o.x, dz = z - o.z; return Math.hypot(Math.max(0, Math.abs(c * dx - s * dz) - o.hx), Math.max(0, Math.abs(s * dx + c * dz) - o.hz)); };
@@ -15,12 +15,13 @@ export function findPath(from, to, solids, r) {
   const near = p => { let best = null, bd = 9; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const x = cx(p.x) + i, z = cz(p.z) + j, d = Math.hypot(X0 + x * C - p.x, Z0 + z * C - p.z); if (d < bd && free(x, z)) { bd = d; best = [x, z]; } } return best; };
   const s = near(from), g = near(to);
   if (!s || !g) return null;
-  const id = (x, z) => z * W + x, goal = id(...g), cost = new Float32Array(W * H).fill(1e9), prev = new Int32Array(W * H).fill(-1), open = [[0, ...s]], ok = new Map();
+  const id = (x, z) => z * W + x, goal = id(...g), cost = new Float64Array(W * H).fill(1e9), prev = new Int32Array(W * H).fill(-1), open = [[0, ...s]], ok = new Map(), done = new Set(); // cost in full precision: rounded, an equal way round looks shorter and is searched again and again
   cost[id(...s)] = 0;
   while (open.length) {
     let k = 0;
     for (let i = 1; i < open.length; i++) if (open[i][0] < open[k][0]) k = i;
     const [, x, z] = open.splice(k, 1)[0], me = id(x, z);
+    if (done.has(me)) continue; done.add(me);
     if (me === goal) {
       const pts = [to];
       for (let i = goal; i >= 0; i = prev[i]) pts.push({ x: X0 + (i % W) * C, z: Z0 + Math.floor(i / W) * C });
@@ -45,7 +46,7 @@ export function findPath(from, to, solids, r) {
 // ------------------------------------------------------------------ with a lifter: a long shape that turns, so position and heading are planned together
 /** Shape ahead of the person: the machine from its handle to the clamp, then the load, which travels at head height and passes over low things. */
 export const RIG = { near: .40, far: 1.065, low: .70, carry: 1.42, half: { dolly: .31, grav: .40 } };
-const N = 16, TURN = 2 * Math.PI / N, GAP = .03, Z1 = -4.7, H2 = 44, bend = a => Math.atan2(Math.sin(a), Math.cos(a));
+const N = 16, TURN = 2 * Math.PI / N, GAP = .03, Z1 = -4.7, H2 = 86, bend = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Does a rectangle (centre x z, half width, half length, heading) touch a solid? Separating axes. */
 function touches(x, z, hx, hz, yaw, o) {

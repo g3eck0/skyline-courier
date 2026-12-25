@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RACKS, CELLS, SIZES } from './sim.js';
-import { cellAt, deckSpot, baySpot, RACK_AT, CELL_W, RACK_D, SHELVES, GOODS, BAY, DOCK, SLOTS, LIFT, WALLS, RIGS } from './layout.js';
+import { cellAt, deckSpot, baySpot, RACK_AT, CELL_W, RACK_D, SHELVES, GOODS, BAY, DOCK, SLOTS, LIFT, WALLS, RIGS, HOME, HOMEWARD, CORNER } from './layout.js';
+import { findPath } from './nav.js';
 
 const rect = (x, z, w, d) => [x - w / 2, x + w / 2, z - d / 2, z + d / 2], hit = (a, b) => a[0] < b[1] - 1e-6 && b[0] < a[1] - 1e-6 && a[2] < b[3] - 1e-6 && b[2] < a[3] - 1e-6;
 const bay = n => [BAY.x, BAY.x + BAY.dx * 3, ...[BAY.z[n] - BAY.face[n] * BAY.dz / 2, BAY.z[n] + BAY.face[n] * BAY.dz * 1.5].sort((a, b) => a - b)];
@@ -27,4 +28,11 @@ test('boxes fit their cells, lift decks and floor bays without touching', () => 
   assert.ok(SHELVES[0] + SIZES.XL.dims[1] < SHELVES[1] && SHELVES[1] + SIZES.M.dims[1] < SHELVES[2] && SIZES.XL.dims[0] < CELL_W);
   clear([0, 1, 2, 3].map(i => ['m' + i, at(deckSpot('up', 0, 'M', i), 'M')])); clear([['l0', at(deckSpot('up', 0, 'L', 0), 'L')], ['l2', at(deckSpot('up', 0, 'L', 2), 'L')]]); clear([['l0', at(deckSpot('up', 0, 'L', 0), 'L')], ['m2', at(deckSpot('up', 0, 'M', 2), 'M')], ['m3', at(deckSpot('up', 0, 'M', 3), 'M')]]);
   clear([0, 1, 2, 3, 4, 5].map(i => ['l' + i, at(baySpot(0, 'L', i), 'L')])); clear([['xl', at(baySpot(0, 'XL', 0), 'XL')], ['l2', at(baySpot(0, 'L', 2), 'L')], ['l5', at(baySpot(0, 'L', 5), 'L')]]);
+});
+test('every dock, its floor bay and the pavement can be reached on foot, with boxes all over the place', () => {
+  const [w, , d] = SIZES.XL.dims, solids = [...WALLS, ...Object.values(GOODS).filter(g => g.x !== undefined).map(g => ({ x: g.x, z: GOODS.z, hx: GOODS.w / 2, hz: GOODS.d / 2 })), ...SLOTS.map(p => ({ ...p, hx: w / 2, hz: d / 2 })), ...DOCK.z.flatMap((_, n) => [0, 1, 2, 3, 4, 5].map(i => ({ ...baySpot(n, 'M', i), hx: .25, hz: .25 })))];
+  for (const r of [.27, .37]) for (const from of [HOME, { x: 6.6, z: -1.9 }, { x: -6.2, z: 10 }]) {
+    for (const [n, z] of DOCK.z.entries()) { assert.ok(findPath(from, { x: 7, z }, solids, r), `dock ${n}`); const b = baySpot(n, 'M', 4); assert.ok(findPath(from, { x: b.x, z: b.z + BAY.face[n] * .8 }, solids, r), `bay ${n}`); }
+    for (const c of CORNER) assert.ok(findPath(from, { x: c.x, z: HOMEWARD.edge }, solids, r));
+  }
 });

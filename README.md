@@ -17,7 +17,7 @@ Everything is in one self-contained file, `index.html`, which also opens straigh
 3. **Lift down.** Once a vehicle has an order, loaders pick its boxes from the racks and send them down.
 4. **Vehicle.** Loaders carry them aboard, or put them on the floor bay in front of the dock until a vehicle is there. Leftovers go back up only if the next order doesn't want them.
 
-Whatever the job, the crew takes the box that is due soonest first. There are shortcuts. A box that a waiting vehicle has asked for skips sorting and the racks, and so does one that finds the racks full. Priority (2-hour rush) boxes never go to the racks: one with no vehicle yet waits on a dock's floor bay, at an empty dock if there is one. The Garage has no racks, so everything goes straight from the floor. Drones land on the roof, so a loader takes their boxes up from the rack floor.
+Whatever the job, the crew takes the box that is due soonest first. There are shortcuts. A box that a waiting vehicle has asked for skips sorting and the racks, and so does one that finds the racks full. Priority boxes, which are 2-hour rushes and anything that's late, never go to the racks: one with no vehicle yet waits on a dock's floor bay, at an empty dock if there is one. The Garage has no racks, so everything goes straight from the floor. Drones land on the roof, so a loader takes their boxes up from the rack floor.
 
 ### Goods lifts
 
@@ -55,7 +55,8 @@ Two parcels can be carried by hand, one on top of the other. Trolleys take six l
 - An order says what to load (rush only, due today, or everything) and for which zones. The player picks the load first, then compares vehicles. Load until full takes what was picked first, then any box that comes in, and is there for a dock's automation too.
 - The Map button shows the city street by street and where every vehicle on the road is, its stops still to make, and what time it's back.
 - Bikes and vans can be hired from the start, androids once the agency is bought. Drones can only be bought, and need servicing by a mechanic from the workshop. Your own carry the company's name, hired ones the hire firm's.
-- The automation desk gives each dock a standing order and sends vehicles by rule: when full, before a box would be late, when nothing is left to load, or at a set time.
+- The yard has six docks, the last three from the Depot on. One always stays free for hired vehicles.
+- The automation desk gives each dock a standing order and sends vehicles by rule: when full, before a box would be late, when nothing is left to load, or at a set time. It can hire for a dock that's free: always, or only while all your own vehicles are out. A dock where one of yours lives is lent to a hired vehicle when yours is out for another hour or more. If yours is back first, it waits in one of three spaces on the street.
 
 ### Growing
 

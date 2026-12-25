@@ -407,17 +407,23 @@ def between(x0, x1):
     return [(a[i], a[i + 1]) for i in range(0, len(a), 2)]
 
 
+# how far the forecourt, with docks 4 to 6, reaches beyond the front of the building. The street begins after it. Must match FRONT in src/layout.js
+FRONT = 8.4
+MASTS = (-7.1, -5.4), (-7.1, -9.4), (7.5, -6.4), (7.5, -9.2)
+DOCKS = (.6, 3.4, -2.2, -5.0, -7.8, -10.6)
+
+
 def base():
     m = Mesh()
-    m.box(0, 1, -.2, 14, 8, .2, 'floor', 0)
-    m.box(10.9, 1, -.2, 7.8, 8.4, .195, 'asphalt', .02)          # dock apron
-    m.box(4, -4.1, -.2, 40, 2.2, .16, 'wall', .03)                # pavement
+    m.box(0, 1 - FRONT / 2, -.2, 14, 8 + FRONT, .2, 'floor', 0)
+    m.box(10.9, 1 - FRONT / 2, -.2, 7.8, 8.4 + FRONT, .195, 'asphalt', .02)          # dock apron
+    m.box(4, -4.1 - FRONT, -.2, 40, 2.2, .16, 'wall', .03)                # pavement
     for k in range(16):
-        m.box(-15 + k * 2.5, -4.1, -.05, .03, 2.2, .012, 'wall_dark', 0)
-    m.box(4, -5.28, -.2, 40, .18, .19, 'plate_dark', .03)          # kerb
-    m.loft([[(x, y, -.16) for x, y in ((-26, -24), (34, -24), (34, 14), (-26, 14))], [(x, y, -.15) for x, y in ((-26, -24), (34, -24), (34, 14), (-26, 14))]], 'wet')
+        m.box(-15 + k * 2.5, -4.1 - FRONT, -.05, .03, 2.2, .012, 'wall_dark', 0)
+    m.box(4, -5.28 - FRONT, -.2, 40, .18, .19, 'plate_dark', .03)          # kerb
+    m.loft([[(x, y, -.16) for x, y in ((-26, -32), (34, -32), (34, 14), (-26, 14))], [(x, y, -.15) for x, y in ((-26, -32), (34, -32), (34, 14), (-26, 14))]], 'wet')
     for k in range(9):
-        m.box(-22 + k * 6, -11, -.149, 2.6, .16, .004, 'paint_line', 0)
+        m.box(-22 + k * 6, -11 - FRONT, -.149, 2.6, .16, .004, 'paint_line', 0)
     for z, c in ((1.95, 'band_c'), (2.02, 'band_d'), (2.09, 'band_e')):
         m.box(-.82, 4.992, z, 12.16, .012, .05, c, 0)
     for y in (-2.35, 4.75):
@@ -432,7 +438,7 @@ def base():
     # floor paint: drop zone, walkway, docks
     for a in ((-6.75, 4.75, -1.7, 4.75), (-6.75, -2.35, -1.7, -2.35), (-6.75, -2.35, -6.75, 4.75), (-1.7, -2.35, -1.7, 4.75)):
         m.box((a[0] + a[2]) / 2, (a[1] + a[3]) / 2, 0, abs(a[2] - a[0]) + .1, abs(a[3] - a[1]) + .1, .004, 'paint_line', 0)
-    for y in (.6, 3.4, -2.2):
+    for y in DOCKS:
         for s in (-1, 1):
             m.box(10.6, y + s * 1.25, -.004, 6, .09, .004, 'paint_line', 0)
         m.box(7.25, y, -.004, .22, 2.1, .006, 'paint_yellow', 0)
@@ -452,6 +458,19 @@ def base():
         m.box(x, y, 0, .46, .46, 1.1, 'rust_yellow', .03)
         for k in range(3):
             m.box(x, y - .235, .15 + k * .33, .48, .012, .14, 'paint_black', 0, tilt=(0, rad(24)))
+    # forecourt: a drain where the building ends, a low wall to the alley, gate posts at the street and lamps on masts
+    m.box(0, -3.12, .0, 13.6, .14, .006, 'plate_dark', 0)
+    for k in range(34):
+        m.box(-6.7 + k * .406, -3.12, .006, .3, .05, .003, 'paint_black', 0)
+    m.box(-7.12, -7.2, 0, .24, 7.7, .8, 'wall', 0); m.box(-7.12, -7.2, .8, .34, 7.7, .07, 'plate_dark', .02); m.box(-6.99, -7.2, .62, .02, 7.4, .03, 'glow_cyan', 0)
+    m.box(0, -11.3, 0, 13.4, .1, .004, 'paint_line', 0)
+    for x in (-7.1, 7.1):
+        m.box(x, -11.35, 0, .4, .4, 1.5, 'plate_dark', .03); m.box(x, -11.35, 0, .46, .46, 1.1, 'rust_yellow', .03)
+        for k in range(3):
+            m.box(x, -11.585, .15 + k * .33, .48, .012, .14, 'paint_black', 0, tilt=(0, rad(24)))
+    for x, y in MASTS:
+        s = 1 if x < 0 else -1
+        m.cyl((x, y, 0), (x, y, 4.6), .06, 'plate_dark', 10); m.box(x + s * .55, y, 4.55, 1.3, .1, .08, 'plate_dark', .02); m.box(x + s * .85, y, 4.5, .7, .2, .05, 'glow_white', 0)
     # ceiling lights
     for x, y in ((-5.2, 3.2), (-5.2, .2), (-1.8, 3.2), (-1.8, .2), (1.7, 3.2), (1.7, .2), (5.3, 3.2), (5.3, .2)):
         m.box(x, y, 3.0, 1.7, .22, .08, 'paint_dark', .02); m.box(x, y, 2.97, 1.55, .1, .04, 'glow_white' if x < 0 else 'glow_cool', 0)
@@ -495,9 +514,9 @@ def base():
     for x in (.3, 1.7):
         m.box(x, -2.76, 0, .46, .16, .62, 'plate_dark', .03); m.box(x, -2.845, .3, .22, .02, .14, 'glow_screen', 0); m.box(x, -2.675, .5, .36, .02, .04, 'glow_cyan', 0)
     # alley to the left
-    m.box(-13.2, 3, -.15, 1.2, 24, 13, 'brick', 0)
+    m.box(-13.2, 3 - FRONT / 2, -.15, 1.2, 24 + FRONT, 13, 'brick', 0)
     for z in (4.6, 8.2, 11.8):
-        m.box(-12.55, 3, z, .2, 24, .18, 'wall_dark', .02)
+        m.box(-12.55, 3 - FRONT / 2, z, .2, 24 + FRONT, .18, 'wall_dark', .02)
     for y, z in ((-4, 2.4), (-1, 5.6), (3, 2.9), (6, 6.2), (1, 9.4)):
         m.box(-12.55, y, z, .12, 1.3, 1.5, 'plate_dark', .02); m.box(-12.5, y, z + .1, .1, 1.1, 1.3, random.choice(('glow_amber', 'glow_violet', 'glow_screen')), 0)
     m.at = Matrix.Translation((-12.2, 0, 0)) @ Matrix.Rotation(pi / 2, 4, 'Z')
@@ -531,12 +550,13 @@ def base():
     m.box(12.9, 7.75, 1.1, 1.2, .1, 2.7, 'paint_dark', .03); m.text('PORT', 12.9, 7.66, 3.45, .5, 'glow_amber', .06, True)
     # street furniture
     for x in (-9.6, 13.2):
-        m.cyl((x, -4.8, -.05), (x, -4.8, 6.2), .08, 'plate_dark', 10); m.box(x, -5.4, 6.1, .22, 1.5, .1, 'plate_dark', .02); m.box(x, -5.7, 6.05, .16, .8, .05, 'glow_cool', 0)
-        m.box(x, -4.8, 0, .34, .34, .9, 'rust_yellow', .03)
-    m.cyl((-3, -7.5, -.155), (-3, -7.5, -.14), .42, 'plate_dark', 28); m.cyl((6.6, -7.2, -.155), (6.6, -7.2, -.14), .42, 'plate_dark', 28)
+        y = -4.8 - FRONT; m.cyl((x, y, -.05), (x, y, 6.2), .08, 'plate_dark', 10); m.box(x, y - .6, 6.1, .22, 1.5, .1, 'plate_dark', .02); m.box(x, y - .9, 6.05, .16, .8, .05, 'glow_cool', 0)
+        m.box(x, y, 0, .34, .34, .9, 'rust_yellow', .03)
+    for x, y in ((-3, -7.5 - FRONT), (6.6, -7.2 - FRONT)):
+        m.cyl((x, y, -.155), (x, y, -.14), .42, 'plate_dark', 28)
     for x in (-11.8, -11.0, 18.3, 19.2):
-        m.box(x, -3.7, -.04, .7, .16, .95, 'wall', .03, rot=random.uniform(-.1, .1)); m.box(x, -3.79, .5, .7, .02, .16, 'paint_line', 0)
-    m.box(-8.6, -3.35, -.04, .55, .5, 1.0, 'corr', .04); m.box(-8.6, -3.35, .96, .6, .55, .06, 'rust_teal', .02)
+        m.box(x, -3.7 - FRONT, -.04, .7, .16, .95, 'wall', .03, rot=random.uniform(-.1, .1)); m.box(x, -3.79 - FRONT, .5, .7, .02, .16, 'paint_line', 0)
+    m.box(-8.6, -3.35 - FRONT, -.04, .55, .5, 1.0, 'corr', .04); m.box(-8.6, -3.35 - FRONT, .96, .6, .55, .06, 'rust_teal', .02)
     return open_top(m.finish('base'), (-6.98, 7.5, -3.3, 4.985), 2.5)
 
 
@@ -619,7 +639,12 @@ def dress():
     for i, (x, y, w) in enumerate(((-4, 1.6, 3.4), (.2, -1.4, 2.6), (5.6, 1.6, 2.6), (-1.0, 3.2, 2.2), (3.2, -2.2, 2.4), (-6, -1.4, 1.8))):
         m.decal(*GRIME(i), x, y, .006, w, w, 'up', 0)
     m.decal(*SIGN(2), -.75, .9, .008, 1.3, .55, 'up', 0); m.decal(*LABEL(4), 5.9, -.6, .008, .9, .9, 'up', 0); m.decal(*LABEL(4), 5.9, 2.2, .008, .9, .9, 'up', 0)
-    for k in range(9):
+    for y in (-6.4, -9.2):
+        m.decal(*LABEL(4), 6.4, y, .008, .9, .9, 'up', 0)
+    for i, (x, y, w) in enumerate(((-4.4, -5.2, 3.2), (-.6, -8.6, 3.0), (6.2, -7.6, 2.4), (-4.8, -10, 2.4), (1.2, -4.6, 2.6))):
+        m.decal(*GRIME(i), x, y, .006, w, w, 'up', 0)
+    m.decal(*SIGN(2), -2.6, -7.2, .008, 1.3, .55, 'up', 0)
+    for k in range(-11, 9):
         m.box(5.55, -2.4 + k * .8, 0, .07, .42, .004, 'paint_line', 0)
     # frame and columns
     for x, y in ((-7.1, -2.95), (7.1, -2.95)):
@@ -633,22 +658,22 @@ def dress():
     m.box(-8.35, -3.1, -.04, .8, .3, 1.35, 'rust_red', .03); m.decal(*LABEL(3), -8.35, -3.25, .9, .4, .4); m.decal(*LABEL(0), -8.35, -3.25, .4, .4, .4)
     # ---- pavement
     for k in range(58):
-        m.box(-22 + k * .9, -5.02, -.04, .5, .24, .012, 'paint_line', .004)
+        m.box(-22 + k * .9, -5.02 - FRONT, -.04, .5, .24, .012, 'paint_line', .004)
     for x in (-13.5, -6.2, 2.4, 9.6, 16.0):
-        m.box(x, -4.55, -.045, .9, .42, .012, 'paint_dark', 0)
+        m.box(x, -4.55 - FRONT, -.045, .9, .42, .012, 'paint_dark', 0)
         for k in range(8):
-            m.box(x - .38 + k * .11, -4.55, -.034, .05, .36, .012, 'plate', 0)
+            m.box(x - .38 + k * .11, -4.55 - FRONT, -.034, .05, .36, .012, 'plate', 0)
     for i, x in enumerate((-12, -4.6, 4.4, 11.5, 18.6)):
-        m.decal(*GRIME(i), x, -4.1, -.035, 2.2, 2.0, 'up', 0)
+        m.decal(*GRIME(i), x, -4.1 - FRONT, -.035, 2.2, 2.0, 'up', 0)
     for x in (8.6, 9.7, 10.8, 11.9):
-        m.cyl((x, -3.35, -.04), (x, -3.35, .72), .07, 'rust_yellow', 12); m.cyl((x, -3.35, .52), (x, -3.35, .60), .073, 'paint_black', 12); m.ball((x, -3.35, .72), .07, 'rust_yellow', 10)
-    m.cyl((-10.6, -4.5, -.04), (-10.6, -4.5, .5), .11, 'rust_red', 12); m.ball((-10.6, -4.5, .52), .13, 'rust_red', 12); m.cyl((-10.78, -4.5, .32), (-10.42, -4.5, .32), .05, 'rust_red', 10)
-    for x, y in ((-8.7, -2.75), (-9.3, -3.0), (-9.0, -2.4), (19.6, -3.0), (20.1, -2.7)):
+        y = -3.45 - FRONT; m.cyl((x, y, -.04), (x, y, .72), .07, 'rust_yellow', 12); m.cyl((x, y, .52), (x, y, .60), .073, 'paint_black', 12); m.ball((x, y, .72), .07, 'rust_yellow', 10)
+    y = -4.5 - FRONT; m.cyl((-10.6, y, -.04), (-10.6, y, .5), .11, 'rust_red', 12); m.ball((-10.6, y, .52), .13, 'rust_red', 12); m.cyl((-10.78, y, .32), (-10.42, y, .32), .05, 'rust_red', 10)
+    for x, y in ((-8.7, -2.75), (-9.3, -3.0), (-9.0, -2.4), (19.6, -3.4 - FRONT), (20.1, -3.3 - FRONT)):
         bag(m, x, y, -.05, r.uniform(.5, .75), r)
     for _ in range(46):  # litter
         x, y = r.uniform(-15, 22), r.choice((r.uniform(-5.1, -3.2), r.uniform(-6.3, -5.5)))
-        m.box(x, y, -.035 if y > -5.2 else -.148, r.uniform(.05, .16), r.uniform(.04, .12), .012, r.choice(('card', 'paint_white', 'paint_accent', 'rust_teal')), 0, rot=r.uniform(0, 3))
-    m.at = Matrix.Translation((-13.9 + 3.2, -3.5, -.04))  # newspaper and noodle-cup machines
+        m.box(x, y - FRONT, -.035 if y > -5.2 else -.148, r.uniform(.05, .16), r.uniform(.04, .12), .012, r.choice(('card', 'paint_white', 'paint_accent', 'rust_teal')), 0, rot=r.uniform(0, 3))
+    m.at = Matrix.Translation((-13.9 + 3.2, -3.5 - FRONT, -.04))  # newspaper and noodle-cup machines
     for k, c in enumerate(('rust_teal', 'rust_red', 'rust_yellow')):
         m.box(-1.9 + k * .62, 0, 0, .55, .45, 1.15, c, .03); m.box(-1.9 + k * .62, -.23, .55, .42, .02, .42, 'paint_glass', 0); m.decal(*LABEL(k), -1.9 + k * .62, -.24, .32, .26, .26)
     m.at = Matrix()
@@ -697,11 +722,13 @@ def dress():
     for k in range(3):
         m.box(20.9, 5.0 + k * .02, -.1 + k * .36, .6, .45, .34, r.choice(('rust_red', 'rust_teal')), .02)
     # traffic cones, dock kit
-    for x, y in ((14.3, -3.5), (14.3, 4.7), (7.6, -3.0)):
+    for x, y in ((14.3, -3.5 - FRONT), (14.3, 4.7), (7.6, -3.0)):
         m.box(x, y, -.004, .34, .34, .03, 'paint_black', .01); m.cyl((x, y, .02), (x, y, .52), .13, 'cloth_trim', 14, .025); m.cyl((x, y, .24), (x, y, .33), .086, 'paint_white', 14, .064)
-    for y in (2.0, 4.8, -.8):
-        m.box(7.5, y, 0, .12, .5, .34, 'paint_black', .03); m.decal(*LABEL(4), 11.6, y - 1.4, .004, .8, .8, 'up', 0)
-    for i, (x, y) in enumerate(((9.5, .8), (11.8, 3.4), (9.2, -2.0), (13, -.2))):
+    for y in (2.0, 4.8, -.8, -6.4, -9.2):
+        m.box(7.5, y, 0, .12, .5, .34, 'paint_black', .03)
+    for y in DOCKS:
+        m.decal(*LABEL(4), 11.6, y, .004, .8, .8, 'up', 0)
+    for i, (x, y) in enumerate(((9.5, .8), (11.8, 3.4), (9.2, -2.0), (13, -.2), (9.6, -5.4), (12.4, -7.6), (9.3, -9.8))):
         m.decal(*GRIME(i), x, y, .003, 2.8, 2.4, 'up', 0)
     return open_top(m.finish('dress'), (-6.98, 7.5, -3.3, 4.985), 2.5)
 
@@ -1128,7 +1155,7 @@ def goods():
         m.box(0, 5.09, -1.92 + k * .148, 1.48, .035, .14, 'shutter', .012)
     m.box(0, 5.07, -1.92, 1.48, .05, .06, 'rust_yellow', .01)
     m.finish('goods_shutter')
-    for n, (y, face) in enumerate(((.6, 1), (4.5, -1), (-2.6, 1))):  # a floor bay before each dock; y is the middle of its back row, face the way out
+    for n, (y, face) in enumerate(((.6, 1), (4.5, -1), (-2.6, 1), (-3.65, -1), (-7.65, 1), (-8.45, -1))):  # a floor bay before each dock; y is the middle of its back row, face the way out
         m = Mesh(); x0, x1, a, b = 2.95, 5.2, y - face * .35, y + face * 1.05; lo, hi = min(a, b), max(a, b)
         for q in (lo, hi):
             m.box((x0 + x1) / 2, q, .001, x1 - x0 + .06, .06, .004, 'paint_yellow', 0)
@@ -1661,8 +1688,9 @@ if 'nobake' not in FLAGS:
     q = 'quick' in FLAGS
     sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); scene.collection.objects.link(sun)
     sun.data.energy, sun.data.color, sun.data.angle = 7.5, (1, .93, .80), rad(1.2); sun.rotation_euler = Vector((.30, .80, -.50)).to_track_quat('-Z', 'Y').to_euler()
-    lamps = [((16.6, 6.6, 2.3), 110, (1, .74, .46), .3), ((-9.6, -5.7, 5.8), 130, (.72, .87, 1), .2), ((13.2, -5.7, 5.8), 130, (.72, .87, 1), .2), ((10.5, 6.9, 3.4), 50, (.45, .8, 1), .1), ((-10.5, .2, 7.5), 40, (.5, .65, 1), .2), ((-10.2, 3.5, 3.4), 40, (1, .55, .28), .1)]
+    lamps = [((16.6, 6.6, 2.3), 110, (1, .74, .46), .3), ((-9.6, -5.7 - FRONT, 5.8), 130, (.72, .87, 1), .2), ((13.2, -5.7 - FRONT, 5.8), 130, (.72, .87, 1), .2), ((10.5, 6.9, 3.4), 50, (.45, .8, 1), .1), ((-10.5, .2, 7.5), 40, (.5, .65, 1), .2), ((-10.2, 3.5, 3.4), 40, (1, .55, .28), .1)]
     lamps += [((x, y, 2.85), 19, (.88, .94, 1), .12) for x in (-5.2, -1.8, 1.7, 5.3) for y in (.2, 3.2)]
+    lamps += [((x + (.85 if x < 0 else -.85), y, 4.35), 60, (.86, .93, 1), .15) for x, y in MASTS]
     for g in ([b], [small], upper):
         unwrap(g)
     tint = [(.85, .93, 1), (.6, .74, 1), (1, .84, .68), (.88, .94, 1), (.55, .85, 1), (1, .88, .74)]
