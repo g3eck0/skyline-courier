@@ -464,10 +464,9 @@ test('the map follows a vehicle from home past its stops and back, also when it 
   t.t = a.at; near(sim.where(t), a); assert.equal(sim.where(t).next, b.d); t.t = b.at; near(sim.where(t), b); assert.equal(sim.where(t).next, undefined); t.t = t.secs; near(sim.where(t), { x: 0, y: 0 });
   t.t = 0; delete t.stops; assert.deepEqual(sim.where(t).way.map(w => w.d).sort(), ['stacks', 'strip', undefined]); // a trip from an older save
 });
-test('on the map every place can be reached through the streets, blocks don\'t fold over and each zone holds its own addresses', () => {
+test('on the map every place can be reached through the streets, blocks don\'t fold over and each zone hangs together', () => {
   const city = createCity(), area = l => l.reduce((n, p, i) => { const q = l[(i + 1) % l.length]; return n + p.x * q.y - q.x * p.y; }, 0) / 2, places = DISTRICTS.flatMap(d => [-.55, 0, .55].map(k => ({ x: d.x + k, y: d.y - k }))), streets = new Set(city.corners);
   assert.ok(city.blocks.every(b => area(b.edge) > 40), 'folded');
   for (const p of places) { const w = city.way({ x: 0, y: 0 }, p); assert.ok(w.length > 2 && w.slice(1, -1).every(q => streets.has(q)), 'off the street'); assert.deepEqual(w.at(-1), city.spot(p)); assert.deepEqual(city.rest(w, 0)[0], { x: w[0].x, y: w[0].y }); const end = city.rest(w, 1)[0]; assert.ok(Math.hypot(end.x - w.at(-1).x, end.y - w.at(-1).y) < .01); }
-  const inside = (p, l) => l.reduce((n, a, i) => { const b = l[(i + 1) % l.length]; return (a.y > p.y) !== (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y) ? !n : n; }, false);
-  for (const d of DISTRICTS) for (const [x, y] of [[-.55, -.55], [.55, -.55], [.55, .55], [-.55, .55], [0, 0]]) assert.ok(inside({ x: 170 + (d.x + x) * 42, y: 200 - (d.y + y) * 42 }, city.zones[d.id]), `${d.id} ${x} ${y}`);
+  for (const d of DISTRICTS) { const mine = city.blocks.filter(b => b.zone === d.id), seen = [mine[0]]; for (const b of seen) for (const o of mine) if (!seen.includes(o) && o.edge.some(p => b.edge.includes(p))) seen.push(o); assert.equal(seen.length, mine.length, d.id); }
 });

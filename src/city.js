@@ -1,4 +1,4 @@
-// The city as the map shows it: straight roads with blocks of buildings between them, zones that wind across them, and the way through the streets from one place to another.
+// The city as the map shows it: straight roads with blocks of buildings between them, zones that wind their way along those, and the way through the streets from one place to another.
 import { DISTRICTS } from './sim.js';
 
 export const WIDE = 325, HIGH = 330;
@@ -24,20 +24,13 @@ export function createCity() {
   const next = corners.map(() => []); for (const [a, b, slow] of roads) { const l = far(corners[a], corners[b]) * slow; next[a].push([b, l]); next[b].push([a, l]); }
   for (const b of blocks) {
     const m = { x: 0, y: 0 }; for (const p of b.edge) { m.x += p.x / b.edge.length; m.y += p.y / b.edge.length; }
-    b.homes = [];
+    const w = { x: m.x + 17 * Math.sin(m.y / 19) + 9 * Math.sin(m.y / 41 + 2), y: m.y + 17 * Math.sin(m.x / 21 + 1) + 9 * Math.sin(m.x / 47) }; // so zones aren't plain rectangles
+    b.zone = DISTRICTS.reduce((p, d) => far({ x: X(d.x), y: Y(d.y) }, w) < far({ x: X(p.x), y: Y(p.y) }, w) ? d : p).id; b.homes = [];
     if (!b.quads.length) b.homes.push(b.edge.map(p => mix(m, p, .5)));
     else if (r() > .06) for (const [p, q, s, t] of b.quads) { // the rest are squares with nothing on them
       const on = (u, v) => mix(mix(p, q, u), mix(t, s, u), v), cuts = n => [0, ...[...Array(n - 1).keys()].map(i => (i + 1 + (r() - .5) * .5) / n), 1].map(k => .17 + k * .66), us = cuts(1 + Math.floor(r() * 3)), vs = cuts(1 + Math.floor(r() * 2.6));
       for (let i = 1; i < us.length; i++) for (let j = 1; j < vs.length; j++) if (r() > .1) { const g = .025, [u0, u1, v0, v1] = [us[i - 1] + g, us[i] - g, vs[j - 1] + g, vs[j] - g]; b.homes.push(r() < .25 ? [on(u0, v0), on(u1, v0), on(u1, (v0 + v1) / 2), on((u0 + u1) / 2, (v0 + v1) / 2), on((u0 + u1) / 2, v1), on(u0, v1)] : [on(u0, v0), on(u1, v0), on(u1, v1), on(u0, v1)]); }
     }
-  }
-
-  // zones: whoever's centre is nearest, then everything bent the same way, so borders wind but still fit each other
-  const bend = p => ({ x: p.x + 12 * Math.sin(p.y / 21) + 9 * Math.sin(p.y / 43 + 2), y: p.y + 12 * Math.sin(p.x / 23 + 1) + 9 * Math.sin(p.x / 47) }), zones = {};
-  for (const d of DISTRICTS) {
-    let l = [{ x: -60, y: -60 }, { x: WIDE + 60, y: -60 }, { x: WIDE + 60, y: HIGH + 60 }, { x: -60, y: HIGH + 60 }]; const c = { x: X(d.x), y: Y(d.y) };
-    for (const e of DISTRICTS) if (e !== d) { const o = { x: X(e.x), y: Y(e.y) }, over = p => (far(p, c) ** 2 - far(p, o) ** 2); l = l.flatMap((p, i) => { const q = l[(i + 1) % l.length], a = over(p), b = over(q); return [...(a <= 0 ? [p] : []), ...(a * b < 0 ? [mix(p, q, a / (a - b))] : [])]; }); }
-    zones[d.id] = l.flatMap((p, i) => { const q = l[(i + 1) % l.length], n = Math.ceil(far(p, q) / 5); return [...Array(n).keys()].map(k => bend(mix(p, q, k / n))); });
   }
 
   const memo = new Map(), keep = (key, make) => { if (!memo.has(key)) { if (memo.size > 600) memo.clear(); memo.set(key, make()); } return memo.get(key); };
@@ -65,11 +58,9 @@ export function createCity() {
   /** The drawing itself, with the zones you don't serve yet left dim. */
   function art(open) {
     const main = roads.filter(q => q[2] < 1).map(([a, b]) => `M${corners[a].x.toFixed(1)} ${corners[a].y.toFixed(1)}L${corners[b].x.toFixed(1)} ${corners[b].y.toFixed(1)}`).join('');
-    const homes = blocks.flatMap(b => b.homes), cut = d => `<clipPath id="${d.id}"><path d="${shape(zones[d.id])}"/></clipPath>`;
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDE} ${HIGH}"><defs>${DISTRICTS.map(cut).join('')}<g id="city"><path fill-opacity=".28" d="${blocks.map(b => shape(b.edge)).join('')}"/>${[.3, .45, .62].map((o, i) => `<path fill-opacity="${o}" d="${homes.filter((_, n) => n * 7 % 3 === i).map(shape).join('')}"/>`).join('')}</g></defs><path fill="#0d1829" d="M0 0h${WIDE}v${HIGH}H0z"/>`
-      + DISTRICTS.map(d => `<use href="#city" fill="${d.color}" opacity="${open.includes(d.id) ? 1 : .4}" clip-path="url(#${d.id})"/>`).join('')
-      + `<g fill="none" stroke-linejoin="round" stroke-linecap="round"><path stroke="#0d1829" stroke-width="4" d="${blocks.map(b => shape(b.edge)).join('')}"/><path stroke="#0d1829" stroke-width="7" d="${main}"/><path stroke="#2b4059" stroke-width="1.2" d="${main}"/></g>`
-      + DISTRICTS.map(d => `<path fill="none" stroke="${d.color}" stroke-width="3.4" opacity="${open.includes(d.id) ? 1 : .4}" clip-path="url(#${d.id})" d="${shape(zones[d.id])}"/>`).join('') + '</svg>';
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDE} ${HIGH}"><path fill="#0d1829" d="M0 0h${WIDE}v${HIGH}H0z"/>` + DISTRICTS.map(d => {
+      const mine = blocks.filter(b => b.zone === d.id), homes = mine.flatMap(b => b.homes); return `<g fill="${d.color}" opacity="${open.includes(d.id) ? 1 : .4}"><path fill-opacity=".28" d="${mine.map(b => shape(b.edge)).join('')}"/>${[.3, .45, .62].map((o, i) => `<path fill-opacity="${o}" d="${homes.filter((_, n) => n * 7 % 3 === i).map(shape).join('')}"/>`).join('')}</g>`;
+    }).join('') + `<g fill="none" stroke-linejoin="round" stroke-linecap="round"><path stroke="#0d1829" stroke-width="4" d="${blocks.map(b => shape(b.edge)).join('')}"/><path stroke="#0d1829" stroke-width="7" d="${main}"/><path stroke="#2b4059" stroke-width="1.2" d="${main}"/></g></svg>`;
   }
-  return { spot, way, rest, art, blocks, corners, zones };
+  return { spot, way, rest, art, blocks, corners };
 }
