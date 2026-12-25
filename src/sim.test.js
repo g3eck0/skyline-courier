@@ -51,9 +51,9 @@ test('standard shipping is the most common job, has three days and pays least', 
 
 test('two loads can be on their way to a goods lift, and places on it go to whoever brings theirs first', () => {
   const sim = depot(), s = sim.s; s.packages.length = 0; for (const v of s.docks.keys()) s.docks[v] = null; sim.hold = () => false; at(sim, 10);
-  s.docks[0] = { id: 1, kind: 'van', state: 'ready', order: null, skip: [] }; const l = Array.from({ length: 9 }, (_, i) => box(sim, 'S', 'strip', 1, 1, { where: 'store', n: i, cell: i, dock: 0 }));
-  assert.deepEqual(l.map((p, i) => sim.claim(p, 'down', 0, i < 4 ? 1 : 2)).filter(Boolean), ['The lift is full']);
-  const [a, b] = [l.slice(0, 4), l.slice(4, 8)]; for (const p of [...a, ...b]) p.job.cart = true; assert.ok(sim.seat(b)); assert.ok(!sim.seat(a)); assert.equal(new Set(b.map(p => p.job.spot)).size, 4); // the second pair of hands was quicker
+  s.docks[0] = { id: 1, kind: 'van', state: 'ready', order: null, skip: [] }; const l = Array.from({ length: 11 }, (_, i) => box(sim, 'S', 'strip', 1, 1, { where: 'store', n: i, cell: i, dock: 0 }));
+  assert.deepEqual(l.map((p, i) => sim.claim(p, 'down', 0, i < 6 ? 1 : 2)).filter(Boolean), ['The lift is full']);
+  const [a, b] = [l.slice(0, 6), l.slice(6, 10)]; for (const p of [...a, ...b]) p.job.cart = true; assert.ok(sim.seat(b)); assert.ok(!sim.seat(a)); assert.equal(new Set(b.map(p => p.job.spot)).size, 4); // the second pair of hands was quicker
   for (const p of b) sim.move(p); assert.ok(!sim.seat(a)); run(sim, 3); assert.ok(sim.seat(a)); // the lift has gone with the first load
 });
 
@@ -357,10 +357,10 @@ test('up to three machines of each kind on each floor, and as many people can us
 test('light boxes go by the crew\'s lift when a goods lift is full, one load at a time, and a trolley goes along to the roof', () => {
   const sim = depot({ pads: 1 }), s = sim.s, l = [1, 2, 3, 4, 5].map(due => box(sim, 'S', 'strip', 1, 1, { due })), cant = sim.cant.bind(sim); assert.equal(sim.tote('a'), null); // there's room on the belt
   sim.cant = (p, to, ...a) => to === 'up' ? 'The lift is full' : cant(p, to, ...a); const p = sim.chore('a', 'sorter'); assert.equal(p, l[0]); assert.equal(p.job.to, 'store');
-  const list = sim.more(p, 'a'); assert.equal(list.length, 4); assert.equal(new Set(list.map(q => q.cell)).size, 4); assert.equal(sim.chore('b', 'sorter'), null); // the lift is taken
-  sim.release(list.pop()); assert.equal(l[3].cell, undefined); list.forEach(q => sim.move(q)); assert.ok(list.every(q => q.where === 'store' && q.n === q.cell)); assert.equal(sim.chore('b', 'sorter'), l[3]); sim.release(l[3]);
+  const list = sim.more(p, 'a'); assert.equal(list.length, 5); assert.equal(new Set(list.map(q => q.cell)).size, 5); assert.equal(sim.chore('b', 'sorter'), null); // the lift is taken
+  sim.release(list.pop()); assert.equal(l[4].cell, undefined); list.forEach(q => sim.move(q)); assert.ok(list.every(q => q.where === 'store' && q.n === q.cell)); assert.equal(sim.chore('b', 'sorter'), l[4]); sim.release(l[4]);
   assert.match(cant(box(sim, 'L', 'strip', 1, 1), 'store', 0), /lift/);
-  s.docks[3] = { id: 9, kind: 'drone', state: 'ready', t: 0, skip: [] }; for (const q of list) q.dock = 3; const d = sim.gather('a'); assert.equal(d.job.to, 'dock'); assert.equal(sim.more(d, 'a').length, 3); assert.deepEqual(list.map(q => q.job.col).sort(), [0, 1, 1]);
+  s.docks[3] = { id: 9, kind: 'drone', state: 'ready', t: 0, skip: [] }; for (const q of list) q.dock = 3; const d = sim.gather('a'); assert.equal(d.job.to, 'dock'); assert.equal(sim.more(d, 'a').length, 4); assert.deepEqual(list.map(q => q.job.col).sort(), [0, 0, 1, 1]);
 });
 test('a round in one district takes two to four hours, and every further district adds at least one', () => {
   const sim = make(5, { stage: 2 }), near = (d, n) => Array.from({ length: n }, () => sim.makeBox('S', d));
@@ -437,12 +437,19 @@ test('drones wear out, slow down and stop until they are serviced', () => {
   assert.equal(sim.service('you'), f); assert.equal(sim.unfit(3), 'Being serviced'); assert.equal(sim.service('someone'), null); while (!sim.mend(f, 1, 4)); assert.equal(f.wear, 0); assert.equal(f.fix, null); run(sim, 3); assert.equal(q.dock, 3); // back to work by itself
   sim.setRoom(0, null); f.wear = 80; assert.equal(sim.worn, null); assert.match(sim.cantTake('mechanic'), /workshop/);
 });
-test('a trolley takes up to four light boxes the same way, back row first', () => {
+test('a trolley takes three to six light boxes the same way, back row first', () => {
   const sim = make(1, { stage: 1, racks: [true] }), s = sim.s; s.packages.length = 0; for (let i = 0; i < 6; i++) box(sim, i % 2 ? 'M' : 'S', 'strip', 1, 1); box(sim, 'L', 'strip', 1, 1); s.packages.sort((a, b) => a.id - b.id);
-  const p = sim.scan('a'), up = sim.more(p, 'a'); assert.equal(up.length, 4); assert.deepEqual(up.map(q => q.job.spot), [0, 1, 2, 3]); assert.ok(up.every(q => q.size !== 'L')); assert.equal(sim.scan('b'), null); // the lift is spoken for
-  up.forEach(q => sim.move(q)); run(sim, 12); assert.ok(up.every(q => q.leg === 2)); const first = sim.shelve('b'), all = sim.more(first, 'b'); assert.equal(all.length, 4); assert.equal(new Set(all.map(q => q.cell)).size, 4); all.forEach(q => sim.move(q)); assert.equal(sim.at('store').length, 4);
-  s.packages = s.packages.filter(q => q.where !== 'floor'); const n = sim.call('van', ORDER()); run(sim, 6); const g = sim.more(sim.gather('b'), 'b'); assert.equal(g.length, 4); g.forEach(q => sim.move(q)); run(sim, 12); const l = sim.more(sim.load('c'), 'c'); assert.equal(l.length, 4); assert.ok(l.every(q => q.job.to === 'dock' && q.job.n === n)); l.forEach(q => sim.move(q)); assert.equal(sim.at('dock', n).length, 4);
+  const p = sim.scan('a'), up = sim.more(p, 'a'); assert.equal(up.length, 6); assert.deepEqual(up.map(q => q.job.spot), [0, 1, 2, 3, 4, 5]); assert.ok(up.every(q => q.size !== 'L')); assert.equal(sim.scan('b'), null); // the lift is spoken for
+  up.forEach(q => sim.move(q)); run(sim, 20); assert.ok(up.every(q => q.leg === 2)); const first = sim.shelve('b'), all = sim.more(first, 'b'); assert.equal(all.length, 6); assert.equal(new Set(all.map(q => q.cell)).size, 6); all.forEach(q => sim.move(q)); assert.equal(sim.at('store').length, 6);
+  s.packages = s.packages.filter(q => q.where !== 'floor'); const n = sim.call('van', ORDER()); run(sim, 6); const g = sim.more(sim.gather('b'), 'b'); assert.equal(g.length, 6); g.forEach(q => sim.move(q)); run(sim, 20); const l = sim.more(sim.load('c'), 'c'); assert.equal(l.length, 6); assert.ok(l.every(q => q.job.to === 'dock' && q.job.n === n)); l.forEach(q => sim.move(q)); assert.equal(sim.at('dock', n).length, 6);
   sim.letGo('x'); const one = box(sim, 'S', 'strip', 1, 1); s.packages = [one]; assert.equal(sim.more(sim.scan('a'), 'a').length, 1); assert.ok(!one.job.cart);
+});
+test('two parcels are carried by hand, three light boxes or more go on the trolley if there is one', () => {
+  const sim = make(1, { stage: 1, racks: [true] }), s = sim.s, take = (cart, ...sizes) => { s.packages.length = 0; sizes.forEach(k => box(sim, k, 'strip', 1, 1)); return sim.more(sim.scan('a'), 'a', cart).map(q => q.size).join(''); };
+  assert.equal(take(true, 'S', 'S'), 'SS'); assert.equal(take(true, 'S', 'S', 'S').length, 3); assert.equal(take(false, 'S', 'S', 'S'), 'SS'); assert.equal(s.packages.filter(q => q.job).length, 2); assert.equal(s.packages.filter(q => q.cell !== undefined).length, 2);
+  assert.equal(take(true, 'M', 'S'), 'M'); assert.equal(take(true, 'S', 'M'), 'S'); assert.equal(take(false, 'M', 'M', 'M'), 'M'); assert.equal(s.packages.filter(q => q.job).length, 1);
+  const n = sim.call('van', ORDER()), pair = (a, b) => { s.packages.length = 0; for (const c of [a, b]) box(sim, 'S', 'strip', 1, 1, { where: 'store', n: c, cell: c, dock: n }); return sim.more(sim.gather('b'), 'b').map(q => q.n); }, high = i => CELLS[i].h > 1; run(sim, 6);
+  const top = CELLS.findIndex((c, i) => high(i)); assert.deepEqual(pair(0, top), [top, 0]); assert.deepEqual(pair(top, 0), [top, 0]); assert.equal(pair(top, top + 1).length, 1); // the lower one of the pair is never up on the top shelf
 });
 test('someone looks for work in every job that has a place', () => {
   const sim = make(1, { stage: 1, floors: 0, crew: [] }), s = sim.s, roles = () => s.applicants.map(m => m.role).sort(); assert.deepEqual(roles(), ['driver', 'loader', 'sorter', 'warehouse']); const id = s.applicants.find(m => m.role === 'sorter').id;

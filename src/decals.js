@@ -59,3 +59,13 @@ export function screenSheet() {
   box(266, 778, 744, 232, 'LOG'); for (let i = 0; i < 9; i++) { let x = 280; while (x < 960 * (.5 + r() * .5)) { const w = 14 + r() * 80; g.fillStyle = r() < .12 ? pk : 'rgba(120,225,245,.75)'; g.fillRect(x, 816 + i * 21, w, 10); x += w + 9; } }
   return finish(c);
 }
+
+/** Who a vehicle belongs to: a crescent moon for your own company, a comet for the hire firm. */
+export function logo(name, own, ink, mark) {
+  const [c, g] = sheet(1024, 192); g.fillStyle = g.strokeStyle = ink; g.beginPath(); g.arc(96, 96, 84, 0, 7); g.fill();
+  g.font = '92px Michroma, sans-serif'; g.textBaseline = 'middle'; g.lineWidth = 5; g.fillText(name, 206, 100, 800); g.strokeText(name, 206, 100, 800);
+  g.fillStyle = g.strokeStyle = mark; g.beginPath();
+  if (own) { g.arc(96, 96, 58, .6, 5.1); g.arc(122, 78, 44, 4.6, 1.1, true); g.fill(); }
+  else { g.arc(124, 72, 24, 0, 7); g.fill(); g.lineWidth = 9; g.lineCap = 'round'; for (const [x, y, l] of [[92, 72, 44], [100, 96, 62], [124, 106, 48]]) { g.beginPath(); g.moveTo(x, y); g.lineTo(x - l * .75, y + l * .75); g.stroke(); } }
+  const t = finish(c); t.flipY = true; return t;
+}

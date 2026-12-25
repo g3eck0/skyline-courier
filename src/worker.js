@@ -15,6 +15,16 @@ export const STROLL = 1.75;                       // a brisk walk in m/s, before
 const SEAT = .55;                          // how far behind the feet someone sits
 const F_DOWN = V(0, -1, 0);
 
+/** What people do with themselves while they wait. T: for how long. hand: where a palm goes (s is 1 for the left), the way the fingers point, the way the palm faces, how far out the elbow is. yaw, pitch: of the head. */
+const HABITS = [
+  { T: 6, hand: s => [V(s * .175, 1.0, .03), V(-s * .5, -.45, .7), V(-s, 0, -.3), 1.8] },                                              // hands on hips
+  { T: 2.8, hand: (s, t) => s < 0 && [V(-.1, 1.7 + .012 * Math.sin(t * 13), .0), V(.45, .8, -.2), V(.8, -.5, .1), 1.6], pitch: .12 }, // scratches their head
+  { T: 2.6, hand: s => s > 0 && [V(.02, 1.2, .3), V(-1, .12, .1), V(0, -1, .15), .9], pitch: .5, yaw: () => .12 },                    // looks at their watch
+  { T: 3, hand: s => [V(s * .13, 1.93, -.02), V(-s * .15, 1, 0), V(-s * .3, 0, 1), .8], lean: -.09, pitch: -.2 },                      // stretches
+  { T: 8, hand: s => [V(-s * .1, 1.17 + s * .035, .2 + s * .02), V(-s, .12, -.05), V(0, 0, -1), 1.2] },                               // arms crossed
+  { T: 5, yaw: t => .75 * Math.sin(t * 1.5) },                                                                                         // looks around
+];
+
 export class Worker {
   constructor(id, model, world, at) {
     this.id = id; this.world = world; this.base = at.y || 0; // height of the floor underfoot
@@ -26,6 +36,8 @@ export class Worker {
     this.rigY = 1.0;                       // load bottom
     this.grip = 0;                         // 0 arms free, 1 hands where `want` says
     this.want = { l: null, r: null };
+    this.stack = null;                     // { box, on }: a second box standing on the one they carry, or are about to
+    this.calm = 0; this.play = 0; this.act = HABITS[0]; this.left = 0; this.pause = 2 + Math.random() * 6; // idling: how relaxed they stand, how far they are into a habit, which one, seconds left of it, and until the next
     this.spread = .115; this.gazeAt = null;
     this.feet = {};
     for (const [k, s] of SIDES) this.feet[k] = { p: this.out(V(s * .115, .085, 0)), yaw: this.yaw + s * .12, y: 0, pitch: 0, t: 1, from: V(), fromYaw: 0 };
@@ -97,7 +109,7 @@ export class Worker {
     yield* this.wait(.42 * T, t => { this.palms(from, d, .05 - .02 * t, clear, .05 * (1 - t)); this.grip = ease(t); });
     yield* this.wait(.24 * T, t => this.palms(from, d, .03, clear * (1 - ease(t))));
     yield* this.wait(.10 * T, t => this.palms(from, d, .03 * (1 - t)));
-    this.world.take(box, this); taken?.(); this.box = box; this.boxAt.copy(from);
+    this.world.take(box, this); if (this.stack?.box === box) this.stack = null; taken?.(); this.box = box; this.boxAt.copy(from);
     if (out) { const y = from.y; yield* this.wait(.14 * T, t => { this.boxAt.y = y + .04 * ease(t); this.palms(this.boxAt, d); }); yield* this.back(out); from = this.boxAt.clone(); }
     const hold = V(0, HOLD_Y + d[1] * .1, HOLD_Z + d[2] / 2), rise = Math.max(.1, Math.abs(hold.y - from.y));
     // straight up past the knees first, then in to the chest
@@ -201,6 +213,15 @@ export class Worker {
     this.still = false; yield* move(.8, t => 1 - t); this.pos.copy(at); this.seat = 0; this.grip = 0;
   }
   lap() { for (const [k, s] of SIDES) { const f = V(-s * .25, -.12, 1).normalize(), n = V(0, -1, -.12).normalize(); this.want[k] = { p: wristFor(V(s * .13, .69, .33), f, n), q: handTurn(k, f, n), curl: .25, out: .5 }; } }
+  /** Stand outside with a vape for n puffs, or until stop() says so. puff(at) is called while they breathe out. */
+  *vape(n, stop, puff) {
+    const f = V(.42, .9, .1).normalize(), palm = V(.1, .07, -1).normalize(), mouth = () => { this.want.l = null; this.want.r = { p: wristFor(V(-.02, 1.52, .215), f, palm), q: handTurn('r', f, palm), curl: .2, out: .25 }; };
+    for (let i = 0; i < n && !stop(); i++) {
+      this.still = true; for (let t = 0, T = 3 + Math.random() * 6; t < T && !stop();) t += yield; this.still = false; if (stop()) return;
+      yield* this.wait(.75, t => { mouth(); this.grip = ease(t); }); yield* this.wait(.8 + Math.random() * .6, mouth); yield* this.wait(.7, t => { mouth(); this.grip = 1 - ease(t); });
+      for (let t = 0, k = 0; t < 1.3;) { const dt = yield; t += dt; if ((k -= dt) < 0) { k = .07; puff(this.out(V(0, 1.55, .17))); } }
+    }
+  }
   /** Stand about until stop() says so. */
   *linger(stop) { this.still = true; while (!stop()) yield; this.still = false; }
 
@@ -211,16 +232,23 @@ export class Worker {
     for (const yaw of loose ? [box.yaw, box.yaw + Math.PI] : [w.side(box.where, box.n)]) { const at = { x: c.x - Math.sin(yaw) * off, z: c.z - Math.cos(yaw) * off }, len = Math.hypot(at.x - this.pos.x, at.z - this.pos.z) + (loose && !w.standable(at, box, this) ? 50 : 0); if (!best || len < best.len) best = { at, yaw, len }; }
     return best;
   }
-  *fetch(box) {
-    const low = box.where === 'up' || box.where === 'down' ? .05 : 0, { at, yaw } = this.reach(box, low), rack = box.where === 'store', loose = box.where === 'floor'; // room for the knees
+  /** from: where it stands, if it's on top of another box. */
+  *fetch(box, from = box) {
+    const low = from.where === 'up' || from.where === 'down' ? .05 : 0, { at, yaw } = this.reach(from, low), rack = from.where === 'store', loose = from.where === 'floor'; // room for the knees
     yield* this.go(at, yaw);
     yield* this.pickUp(box, V(0, box.pos.y - this.base + box.dims[1] / 2, REACH + low + box.dims[2] / 2), rack ? .42 : 0);
     if (!loose && !rack && !this.cart) yield* this.back(.25);
   }
-  /** roof: straight there, on the way in from the lift by hand. */
-  *place(box, dest, roof) {
+  /** Put the small box they hold on top of another one, to take both. */
+  *pile(on) {
+    const top = this.box, rack = on.where === 'store', low = on.where === 'up' || on.where === 'down' ? .05 : 0, { at, yaw } = this.reach(on, rack ? .42 : low); yield* this.go(at, yaw);
+    this.spread = .17; yield* this.wait(.35); // both feet apart first: it stops between the knees
+    yield* this.putDown(V(0, on.pos.y - this.base + on.dims[1] + top.dims[1] / 2, REACH + low + on.dims[2] / 2), rack ? .42 : 0, () => { this.stack = { box: top, on }; });
+  }
+  /** roof: straight there, on the way in from the lift by hand. laid: instead of letting go of it for good. */
+  *place(box, dest, roof, laid) {
     const w = this.world, off = REACH + box.dims[2] / 2, spot = w.spot(dest, box), yaw = w.side(dest.to, dest.n), shelf = dest.to === 'store', stand = this.behind({ ...spot, yaw }, off), at = shelf ? this.behind({ ...stand, yaw }, .42) : stand;
-    if (roof) { yield* this.follow([at], null, 1.6); yield* this.turn(yaw); } else yield* this.go(at, yaw); yield* this.putDown(V(0, spot.y - this.base + box.dims[1] / 2, off), shelf ? .42 : 0);
+    if (roof) { yield* this.follow([at], null, 1.6); yield* this.turn(yaw); } else yield* this.go(at, yaw); yield* this.putDown(V(0, spot.y - this.base + box.dims[1] / 2, off), shelf ? .42 : 0, laid);
   }
   /** Take a trolley by its handle, and let go of it. */
   *hold(cart) { if (this.trolley === cart) return; const p = pusher(cart.at); yield* this.walk(p); yield* this.turn(p.yaw); yield* this.wait(.28, t => { this.onBar(CART.bar); this.grip = ease(t); }); this.trolley = cart; }
@@ -260,14 +288,17 @@ export class Worker {
     this.placing = this.airing = null;
     if (cart.floor !== cart.base) yield* w.ferry(this, cart, cart.base);
   } // they keep it for as long as there's more to move with it
-  /** Fetch a box and put it where the rules said. Returns when the box is down. */
-  *carry(box, dest) {
+  /** Fetch a box and put it where the rules said. Returns when the box is down. top: { box, dest } of a second small one, carried on top of it. */
+  *carry(box, dest, top) {
     if (this.cart) yield* this.stow(); const w = this.world, need = SIZES[box.size].need, d = box.dims, loose = box.where === 'floor', rack = box.where === 'store', floor = w.level(box.pos), bay = need && w.rigs[floor][need];
     if (this.rig && this.rig.bay !== bay) yield* this.park(); // the gear stays on its own floor
     if (w.level(this.pos) !== floor) yield* w.travel(this, floor);
     if (!need) {
-      yield* this.fetch(box); yield* this.room([box], dest.to); const f = w.floorOf?.(dest) ?? floor; if (f < 3 && f !== floor) yield* w.travel(this, f); yield* this.turnFor(dest, box); const roof = w.aloft?.(dest); if (roof) yield* w.rise(this, dest.n);
-      yield* this.place(box, dest, roof); this.placing = null; if (roof) yield* w.descend(this, dest.n); return;
+      if (top) { this.target = top.box; yield* this.fetch(top.box); this.target = box; for (let t = 0; t < 8 && w.ready && ['up', 'down'].includes(box.where) && !w.ready(box);) t += yield; yield* this.pile(box); }
+      yield* this.fetch(box); yield* this.room(top ? [box, top.box] : [box], dest.to); const f = w.floorOf?.(dest) ?? floor; if (f < 3 && f !== floor) yield* w.travel(this, f); yield* this.turnFor(dest, box); const roof = w.aloft?.(dest); if (roof) yield* w.rise(this, dest.n);
+      yield* this.place(box, dest, roof, top && (() => {})); // still theirs until the one on top is off
+      if (top) { yield* this.fetch(top.box, { ...top.box, where: dest.to, n: dest.n }); w.drop(box, this); this.target = top.box; yield* this.turnFor(top.dest, top.box); yield* this.place(top.box, top.dest); }
+      this.placing = null; if (roof) yield* w.descend(this, dest.n); return;
     }
     if (!this.rig) yield* this.grab(bay);
     // stand square to whichever face is easier to get to. On a deck, bay or rack that's always the front
@@ -346,7 +377,9 @@ export class Worker {
     b.lean = damp(b.lean, .55 * Math.sin(Math.PI * (this.seat || 0)) + (load && this.box && !this.rig ? -.07 : this.trolley ? .05 : .015) + (.03 * k + .09 * pace.run) * ahead, 9, dt);
     b.twist = -.22 * s1 * this.gait * ahead * (1 - .75 * load); b.roll = .045 * Math.sin(this.phase * 2 * Math.PI) * this.gait;
     b.kneeOut = damp(b.kneeOut, b.kneeWant || 0, 12, dt);
-    let gp = .05 * breath * .3 + .04, gy = this.busy && !this.still ? 0 : .35 * Math.sin(this.t * .37) * Math.sin(this.t * .23);
+    const { act, play } = this.idle(dt), sway = Math.sin(this.t * .55) * this.calm; // from one leg to the other
+    b.shift.x += .032 * sway; b.roll += .035 * sway; b.twist += .09 * Math.sin(this.t * .33) * this.calm; b.lean += (act.lean || 0) * play * (1 - Math.exp(-9 * dt));
+    let gp = .05 * breath * .3 + .04 + (act.pitch || 0) * play, gy = (this.busy && !this.still ? 0 : .35 * Math.sin(this.t * .37) * Math.sin(this.t * .23)) * (1 - play) + (act.yaw?.(this.left) || 0) * play;
     if (this.gazeAt) { gp = clamp(Math.atan2(1.55 - b.bend * .6 - this.gazeAt.y, this.gazeAt.z + .25), 0, .95) - b.bend * .4; gy = 0; }
     this.gp = damp(this.gp || 0, gp, 7, dt); this.gy = damp(this.gy || 0, gy, 5, dt);
     b.look.copy(rot(this.gp, this.gy));
@@ -356,12 +389,10 @@ export class Worker {
     for (const [s, x] of SIDES) {
       const swing = armSwing(this.phase, pace, x, this.gait * ahead), f = swing.f, n = V(-x, 0, .15).normalize();
       const p = b.shoulder(s, V()).add(swing.p), q = handTurn(s, f, n), h = b.hands[s], w = this.want[s];
-      if (w && this.grip > 0) {
-        // swing the hand round the outside of the thigh on its way
-        const g = this.grip, wide = Math.sin(Math.PI * g) * .07;
-        h.p.lerpVectors(p, w.p, g); h.p.x += x * wide; h.q.copy(q).slerp(w.q, g); h.curl = lerp(.4, w.curl, g); h.out = lerp(.18, w.out, g);
-      h.hang = null;
-      } else { h.hang = swing.p; h.q.copy(q); h.curl = .4; h.out = .18; }
+      h.hang = swing.p; h.p.copy(p); h.q.copy(q); h.curl = .4; h.out = .18;
+      const to = (w, g) => { h.hang = null; h.p.lerp(w.p, g); h.p.x += x * Math.sin(Math.PI * g) * .07; h.q.slerp(w.q, g); h.curl = lerp(h.curl, w.curl, g); h.out = lerp(h.out, w.out, g); }; // the hand swings round the outside of the thigh on its way
+      const habit = play > .01 && act.hand?.(x, this.t); if (habit) { const [at, f, n, out] = habit; f.normalize(); n.normalize(); to({ p: wristFor(at, f, n), q: handTurn(s, f, n), curl: .3, out }, ease(play)); }
+      if (w && this.grip > 0) to(w, this.grip);
     }
     b.solve();
     this.model.position.copy(this.pos); this.model.rotation.y = this.yaw;
@@ -372,6 +403,14 @@ export class Worker {
       const o = this.rig.model; o.position.copy(this.out(V(0, 0, GRIP))); o.rotation.y = spin; this.rig.mast.position.y = this.rig.y = this.rigY;
       if (this.box) { this.box.pos.copy(this.out(V(0, 0, GRIP + FACE + this.box.dims[2] / 2))); this.box.pos.y = this.pos.y + this.rigY; this.box.yaw = spin; }
     } else if (this.box) { this.box.pos.copy(this.out(this.boxAt.clone())); this.box.pos.y -= this.box.dims[1] / 2; this.box.yaw = spin; }
+    if (this.stack) { const { box, on } = this.stack; box.pos.copy(on.pos); box.pos.y += on.dims[1]; box.yaw = on.yaw; }
+  }
+  /** Standing about with empty hands: relaxed, and now and then one of their habits. In the lift there's no room for those. */
+  idle(dt) {
+    const free = !this.box && !this.rig && !this.trolley && !this.seat && this.speed < .05 && (!this.busy || !!this.still || !!this.trip), fidget = free && !this.trip;
+    this.calm = damp(this.calm, free ? 1 : 0, free ? 2 : 8, dt); this.left = fidget ? this.left - dt : 0;
+    if (this.left < -this.pause) { this.act = HABITS[Math.floor(Math.random() * HABITS.length)]; this.left = this.act.T * (.8 + Math.random() * .4); this.pause = 3 + Math.random() * 9; }
+    this.play = damp(this.play, this.left > 0 ? 1 : 0, this.left > 0 ? 5 : 8, dt); return this;
   }
 }
 export const _test = { REACH, GRIP, FACE, F_DOWN, Quaternion };

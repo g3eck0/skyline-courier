@@ -419,7 +419,7 @@ def base():
     for k in range(9):
         m.box(-22 + k * 6, -11, -.149, 2.6, .16, .004, 'paint_line', 0)
     for z, c in ((1.95, 'band_c'), (2.02, 'band_d'), (2.09, 'band_e')):
-        m.box(-.72, 4.992, z, 12.36, .012, .05, c, 0)
+        m.box(-.82, 4.992, z, 12.16, .012, .05, c, 0)
     for y in (-2.35, 4.75):
         m.box(-4.2, y - .11, .0, 5.0, .03, .006, 'glow_cyan', 0)
     for x in (-6.86, -1.59):
@@ -437,7 +437,7 @@ def base():
             m.box(10.6, y + s * 1.25, -.004, 6, .09, .004, 'paint_line', 0)
         m.box(7.25, y, -.004, .22, 2.1, .006, 'paint_yellow', 0)
     # shell: back wall, side walls with the alley door
-    for a, b in between(-7.2, 5.46) + [(6.92, 7.2)]:  # open where the lifts stand
+    for a, b in between(-7.2, 5.26) + [(6.92, 7.2)]:  # open where the lifts stand
         m.box((a + b) / 2, 5.12, 0, b - a, .24, 3.45, 'wall', 0); m.box((a + b) / 2, 5.35, 0, b - a, .24, 3.7, 'brick', 0)
     for x in GOODS:
         m.box(x, 5.12, 1.95, OPEN, .24, 1.5, 'wall', 0); m.box(x, 5.35, 1.95, OPEN, .24, 1.75, 'brick', 0)
@@ -458,9 +458,9 @@ def base():
         for s in (-.6, .6):
             m.cyl((x + s, y, 3.06), (x + s, y, 3.45), .012, 'paint_black', 5)
     # services on the back wall, all above head height so nobody walks through them
-    pipe(m, [(-6.9, 4.85, 2.75), (5.3, 4.85, 2.75), (5.3, 4.85, 3.4)], .07, 'rust')
+    pipe(m, [(-6.9, 4.85, 2.75), (5.1, 4.85, 2.75), (5.1, 4.85, 3.4)], .07, 'rust')
     pipe(m, [(-6.9, 4.88, 2.55), (-2.2, 4.88, 2.55), (-2.2, 4.88, 1.6)], .045, 'rust_red')
-    pipe(m, [(-6.9, 4.9, 2.92), (5.4, 4.9, 2.92)], .035, 'plate')
+    pipe(m, [(-6.9, 4.9, 2.92), (5.2, 4.9, 2.92)], .035, 'plate')
     for x in (-5.6, -4.1):
         m.box(x, 4.86, 1.35, 1.0, .26, .9, 'plate_dark', .02); m.box(x - .2, 4.72, 1.6, .4, .02, .36, 'glow_screen', 0)
         for k in range(5):
@@ -482,7 +482,7 @@ def base():
     for x, z, w, h, c in ((-1.68, 1.35, .5, .7, 'rust_teal'),):
         m.box(x, 4.985, z, w, .012, h, c, 0, tilt=(0, random.uniform(-.05, .05))); m.box(x, 4.975, z + h * .55, w * .7, .012, h * .28, 'paint_white', 0); m.box(x, 4.975, z + h * .2, w * .6, .012, .04, 'paint_black', 0)
     for z, c in ((.16, 'paint_black'), (.22, 'rust_red'), (.28, 'paint_black')):
-        for a, b in between(-6.9, 5.42):
+        for a, b in between(-6.9, 5.22):
             m.cyl((a, 4.96, z), (b, 4.96, z), .022, c, 6)
     for x in (-6.4, -1.25):
         m.box(x, 4.93, .05, .3, .12, .42, 'plate_dark', .02); m.box(x + .06, 4.865, .3, .05, .01, .05, 'glow_green', 0)
@@ -593,7 +593,7 @@ def dress():
         0 and m.decal(*TAG(i), x, 4.99, .95, 1.7, 1.25)
     for i in (0, 1, 2, 3, 4, 9):
         m.decal(*LEAK(i), -6.5 + i * 1.17, 4.988, 2.05, .6, 2.1)
-    for x, i in ((-4.85, 0), (4.85, 3)):
+    for x, i in ((-4.85, 0), (4.7, 3)):
         m.decal(*SIGN(i), x, 4.97, 2.32, .9, .42)
     for x, n in ((-6.2, 5), (-2.0, 5), (2.2, 4)):   # ducting under the ceiling, stopping short of the lift
         m.box(x + n * .4, 4.3, 2.96, n * .78, .5, .3, 'plate', .02)
@@ -709,7 +709,7 @@ def dress():
 def lift():
     """The lift in the back wall and the landing deck it serves. Places must match LIFT, PADS and DECK in src/layout.js."""
     m = Mesh()  # deck: origin on the roof below; its top is at .7, clear of the parapet
-    x0, x1, y0, y1, top, wa, wb = 4.3, 12.2, -1.25, 3.3, .7, 5.5, 6.84
+    x0, x1, y0, y1, top, wa, wb = 4.3, 12.2, -1.25, 3.3, .7, 5.21, 6.93
     for i in range(6):  # floor panels with a gap between
         w = (x1 - x0) / 6
         for y, d in ((-.56, 1.34), (1.68, 3.1)):
@@ -751,7 +751,7 @@ def lift():
     m.finish('deck')
 
     # The shaft, all in plan coordinates: its front is at y 4.42, its back at 5.72. One piece per floor, then a top
-    a, b, c, d = 5.53, 6.81, 4.42, 5.72; mx, my, w, deep = (a + b) / 2, (c + d) / 2, b - a, d - c
+    a, b, c, d = 5.25, 6.89, 4.42, 5.72; mx, my, w, deep = (a + b) / 2, (c + d) / 2, b - a, d - c
 
     def frame(m, high):
         for x in (a, b):
@@ -780,23 +780,23 @@ def lift():
     m.finish('shaft_top')
 
     m = Mesh()  # cabin: origin in the middle of its floor
-    m.box(0, 0, -.06, 1.1, 1.14, .06, 'plate', .012); m.box(0, 0, 0, .9, .94, .006, 'rust_yellow', 0); m.box(0, 0, .002, .82, .86, .008, 'plate_dark', 0)
-    m.box(0, 0, 2.12, 1.1, 1.14, .08, 'paint_dark', .02); m.box(0, 0, 2.105, .7, .6, .016, 'glow_white', 0)
-    m.box(0, .55, 0, 1.06, .03, 2.12, 'paint_steel', .008); m.box(0, .52, 1.0, .9, .03, .05, 'rust_yellow', .012)
-    for x in (-.52, .52):
+    m.box(0, 0, -.06, 1.44, 1.14, .06, 'plate', .012); m.box(0, 0, 0, 1.24, .94, .006, 'rust_yellow', 0); m.box(0, 0, .002, 1.16, .86, .008, 'plate_dark', 0)
+    m.box(0, 0, 2.12, 1.44, 1.14, .08, 'paint_dark', .02); m.box(0, 0, 2.105, 1.0, .6, .016, 'glow_white', 0)
+    m.box(0, .55, 0, 1.40, .03, 2.12, 'paint_steel', .008); m.box(0, .52, 1.0, 1.24, .03, .05, 'rust_yellow', .012)
+    for x in (-.69, .69):
         for y in (-.54, .54):
             m.box(x, y, 0, .05, .05, 2.14, 'paint_steel', .01)
         m.box(x, 0, 0, .04, 1.08, .3, 'paint_dark', .01); m.box(x, 0, 1.0, .045, 1.06, .05, 'rust_yellow', .012)
-    m.box(.49, -.36, 1.15, .02, .2, .34, 'paint_dark', .01); m.box(.478, -.36, 1.3, .012, .14, .12, 'glow_screen', 0)
+    m.box(.66, -.36, 1.15, .02, .2, .34, 'paint_dark', .01); m.box(.648, -.36, 1.3, .012, .14, .12, 'glow_screen', 0)
     m.finish('cabin')
 
     m = Mesh()  # gate: folds up under the header. Origin at its top
-    for x in (-.55, .55):
+    for x in (-.72, .72):
         m.box(x, 0, -2.14, .05, .03, 2.14, 'paint_steel', 0)
     for z in (0, 1.02, 2.08):
-        m.box(0, 0, z - 2.14, 1.1, .03, .06, 'rust_yellow' if z == 1.02 else 'paint_steel', 0)
-    for k in range(1, 8):
-        m.box(-.55 + k * 1.1 / 8, 0, -2.1, .014, .014, 2.04, 'paint_steel', 0)
+        m.box(0, 0, z - 2.14, 1.44, .03, .06, 'rust_yellow' if z == 1.02 else 'paint_steel', 0)
+    for k in range(1, 10):
+        m.box(-.72 + k * 1.44 / 10, 0, -2.1, .014, .014, 2.04, 'paint_steel', 0)
     m.finish('gate')
 
 
@@ -838,15 +838,15 @@ def slab(m, z, h, d=7.1, w=14.6, mat='wall_dark'):
     """A floor right across the building, open round the lift."""
     y0, y1 = 1.75 - d / 2, 1.75 + d / 2
     m.box(0, (y0 + 4.35) / 2, z, w, 4.35 - y0, h, mat, 0)
-    for a, b in ((-w / 2, 5.46), (6.92, w / 2)):
+    for a, b in ((-w / 2, 5.26), (6.92, w / 2)):
         m.box((a + b) / 2, (4.35 + y1) / 2, z, b - a, y1 - 4.35, h, mat, 0)
 
 
 def shell(m, name, back='wall_dark', floor='plate_dark'):
     """One 4.66 x 6.3 x 3.45 room, origin at the middle of its floor's front edge."""
     m.box(0, 2.975, 0, 4.66, 5.95, .06, floor, 0)
-    m.box(-.795, 6.125, 0, 3.07, .35, .06, floor, 0)
-    m.box(-.795, 6.24, .06, 3.07, .12, 3.29, back, 0)
+    m.box(-.895, 6.125, 0, 2.87, .35, .06, floor, 0)
+    m.box(-.895, 6.24, .06, 2.87, .12, 3.29, back, 0)  # up to the lift, or the riser
     for s in (-1, 1):
         y = 0 if s > 0 and name == 'office' else 1.15  # a way through along the front, except where the building ends. Must match WAY in src/layout.js
         m.box(s * 2.29, 3.15 + y / 2, .06, .08, 6.3 - y, 1.0, 'paint_white', 0); m.box(s * 2.29, 3.15 + y / 2, 1.06, .1, 6.3 - y, .04, 'plate', .01); m.box(s * 2.27, .06, .06, .14, .12, 1.06, 'plate', .02)
@@ -856,8 +856,8 @@ def shell(m, name, back='wall_dark', floor='plate_dark'):
     m.box(0, .1, 1.02, 4.5, .06, .04, 'paint_steel', .015)
     q = random.Random(len(back) * 7 + m.seed)
     for i in range(3):
-        m.decal(*LEAK(q.randrange(4)), -1.7 + i * .98, 6.18, 2.3, .8, 2.0)
-    m.decal(*GRIME(0), -.8, 2.2, .066, 2.6, 2.6, 'up', 0); m.decal(*GRIME(1), 1.1, 3.6, .066, 2.2, 2.2, 'up', 0); m.decal(*SIGN(q.randrange(4)), -1.2, 6.17, 3.0, .8, .36)
+        m.decal(*LEAK(q.randrange(4)), -1.7 + i * .9, 6.18, 2.3, .8, 2.0)
+    m.decal(*GRIME(0), -.8, 2.2, .066, 2.6, 2.6, 'up', 0); m.decal(*GRIME(1), 1.1, 3.6, .066, 2.2, 2.2, 'up', 0); m.decal(*SIGN(q.randrange(4)), -1.2, 6.17, 3.27, .8, .36)
     for k in range(5):
         m.box(-2.0 + k * 1.0, .0, .02, .5, .01, .05, 'paint_line', 0)
 
@@ -886,7 +886,7 @@ def clutter(m, name):
             cable(m, (r.uniform(-1.9, 1.9), 2.6, .08), (r.uniform(-1.9, 1.9), 2.0, .08), -.01, .016)
         m.box(1.7, 1.1, .06, .6, .5, .8, 'plate_dark', .02); m.box(1.7, .9, .9, .5, .03, .34, 'glow_screen', 0, tilt=(rad(-12), 0))
     if name in ('lounge', 'empty', 'dispatch'):
-        ribbon(m, [(-2.3, 2.9), (.72, 2.9)], 6.172, .03)
+        ribbon(m, [(-2.3, 2.9), (.5, 2.9)], 6.172, .03)
     if name == 'lounge':
         cabinet(m, .34, 5.75, .06, 'band_a', 'band_c')
         for x, c in ((-1.3, 'cloth_blue'), (-.2, 'cloth_trim')):
@@ -930,7 +930,7 @@ def rooms():
         for x in (-.8, -.4, -.1):
             m.cyl((x, 2.75, .36), (x, 2.75, .48), .04, 'paint_white', 10)
         crt(m, -1.1, 5.85, 1.2, 1.0, 'paint_wood')
-        vending(m, 1.55, 5.5, .06, 'glow_soft', 'COFFEE'); m.text('BREAK ROOM', -.5, 6.12, 2.85, .24, 'glow_pink')
+        vending(m, 1.55, 5.5, .06, 'glow_soft', 'COFFEE'); m.text('BREAK ROOM', -.65, 6.12, 2.85, .24, 'glow_pink')
         m.cyl((1.6, 2.2, .06), (1.6, 2.2, .5), .22, 'wall', 16, .28)
         for k in range(16):  # arching leaves
             a, out, up, w = k * 2.4, random.uniform(.25, .55), random.uniform(.5, 1.0), random.uniform(.05, .08)
@@ -962,9 +962,9 @@ def rooms():
             m.box(x, 3.4, .06, .08, .8, .72, 'plate', .01)
         for x, r in ((-1.0, .3), (0, 0), (1.0, -.3)):
             m.box(x, 3.65, 1.0, .85, .05, .5, 'paint_dark', .015, rot=r); m.box(x + sin(r) * .03, 3.615, 1.03, .79, .02, .44, 'glow_screen', 0, rot=r)
-        m.box(-.75, 6.13, 1.0, 2.9, .06, 1.75, 'paint_dark', .02); m.box(-.75, 6.09, 1.06, 2.76, .02, 1.63, 'glow_screen', 0)
+        m.box(-.89, 6.13, 1.0, 2.66, .06, 1.75, 'paint_dark', .02); m.box(-.89, 6.09, 1.06, 2.52, .02, 1.63, 'glow_screen', 0)
         for k in range(16):
-            x, z = random.uniform(-1.75, .25), random.uniform(1.2, 2.55)
+            x, z = random.uniform(-1.85, .1), random.uniform(1.2, 2.55)
             m.box(x, 6.07, z, random.uniform(.05, .6), .012, .02, random.choice(('glow_pink', 'glow_amber', 'glow_cyan')), 0)
             m.box(x, 6.07, z - .03, .07, .012, .08, 'glow_white', 0)
         m.cyl((0, 2.55, .06), (0, 2.55, .5), .04, 'paint_steel', 8); m.box(0, 2.55, .5, .5, .5, .1, 'paint_dark', .04); m.box(0, 2.32, .6, .46, .08, .6, 'paint_dark', .04)
@@ -980,7 +980,7 @@ def rooms():
             m.box(x, y + .12, z + 1.03, .44, .15, .014, 'paint_black', .005); m.cyl((x + w * .38, y + .05, z + 1.03), (x + w * .38, y + .05, z + 1.14), .037, random.choice(('paint_white', 'rust_yellow', 'rust_teal')), 14)
             for q in (-1, 1) if boss else (-1,):  # low glass screens, tilted away from the reader
                 m.box(x + q * w * .27, y - .2, z + 1.06, w * .36, .018, .26, 'paint_glass', .006, tilt=(rad(14), 0)); m.box(x + q * w * .27, y - .188, z + 1.075, w * .33, .008, .22, 'glow_screen', 0, tilt=(rad(14), 0)); m.cyl((x + q * w * .27, y - .2, z + 1.02), (x + q * w * .27, y - .2, z + 1.1), .02, 'paint_steel', 10)
-        m.box(-.55, 6.13, 1.25, 2.5, .06, 1.45, 'paint_dark', .04); m.box(-.55, 6.095, 1.31, 2.36, .02, 1.33, 'glow_screen', 0); m.text('NIGHT SHIFT', -.05, 6.1, 2.86, .22, 'glow_amber')
+        m.box(-.8, 6.13, 1.25, 2.5, .06, 1.45, 'paint_dark', .04); m.box(-.8, 6.095, 1.31, 2.36, .02, 1.33, 'glow_screen', 0); m.text('NIGHT SHIFT', -.4, 6.1, 2.86, .22, 'glow_amber')
         cabinet(m, -1.6, 5.75, .06, 'band_a', 'band_d')
         for k, c in enumerate(('rust_yellow', 'paint_steel', 'rust_teal')):  # trophies on the cabinet
             x = -1.95 + k * .34; m.cyl((x, 5.7, .92), (x, 5.7, .97), .07, 'paint_black', 14); m.cyl((x, 5.7, .97), (x, 5.7, 1.12 + k * .03), .02, c, 12, .06); m.ball((x, 5.7, 1.18 + k * .03), .055, c, 14)
@@ -995,7 +995,7 @@ def rooms():
 
     room('empty', empty, back='brick'); room('server', server); room('lounge', lounge, back='brick', floor='floor'); room('workshop', workshop, back='wall', floor='floor'); room('dispatch', dispatch); room('office', office, back='wall', floor='floor')
     m = Mesh()  # service riser, for the rooms the lift doesn't pass
-    m.box(1.51, 6.13, 0, 1.55, .34, 3.45, 'plate_dark', .02)
+    m.box(1.41, 6.13, 0, 1.75, .34, 3.45, 'plate_dark', .02)
     for x in (1.13, 1.86):
         m.box(x, 5.955, .12, .66, .03, 2.1, 'plate', .02); m.box(x + (.24 if x < 1.5 else -.24), 5.93, 1.05, .03, .03, .22, 'paint_steel', .008)
     for k in range(6):
@@ -1008,7 +1008,7 @@ def rooms():
 def walls(m, back, lifts=False):
     m.box(-7.18, 1.7, 0, .24, 6.9, 3.45, back, 0); m.box(-7.18, -1.68, 0, .32, .24, 3.45, 'plate_dark', .02)
     m.box(7.18, 1.7, 0, .16, 6.9, .55, 'paint_white', .02); m.box(7.18, 1.7, .55, .2, 6.95, .05, 'plate', .01)
-    for a, b in (between(-7.3, 5.46) if lifts else [(-7.3, 5.46)]) + [(6.92, 7.3)]:
+    for a, b in (between(-7.3, 5.26) if lifts else [(-7.3, 5.26)]) + [(6.92, 7.3)]:
         m.box((a + b) / 2, 5.2, 0, b - a, .24, 3.45, back, 0)
     for x in GOODS if lifts else ():
         m.box(x, 5.2, 2.01, OPEN, .24, 1.44, back, 0)
@@ -1040,9 +1040,9 @@ SHELVES = (.14, 1.18, 1.76)
 
 def hall():
     m = Mesh(); walls(m, 'corr', True)
-    m.box(0, 1.35, 0, 14.0, 6.0, .06, 'floor', 0); m.box(-.78, 4.7, 0, 12.4, .72, .06, 'floor', 0); m.box(6.98, 4.7, 0, .1, .72, .06, 'floor', 0)
+    m.box(0, 1.35, 0, 14.0, 6.0, .06, 'floor', 0); m.box(-.88, 4.7, 0, 12.2, .72, .06, 'floor', 0); m.box(6.98, 4.7, 0, .1, .72, .06, 'floor', 0)
     for z, c in ((2.35, 'band_c'), (2.42, 'band_d'), (2.49, 'band_e')):
-        m.box(-.9, 5.07, z, 12.6, .012, .05, c, 0)
+        m.box(-1.0, 5.07, z, 12.4, .012, .05, c, 0)
     for x, y, n, _, name in RACKS:  # where each bay goes, seen until it's built
         w = n * 1.1; c = x + w / 2 - .55
         for q in (-1, 1):
@@ -1145,7 +1145,7 @@ def goods():
 
 def roof():
     m = Mesh()
-    for y, w, d, x in ((-1.72, 14.7, .2, 0), (5.2, 12.81, .2, -.945), (5.2, .43, .2, 7.135)):
+    for y, w, d, x in ((-1.72, 14.7, .2, 0), (5.2, 12.61, .2, -1.045), (5.2, .43, .2, 7.135)):
         m.box(x, y, 0, w, d, .55, 'wall', .03)
     for s in (-1, 1):
         m.box(s * 7.25, 1.75, 0, .2, 7.0, .55, 'wall', .03)
@@ -1294,7 +1294,7 @@ def vehicles():
             m.box(1.75, s * 1.0, z, 3.4, .012, .012, 'paint_black', 0)
             for k in range(17):
                 m.cyl((.12 + k * .205, s * 1.0, z + .05), (.12 + k * .205, s * 1.011, z + .05), .011, 'paint_steel', 6)
-        m.text('NIGHT SHIFT', 1.75, s * 1.016, 1.82, .29, 'paint_dark', .008, rot=pi if s > 0 else 0); ribbon(m, bend((.05, .60), (3.45, 1.24), .32), s * 1.013, .06, s)
+        ribbon(m, bend((.05, .60), (3.45, 1.24), .32), s * 1.013, .06, s)
         m.decal(*LABEL(1), .33, Y, 1.62, .3, .3, f); m.decal(*LABEL(0), 2.72, Y, .8, .34, .34, f); m.decal(*LABEL(2), 3.3, Y, 1.9, .24, .24, f)
         for k in range(4):
             m.decal(*LEAK(k + 1), .5 + k * .85, Y + s * .004, 1.95, .8, .95, f)

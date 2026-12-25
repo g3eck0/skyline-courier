@@ -67,7 +67,7 @@ export const PARTS = {
   yard: { name: 'Dock', cost: [0, 2400, 9000], stage: [0, 1, 1], text: 'One more vehicle at a time, or a place for one of your own.' },
   pads: { name: 'Drone pad', cost: [5500, 11000], stage: [1, 1], text: 'A place on the roof for one drone of your own.' },
   floors: { name: 'Office floor', cost: [3800, 14000], stage: [1, 2], text: 'Room for three units. The first comes with your office, where sales reps and a manager work.' },
-  cart0: { name: 'Floor trolley', cost: [350, 1400], stage: [0, 1], text: 'Whoever is sorting or loading pushes it along. Takes four light boxes at once.' },
+  cart0: { name: 'Floor trolley', cost: [350, 1400], stage: [0, 1], text: 'Whoever is sorting or loading pushes it along. Takes six light boxes at once.' },
   cart1: { name: 'Rack trolley', cost: [700, 1800], stage: [1, 1], text: 'The same for whoever fills and picks from the racks.' },
   // the first of each comes as a pair from EQUIP, one for either floor
   dolly0: { name: 'Floor grav-clamp', gear: 'dolly', cost: [220, 300, 600], stage: [0, 1, 1], text: 'For crates on the ground floor. With another one, two people can move them at once.' },
@@ -78,7 +78,7 @@ export const PARTS = {
 };
 /** Seconds a vehicle takes to pull in. Androids come on foot. */
 export const arriving = kind => kind === 'android' ? 11 : 4.5;
-export const YARD = 3, PADS = 2, CART = 4, TIRED = 50; // docks are numbered from the street up: three in the yard, then the pads. A trolley holds four boxes. Wear at which a drone gets a service
+export const YARD = 3, PADS = 2, CART = 6, TIRED = 50; // docks are numbered from the street up: three in the yard, then the pads. A trolley holds six boxes. Wear at which a drone gets a service
 export const OFFICE = 2; // the room that comes with the Shopfront and can't be swapped
 export const ROOMS = {
   office: { name: 'Your office', cost: 0, text: 'Where you, sales and management work.' },
@@ -369,12 +369,12 @@ export class Sim {
     for (const p of this.s.packages) for (const [spot, set] of [[here(p.where, p.n) && !p.leg && !this.lifted?.(p) ? p.spot : undefined, used], [p.job && here(p.job.to, p.job.n) ? p.job.spot : undefined, due]]) if (spot !== undefined) for (const i of all[p.size].find(a => a[0] === spot)) { used.add(i); if (set !== due || !(p.job.cart && p.job.who === who)) set.add(i); }
     return all[size].find(a => a.every(i => !used.has(i) && !used.has(i + wide) && !used.has(i + 2 * wide) && [i - wide, i - 2 * wide].every(k => a.includes(k) || !due.has(k))))?.[0];
   }
-  /** Can another box set out for a lift? With people to see (hold) two loads can be on their way at once, and a box gets its place on the deck when it's brought there, so nobody waits for one that is still being fetched.
+  /** Can another box set out for a lift? With people to see (hold) several loads can be on their way at once, and a box gets its place on the deck when it's brought there, so nobody waits for one that is still being fetched.
    *  Never more than FLOW places in all: that much finds room even if nobody clears the far belt, so the crew can't all end up waiting at one end with a box in hand. */
   onward(to, size, who) {
     if (!this.hold) return this.spotFor(to, 0, size, who) !== undefined;
-    const wide = p => SPOTS.lift[p.size][0].length, sum = f => this.s.packages.reduce((n, p) => n + (f(p) ? wide(p) : 0), 0), due = p => p.job?.to === to;
-    return sum(p => due(p) && p.job.spot === undefined) < 2 * CART && sum(p => due(p) || p.where === to && !(p.leg === 2 && this.lifted?.(p))) + wide({ size }) <= FLOW;
+    const wide = p => SPOTS.lift[p.size][0].length;
+    return this.s.packages.reduce((n, p) => n + (p.job?.to === to || p.where === to && !(p.leg === 2 && this.lifted?.(p)) ? wide(p) : 0), 0) + wide({ size }) <= FLOW;
   }
   /** Places on the deck for boxes that were claimed without one, all or none. First asked, first served. */
   seat(list) {
@@ -818,13 +818,17 @@ export class Sim {
   /** The boxes someone can start on, soonest due first. */
   first(list, rush) { return list.filter(p => !p.job && !this.queued(p) && (!rush || this.hurried(p)) && (!this.handy || this.handy(p))).sort((a, b) => a.due - b.due || this.hurried(b) - this.hurried(a) || (b.dock !== undefined) - (a.dock !== undefined) || a.seq - b.seq); }
   take(list, to, who) { return list.find(p => !this.claim(p, to, typeof to === 'string' && to !== 'dock' ? to === 'down' ? p.dock : 0 : p.dock, who)) || null; }
-  /** More light boxes going the same way as p, claimed for the same person with a trolley: [p, ...]. */
-  more(p, who) {
-    const { to, n } = p.job, list = [p]; if (heavy(p.size) || !{ floor: ['up', 'dock', 'store'], up: ['store'], store: ['down', 'dock'], down: ['dock'] }[p.where]?.includes(to)) return list; p.job.cart = true;
-    const near = q => p.where === 'store' ? Math.abs(CELLS[q.n].bay - CELLS[p.n].bay) : -(q.spot || 0), // from a lift the front row goes first
-      all = this.first(this.at(p.where).filter(q => !heavy(q.size) && (to === 'dock' ? q.dock === n : to === 'down' ? q.dock !== undefined && !this.pad(q.dock) : !this.direct(q)))).sort((a, b) => near(a) - near(b));
-    for (const q of all) if (list.length < CART && !this.claim(q, to, to === 'down' ? q.dock : to === 'dock' ? n : 0, who)) { q.job.cart = true; list.push(q); }
-    if (list.length < 2) delete p.job.cart; return list;
+  /** The boxes to take along with p, claimed for the same person: three to six light ones on a trolley (cart: there is one), else two small ones in the hands, else only p. In the hands the first goes on top of the second. */
+  more(p, who, cart = true) {
+    const { to, n } = p.job, { where } = p, one = [p], ways = { floor: ['up', 'dock', 'store'], up: ['store'], store: ['down', 'dock'], down: ['dock'], bay: ['dock'] }[where];
+    if (heavy(p.size) || !ways?.includes(to)) return one; p.job.cart = true; // taken together, so they don't stand in each other's way
+    const near = q => where === 'store' ? Math.abs(CELLS[q.n].bay - CELLS[p.n].bay) : -(q.spot || 0), // from a lift the front row goes first
+      all = this.first(this.at(where).filter(q => !heavy(q.size) && (where !== 'bay' || q.n === p.n) && (to === 'dock' ? q.dock === n : to === 'down' ? q.dock !== undefined && !this.pad(q.dock) : !this.direct(q)))).sort((a, b) => near(a) - near(b));
+    const add = q => { if (this.claim(q, to, to === 'down' ? q.dock : to === 'dock' ? n : 0, who)) return false; return q.job.cart = true; };
+    if (cart && where !== 'bay') { const list = [p]; for (const q of all) if (list.length < CART && add(q)) list.push(q); if (list.length > 2) return list; for (const q of list.slice(1)) this.release(q); }
+    const high = q => CELLS[to === 'store' ? q.cell : where === 'store' ? q.n : 0].h > 1; // two on top of each other are out of reach on the top shelf
+    if (p.size === 'S') for (const q of all) if (q.size === 'S' && add(q)) { if (!high(q)) return [p, q]; if (!high(p) && (where !== 'up' || p.spot >> 1 === q.spot >> 1)) return [q, p]; this.release(q); }
+    delete p.job.cart; return one;
   }
   /** Straight from the floor to its vehicle: in the garage, when the vehicle is at the dock, when it's rush, or when the racks are full. */
   direct(p) { return p.where === 'floor' && p.dock !== undefined && (!this.stage.store || !!this.s.docks[p.dock] || this.hurried(p) || this.cellFor(p) === undefined); }
@@ -976,6 +980,6 @@ export function autoplay(sim, bot) {
   const worn = !sim.crew('mechanic').length && sim.service('you'); if (worn) return step(20 + worn.wear / 2.5, () => sim.mend(worn, 99, 4));
   const was = bot.at || 0, p = sim.chore('you', 'floor', false, was); if (!p) return step(1);
   const from = ['up', 'store'].includes(p.where) ? 1 : 0, to = ['store', 'down'].includes(p.job.to) ? 1 : 0; bot.at = to;
-  const list = s['cart' + from] ? sim.more(p, 'you') : [p];
-  return step((SIZES[p.size].need ? 13 : 9) + (list.length > 1 ? 2 + 4 * list.length : 0) + (from !== was ? 8 : 0) + (sim.lifting && (from !== to || sim.pad(p.job.n)) ? list.length > 1 ? 26 : 16 : 0), () => list.forEach(p => p.job && sim.move(p)));
+  const list = sim.more(p, 'you', !!s['cart' + from]);
+  return step((SIZES[p.size].need ? 13 : 9) + (list.length > 1 ? 2 + 4 * list.length : 0) + (from !== was ? 8 : 0) + (sim.lifting && (from !== to || sim.pad(p.job.n)) ? list.length > 2 ? 26 : 16 : 0), () => list.forEach(p => p.job && sim.move(p)));
 }

@@ -13,11 +13,11 @@ const gear = f => Object.entries(RIGS[f]).flatMap(([k, homes]) => homes.map((p, 
 
 test('nothing on the ground floor stands in anything else', () => {
   const [w, , d] = SIZES.XL.dims;
-  clear([...SLOTS.map((p, i) => ['slot ' + i, rect(p.x, p.z, w, d)]), ['up', deck('up')], ['down', deck('down')], ...DOCK.z.map((_, n) => ['bay ' + n, bay(n)]), ...gear(0), ['lift door', rect(LIFT.x, -3.9, 1.1, .9)]]);
+  clear([...SLOTS.map((p, i) => ['slot ' + i, rect(p.x, p.z, w, d)]), ['up', deck('up')], ['down', deck('down')], ...DOCK.z.map((_, n) => ['bay ' + n, bay(n)]), ...gear(0), ['lift door', rect(LIFT.x, -3.9, LIFT.wide - .2, .9)]]);
 });
 test('racks, decks and lifting gear upstairs keep apart, with room to work', () => {
   const rack = RACKS.map((r, i) => rect(RACK_AT[i].x + (r.n - 1) * CELL_W / 2, RACK_AT[i].z, r.n * CELL_W, RACK_D));
-  clear([...rack.map((r, i) => [RACKS[i].name, r]), ['up', deck('up')], ['down', deck('down')], ...gear(1), ['lift door', rect(LIFT.x, -3.9, 1.1, .9)]]);
+  clear([...rack.map((r, i) => [RACKS[i].name, r]), ['up', deck('up')], ['down', deck('down')], ...gear(1), ['lift door', rect(LIFT.x, -3.9, LIFT.wide - .2, .9)]]);
   RACKS.forEach((r, i) => { const front = rack[i][RACK_AT[i].face > 0 ? 3 : 2], need = r.light ? 1.1 : 2.3, lane = [rack[i][0], rack[i][1], ...(RACK_AT[i].face > 0 ? [front, front + need] : [front - need, front])]; for (const [j, o] of rack.entries()) assert.ok(j === i || !hit(lane, o), `${r.name} has no aisle past ${RACKS[j].name}`); });
 });
 test('lifting gear has 1.7 m in front of every floor bay', () => { DOCK.z.forEach((_, n) => { const b = bay(n), front = BAY.face[n] > 0 ? [b[0], b[1], b[3], b[3] + 1.7] : [b[0], b[1], b[2] - 1.7, b[2]]; DOCK.z.forEach((_, m) => assert.ok(m === n || !hit(front, bay(m)), `${n} ${m}`)); }); });

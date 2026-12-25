@@ -55,9 +55,9 @@ function depth(me, boxes) { // deepest vertex inside a box, and which mesh it be
   });
   return worst;
 }
-function perform(me, world, box, dest) {
+function perform(me, world, box, dest, top) {
   let worst = { d: 0 }, slide = 0, stretch = 0, t = 0, late = 0;
-  me.target = box; me.start(me.carry(box, dest));
+  me.target = box; me.start(me.carry(box, dest, top));
   const was = {};
   let still = false;
   while (me.busy && t < 40) {
@@ -119,6 +119,14 @@ test('nobody passes through a box, feet stay put, hands stay on', () => {
   for (const size of ['S', 'M', 'L', 'XL']) { // off the lift, onto a bay and off it again
     run(size, 0, { ...deckSpot('down', 0, size, 2, 'front'), where: 'down' }, { to: 'bay', n: 0 }); run(size, 0, { ...baySpot(1, size, 0), where: 'bay', n: 1 }, { to: 'dock', kind: 'van' });
     for (const n of SIZES[size].need ? [2, 17] : [2, 7, 12, 17, 32, 36]) { run(size, 1, { ...deckSpot('up', 1, size, 2, 'front'), where: 'up' }, { to: 'store', n }); run(size, 1, { ...cellAt(n, size), where: 'store', n }, { to: 'down', n: 0 }); } // every shelf height, both ways round
+  }
+  for (const [floor, a, b, da, db] of [ // two parcels at once: a goes on top of b
+    [0, { ...SLOTS[5] }, { ...SLOTS[6] }, { to: 'up', spot: 1 }, { to: 'up', spot: 0 }], [1, { ...deckSpot('up', 1, 'S', 4, 'front'), where: 'up' }, { ...deckSpot('up', 1, 'S', 5, 'front'), where: 'up' }, { to: 'store', n: 12 }, { to: 'store', n: 7 }],
+    [1, { ...cellAt(12, 'S'), where: 'store', n: 12 }, { ...cellAt(2, 'S'), where: 'store', n: 2 }, { to: 'down', n: 0, spot: 1 }, { to: 'down', n: 0, spot: 0 }], [1, { ...cellAt(2, 'S'), where: 'store', n: 2 }, { ...cellAt(7, 'S'), where: 'store', n: 7 }, { to: 'down', n: 0, spot: 1 }, { to: 'down', n: 0, spot: 0 }],
+    [0, { ...baySpot(0, 'S', 3), where: 'bay', n: 0 }, { ...baySpot(0, 'S', 4), where: 'bay', n: 0 }, { to: 'up', spot: 1 }, { to: 'up', spot: 0 }]]) {
+    const { world, me } = stage(floor), [top, low] = [a, b].map(p => put(world, 'S', p.x, p.z, p.yaw || 0, p.y || 0, p.where, p.n)), r = perform(me, world, low, db, { box: top, dest: da });
+    rows.push(`2S ${b.where || 'floor'}${b.n ?? ''} to ${db.to}${db.n ?? ''} ${r.secs.toFixed(1)} s, deepest ${(r.worst.d * 100).toFixed(1)} cm ${JSON.stringify(r.worst)}, foot slide ${(r.slide * 100).toFixed(1)} cm, reach short by ${(r.stretch * 100).toFixed(1)} cm`);
+    if (r.worst.d > .012 || r.slide > .01 || r.stretch > .012 || top.by || low.by) bad++;
   }
   console.log(rows.join('\n'));
   assert.equal(bad, 0);

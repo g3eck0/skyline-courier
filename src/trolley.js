@@ -34,8 +34,8 @@ export function createTrolleys({ scene, mats, weld }, world, people, heights) {
       floor: base_, base: base_, lift: null, home, model, pos, yaw: home.yaw, by: null, items: [], v: 0, t: Math.random() * 9,
       solid: () => ({ x: pos.x, z: pos.z, hx: .19, hz: CART.l / 2, yaw: c.yaw, top: 1.15, cart: c }),
       get at() { return { x: pos.x, z: pos.z, yaw: c.yaw }; },
-      /** Bottom middle of place k: two along the bed, then two on top of those. */
-      spot(k) { const off = k % 2 ? -CART.off : CART.off; return { x: pos.x + Math.sin(c.yaw) * off, y: c.y + CART.y + (k > 1 ? c.items[k - 2]?.dims[1] || 0 : 0), z: pos.z + Math.cos(c.yaw) * off }; },
+      /** Bottom middle of place k: two along the bed, then two on top of those, and two more. */
+      spot(k) { const off = k % 2 ? -CART.off : CART.off; return { x: pos.x + Math.sin(c.yaw) * off, y: c.y + CART.y + c.items.reduce((h, b, i) => h + (i < k && i % 2 === k % 2 ? b.dims[1] : 0), 0), z: pos.z + Math.cos(c.yaw) * off }; },
       /** Height of whatever it's on. lift: the cabin's, while it's in there. */
       get y() { return c.lift ?? heights[c.floor]; },
       /** A place within a step or two of the next box, and handy for the ones after it, with room to push it there and to work at each. Null when it's fine where it is. */
