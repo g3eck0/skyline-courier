@@ -101,18 +101,20 @@ export const UPGRADES = {
   lift: { name: 'Lift motors', cost: 160, max: 4, text: 'Goods lifts travel 25% faster.' },
   clean: { name: 'Clean plates', cost: 260, max: 4, text: 'Police trace fades 40% faster.' },
 };
-// what each job does, how many you can have at each stage, and what it pays from trainee to expert
+// what each job does, how many you can have on each shift at each stage, and what it pays from trainee to expert. night: what it comes down to on the night shift, where that's different
 export const JOBS = {
   sorter: { name: 'Sorting', one: 'Sorter', max: [0, 2, 2], pay: [38, 48, 60, 74, 90], text: 'Scans boxes as they come in and puts them in the lift up to the racks, unless a vehicle at a dock is taking them. Helps load when the floor is clear.' },
   warehouse: { name: 'Warehouse', one: 'Warehouse worker', max: [0, 2, 3], pay: [38, 48, 60, 74, 90], text: 'Takes boxes out of the lift and puts them in the racks, zone by zone. Helps the loaders pick and load when the lift is empty.' },
   loader: { name: 'Loading', one: 'Loader', max: [0, 3, 4], pay: [38, 48, 60, 74, 90], text: 'Picks what a vehicle has been ordered to take, sends it down the second lift and loads it. Helps out elsewhere when nothing is ordered.' },
-  driver: { name: 'Driving', one: 'Driver', max: [0, 4, 6], pay: [42, 54, 68, 84, 102], text: 'Drives a bike or van you own. Better drivers are faster.' },
+  driver: { name: 'Driving', one: 'Driver', max: [0, 4, 6], pay: [42, 54, 68, 84, 102], text: 'Drives a bike or van you own. Better drivers are faster.', night: 'Nobody takes deliveries at night, so a night driver loads the vehicles for the morning.' },
   mechanic: { name: 'Maintenance', one: 'Mechanic', max: [0, 1, 2], pay: [54, 70, 88, 109, 132], text: 'Goes up to the roof to service worn drones. Helps in the racks in between.' },
   operator: { name: 'Automation', one: 'Operator', max: [0, 1, 1], pay: [54, 70, 88, 109, 132], text: 'Runs the automation desk. Better operators react faster. With nobody at the desk, every automation stops.' },
   sales: { name: 'Sales', one: 'Sales rep', max: [0, 1, 2], pay: [48, 62, 78, 97, 118], text: 'Finds more contracts, at better prices, and more fixed-term deals.' },
   manager: { name: 'Management', one: 'Manager', max: [0, 1, 1], pay: [62, 80, 100, 124, 150], text: 'Deals with trouble on the road, gives raises when they are due and, if you allow it, signs contracts when there is room.' },
-  night: { name: 'Night shift', one: 'Night hand', max: [0, 2, 4], pay: [16, 20, 25, 31, 38], text: 'Works from midnight to 05:00, while everyone else is at home, and does whatever needs doing on the floor and in the racks. As good as the day crew, but they do like to have fun.' }, // five hours a day, so less a payday, but more an hour
 };
+export const NIGHT_PAY = .42; // of the day crew's: five hours a day instead of nineteen, so less a payday, but more an hour
+/** What a job pays by grade, for someone with that role and shift. */
+export const scale = m => JOBS[m.role].pay.map(p => Math.round(p * (m.night ? NIGHT_PAY : 1)));
 export const GRADES = [['Trainee', 0], ['Regular', 2.5], ['Skilled', 4.5], ['Senior', 6.5], ['Expert', 8.5]];
 export const grade = m => GRADES.findLastIndex(g => m.skill >= g[1]);
 /** Someone doing a job they weren't trained for is worth a bit more than half. */
@@ -145,7 +147,8 @@ export const AWARDS = {
   fivehundred: { name: 'City runs on you', text: 'Deliver 500 boxes.', cash: 500, at: s => s.delivered >= 500 },
   legend: { name: 'Night legend', text: 'Finish 50 contracts in a row on time.', cash: 1000, at: s => s.stats.streak >= 50 },
 };
-const NAMES = ['Juno Vale', 'Kaz Oduya', 'Mika Renn', 'Dex Halloran', 'Suri Tan', 'Ro Castellan', 'Ines Quill', 'Teo Marsh', 'Nyx Adeyemi', 'Bram Solis', 'Yuki Arden', 'Pax Moreau', 'Lio Ferreira', 'Zed Okafor', 'Remy Volk', 'Asha Dorn', 'Cato Lindqvist', 'Vesna Okoro', 'Milo Sandoval', 'Ines Farrow', 'Jax Petrov', 'Orla Kimura', 'Tomas Reyes', 'Wren Abara', 'Silas Nakata', 'Dara Finch'];
+const NAMES = ['Juno Vale', 'Kaz Oduya', 'Mika Renn', 'Dex Halloran', 'Suri Tan', 'Ro Castellan', 'Ines Quill', 'Teo Marsh', 'Nyx Adeyemi', 'Bram Solis', 'Yuki Arden', 'Pax Moreau', 'Lio Ferreira', 'Zed Okafor', 'Remy Volk', 'Asha Dorn', 'Cato Lindqvist', 'Vesna Okoro', 'Milo Sandoval', 'Ines Farrow', 'Jax Petrov', 'Orla Kimura', 'Tomas Reyes', 'Wren Abara', 'Silas Nakata', 'Dara Finch',
+  'Noor Halvorsen', 'Ezra Quist', 'Lena Obuya', 'Finn Takeda', 'Zola Brandt', 'Hugo Salcedo', 'Priya Lund', 'Otis Varga', 'Mei Castor', 'Ivo Rask', 'Tess Amadi', 'Luca Brenner', 'Sable Ito', 'Gus Pereira', 'Ada Voss', 'Rafi Stone', 'Nell Okada', 'Bo Lindgren', 'Cleo Marsh', 'Vik Sorenson']; // two full crews and everyone looking for work
 const CLIENTS = ['Halcyon Noodle', 'Mirrorbyte', 'Ohm & Daughters', 'Pale Lotus Clinic', 'Vantablack Records', 'Kestrel Optics', 'Saltwater Bank', 'Tin Saint Prosthetics', 'Nightjar Florist', 'Copperline Tools', 'Umbra Tailors', 'Little Mercury Pharmacy'];
 const SHADY = ['No Name Given', 'The Quiet Room', 'Red Thread', 'A Friend of a Friend'];
 
@@ -182,9 +185,10 @@ export class Sim {
     for (const f of s.fleet) { f.wear ??= 0; f.fix = null; } for (const r of s.rules) if (r?.call === 'drone') r.call = null;
     for (const [n, v] of s.docks.entries()) if (v?.kind === 'drone' && !this.pad(n)) this.clear(n); // drones used to land in the yard
     for (const f of s.fleet) if (f.kind === 'drone' && f.bay !== undefined && !this.pad(f.bay)) f.bay = undefined; s.stats = { ...fresh.stats, ...s.stats }; s.set = { ...fresh.set, ...s.set };
+    s.applicants = s.applicants.filter(m => m.role !== 'night'); s.crew.filter(m => m.role === 'night').forEach((m, i) => { m.role = m.knack = ['loader', 'warehouse', 'sorter', 'loader'][i % 4]; m.night = true; }); // the night shift used to be a job of its own
     let n = 0;
     for (const m of [...s.crew, ...s.applicants]) { if (m.role === 'handler') m.role = n++ % 2 ? 'sorter' : 'loader'; m.knack ||= m.role; }
-    for (const m of s.crew) m.wage = Math.min(m.wage, JOBS[m.role].pay.at(-1));
+    for (const m of s.crew) m.wage = Math.min(m.wage, scale(m).at(-1));
     for (const [i, k] of s.rooms.entries()) if (k && !ROOMS[k]) { s.cash += GONE[k] || 0; s.rooms[i] = null; }
     for (const v of s.docks) if (v) { v.skip ||= []; if (v.state === 'arriving') v.t = Math.min(v.t, arriving(v.kind)); } // anything hired at night used to come at 6am
     this.byLift(); s.racks ||= []; if (s.stage) s.racks[0] = true; s.lifts ||= newLifts(); s.plans ||= [];
@@ -233,6 +237,8 @@ export class Sim {
   get hour() { return (18 + this.s.time / DAY * 24) % 24; }
   /** The day crew is at work. From midnight they're at home, and the night shift is in. */
   get onShift() { return this.hour >= IN - 1e-6; }
+  /** It's this person's shift. */
+  works(m) { return !!m?.night !== this.onShift; }
   get day() { return Math.max(1, Math.floor(.75 + this.s.time / DAY)); }
   /** The first closing time from a moment on. */
   closing(at) { const c = (CLOSE - 18) * HOUR; return c + DAY * Math.ceil((at - c) / DAY); }
@@ -248,13 +254,14 @@ export class Sim {
   /** What you're doing. Left to yourself you take whatever job nobody has: the floor first, then the automation desk, sales, management. */
   get duty() {
     const s = this.s; if (this.away) return 'driver'; if (s.boss !== 'auto' && (s.boss !== 'operator' || !this.crew('operator').length) && !this.unready(s.boss)) return s.boss;
-    return !this.staffed || !s.floors || !this.onShift ? 'floor' : s.rooms.includes('dispatch') && !this.crew('operator').length ? 'operator' : !this.crew('sales').length ? 'sales' : !this.crew('manager').length ? 'manager' : 'lead';
+    return !this.staffed || !s.floors ? 'floor' : s.rooms.includes('dispatch') && !this.crew('operator').length ? 'operator' : !this.crew('sales').length ? 'sales' : !this.crew('manager').length ? 'manager' : 'lead';
   }
   /** Someone is at the automation desk. atDesk is false while you're still on your way to it. */
-  get running() { return this.room('dispatch') > 0 && (this.onShift && this.crew('operator').length > 0 || (this.duty === 'operator' && this.s.atDesk !== false)); }
+  get running() { return this.room('dispatch') > 0 && (this.crew('operator').length > 0 || (this.duty === 'operator' && this.s.atDesk !== false)); }
   /** One dock's automation. on: give each vehicle there the standing order { what, zones, top }. call: null, 'best', 'spare' (the best one, but only while none of your own is in) or a kind to hire. full, late, empty and at (an hour) are the reasons to send. */
   rule(n) { return this.s.rules[n] ||= { on: false, what: 'all', zones: this.zones, top: null, call: null, full: true, late: true, empty: false, at: null }; }
-  crew(role) { return this.s.crew.filter(m => m.role === role); }
+  /** Everyone in a job on one shift: the one that's at work, if you don't say which. */
+  crew(role, night = !this.onShift) { return this.s.crew.filter(m => m.role === role && !!m.night === night); }
   /** Combined level of everyone in a job. */
   skill(role) { return this.crew(role).reduce((n, m) => n + level(m), 0) + (this.s.upstairs && this.duty === role ? BOSS.skill : 0); }
   /** The floor, the racks and the vehicles are all covered, so you can leave them to it. */
@@ -612,7 +619,7 @@ export class Sim {
     return r.late && this.tight(n) ? 'late' : r.at !== null && Math.floor(this.hour) === r.at ? 'time' : r.full && why === 'full' ? 'full' : r.empty && why ? 'empty' : null;
   }
   /** The desk will send this one by itself, so there's no need to ask. */
-  handled(n, why) { const r = this.rule(n); return (this.running || !this.onShift && this.room('dispatch') > 0 && this.crew('operator').length > 0) && (r.empty || r.full && why === 'full'); }
+  handled(n, why) { const r = this.rule(n); return (this.running || !this.onShift && this.room('dispatch') > 0 && this.crew('operator', false).length > 0) && (r.empty || r.full && why === 'full'); }
   dismiss(n) {
     const v = this.s.docks[n];
     if (!v || v.owned || this.at('dock', n).length || this.s.packages.some(p => p.job?.to === 'dock' && p.job.n === n)) return false;
@@ -736,28 +743,30 @@ export class Sim {
   room(k) { const n = this.s.rooms.filter(r => r === k).length; return n ? .5 + n / 2 : 0; }
 
   // ------------------------------------------------------------ people and fleet
-  /** Someone new looks for work in every job that has a place and nobody waiting. At payday they all make way for others. */
+  /** Someone new looks for work in every job on either shift that has a place and nobody waiting. At payday they all make way for others. */
   recruit(all) {
     const s = this.s; if (all) s.applicants = []; const taken = new Set([...s.crew, ...s.applicants].map(m => m.name));
-    for (const role of Object.keys(JOBS)) if (!this.cantTake(role) && !s.applicants.some(m => m.role === role)) {
+    for (const night of [false, true]) for (const role of Object.keys(JOBS)) if (!this.cantTake(role, night) && !s.applicants.some(m => m.role === role && !!m.night === night)) {
       const name = this.pick(NAMES.filter(n => !taken.has(n)));
       taken.add(name);
-      const m = { id: s.nextId++, name, role, knack: role, trait: this.pick(Object.keys(TRAITS)), skill: Math.round(this.between(1, 2.6 + s.stage * 1.6) * 10) / 10, mood: 80, look: Math.floor(this.rnd() * 6) };
+      const m = { id: s.nextId++, name, role, knack: role, night, trait: this.pick(Object.keys(TRAITS)), skill: Math.round(this.between(1, 2.6 + s.stage * 1.6) * 10) / 10, mood: 80, look: Math.floor(this.rnd() * 6) };
       m.wage = this.ask(m); s.applicants.push(m);
     }
   }
   /** The scale for the job and grade. Nobody earns more than the top of it. */
-  ask(m) { return Math.round(JOBS[m.role].pay[grade(m)] * (1 - .15 * this.room('lounge'))); }
-  get places() { return 5 + this.s.stage * 4 + JOBS.night.max[this.s.stage]; }
+  ask(m) { return Math.round(scale(m)[grade(m)] * (1 - .15 * this.room('lounge'))); }
+  /** Room for this many on each shift. */
+  get places() { return 5 + this.s.stage * 4; }
+  crowded(night) { return this.s.crew.filter(m => !!m.night === !!night).length >= this.places; }
   /** The place a job is done in that you don't have yet, or null. */
   unready(role) { const s = this.s; return role === 'operator' && !this.room('dispatch') ? 'Needs an automation desk' : role === 'mechanic' && !this.room('workshop') ? 'Needs a workshop' : ['sales', 'manager'].includes(role) && !s.floors ? 'Needs an office floor' : null; }
-  cantTake(role) { const no = this.unready(role); if (no) return no; const max = JOBS[role].max[this.s.stage]; return this.crew(role).length >= max ? `Only ${max} here for now` : null; }
+  cantTake(role, night = false) { const no = this.unready(role); if (no) return no; const max = JOBS[role].max[this.s.stage]; return this.crew(role, !!night).length >= max ? `Only ${max} here for now` : null; }
   hire(id) {
     const s = this.s, i = s.applicants.findIndex(m => m.id === id);
-    if (i < 0 || s.stage < 1 || s.crew.length >= this.places || this.cantTake(s.applicants[i].role)) return false;
+    if (i < 0 || s.stage < 1 || this.crowded(s.applicants[i].night) || this.cantTake(s.applicants[i].role, s.applicants[i].night)) return false;
     const m = s.applicants.splice(i, 1)[0];
     s.crew.push(m);
-    const f = m.role === 'driver' && s.fleet.find(f => CARRIERS[f.kind].driver && !s.crew.some(c => c.id === f.driver));
+    const f = m.role === 'driver' && !m.night && s.fleet.find(f => CARRIERS[f.kind].driver && !s.crew.some(c => c.id === f.driver));
     if (f) f.driver = m.id;
     this.emit('hired', { id: m.id });
     return true;
@@ -765,16 +774,16 @@ export class Sim {
   /** Give someone another job, on that job's pay. */
   assignJob(id, role) {
     const s = this.s, m = s.crew.find(m => m.id === id);
-    if (!m || m.role === role || this.cantTake(role) || s.fleet.some(f => f.driver === id && f.busy)) return false;
+    if (!m || m.role === role || this.cantTake(role, m.night) || s.fleet.some(f => f.driver === id && f.busy)) return false;
     for (const f of s.fleet) if (f.driver === id) f.driver = null;
     this.letGo(id);
     m.role = role; m.wage = this.ask(m);
-    const f = role === 'driver' && s.fleet.find(f => CARRIERS[f.kind].driver && !s.crew.some(c => c.id === f.driver)); if (f) f.driver = id;
+    const f = role === 'driver' && !m.night && s.fleet.find(f => CARRIERS[f.kind].driver && !s.crew.some(c => c.id === f.driver)); if (f) f.driver = id;
     this.emit('job', { id });
     return true;
   }
   /** What a raise brings someone to: what they're due, else the next step of the scale. undefined at the top of it. */
-  nextPay(m) { const ask = this.ask(m); return m.wage < ask ? ask : JOBS[m.role].pay.find(p => p > m.wage); }
+  nextPay(m) { const ask = this.ask(m); return m.wage < ask ? ask : scale(m).find(p => p > m.wage); }
   raise(id) { const m = this.s.crew.find(m => m.id === id), to = m && this.nextPay(m); if (!to) return; m.wage = to; m.mood = Math.min(100, m.mood + 18); }
   fire(id, quit) { const s = this.s, i = s.crew.findIndex(m => m.id === id); if (i < 0) return; const m = s.crew.splice(i, 1)[0]; for (const f of s.fleet) if (f.driver === id) f.driver = null; this.letGo(id); this.emit(quit ? 'quit' : 'fired', { id, name: m.name }); }
   assign(fleetId, crewId) { const f = this.s.fleet.find(f => f.id === fleetId); if (!f || f.busy || this.s.fleet.some(g => g.driver === crewId && g.busy)) return false; for (const g of this.s.fleet) if (g.driver === crewId) g.driver = f.driver; f.driver = crewId; return true; }
@@ -796,7 +805,7 @@ export class Sim {
   buyVehicle(kind) {
     const s = this.s, c = CARRIERS[kind]; if (this.cantBuy(kind)) return false;
     this.pay(-c.price, 'vehicle');
-    const spare = c.driver && s.crew.find(m => m.role === 'driver' && !s.fleet.some(f => f.driver === m.id));
+    const spare = c.driver && s.crew.find(m => m.role === 'driver' && !m.night && !s.fleet.some(f => f.driver === m.id));
     s.fleet.push({ id: s.nextId++, kind, driver: spare ? spare.id : null, busy: false, km: 0, wear: 0, fix: null, bay: this.lots(kind).find(n => !this.home(n)) });
     return true;
   }
@@ -841,7 +850,7 @@ export class Sim {
   hurried(p) { return p.svc === 'rush' || p.due < this.s.time; }
   /** Next box for someone, claimed for them. at: the floor they're on, so they finish there before taking the lift. rush keeps to boxes that can't wait. */
   chore(who, role = 'loader', rush = false, at = 0) {
-    if (who !== 'you' && (role === 'night') === this.onShift) return null;
+    if (who !== 'you' && !this.works(this.mate(who))) return null; if (role === 'driver') role = 'loader';
     const none = r => !this.crew(r).length, out = at && (none('warehouse') || !this.at('down').some(p => p.leg === 2 && !p.job)) ? ['gather', 'load'] : ['load', 'gather']; // a lift can't unload onto a full deck, so with someone else at the racks that comes first
     const jobs = role === 'sorter' ? ['scan', 'load', 'back'] : role === 'warehouse' || role === 'mechanic' ? ['shelve', 'gather', 'load'] : role === 'loader' ? [...out, ...(none('warehouse') ? ['shelve'] : []), 'back', 'scan'] : at ? ['gather', 'shelve', 'load', 'back', 'scan'] : ['load', 'back', 'gather', 'scan', 'shelve'];
     // the 3D layer counts who else is on a floor. Nobody comes down for a box when two are there to take it, and the last one on the ground stays to clear the lift
@@ -910,7 +919,7 @@ export class Sim {
   get behind() { return this.s.packages.some(p => p.due < this.s.time); }
   /** A manager signs what fits, once nothing is late, pays what's due and settles trouble on the road. When you cover the job you only sign. */
   manage(dt) {
-    const s = this.s, own = this.onShift && this.crew('manager')[0], m = own || (this.duty === 'manager' && s.upstairs && s.set.sign && BOSS); if (!m) return;
+    const s = this.s, own = this.crew('manager')[0], m = own || (this.duty === 'manager' && s.upstairs && s.set.sign && BOSS); if (!m) return;
     if ((s.desk = (s.desk || 0) - dt) > 0) return;
     s.desk = 12 - .7 * level(m);
     if (own && s.event) { this.answer(s.event.fee < Math.max(60, s.cash * .2) ? 'pay' : 'reroute'); this.learn(m.id, .1); return; }
@@ -1002,7 +1011,7 @@ export function autoplay(sim, bot) {
   for (const k in UPGRADES) if (s.cash > sim.upCost(k) * 3 && s.cash - sim.upCost(k) > 150) sim.buyUp(k);
   for (const m of s.crew) if (m.wage < sim.ask(m) && s.cash > 400) sim.raise(m.id);
   if (s.stage > 0 && s.cash > 900) {
-    for (const m of [...s.applicants]) if (m.role === 'mechanic' ? s.fleet.some(f => f.kind === 'drone') : m.role !== 'driver' || s.fleet.some(f => CARRIERS[f.kind].driver && !f.driver)) sim.hire(m.id);
+    for (const m of [...s.applicants]) if (m.role === 'mechanic' ? s.fleet.some(f => f.kind === 'drone') : m.role !== 'driver' || !m.night && s.fleet.some(f => CARRIERS[f.kind].driver && !f.driver)) sim.hire(m.id);
     sim.buyVehicle(s.fleet.length ? 'van' : 'bike'); if (s.cash > 2600) sim.buyVehicle('drone');
   }
   for (const [k, spare] of [['cart0', 2], ['yard', 1.6], ['cart1', 2.5], ['belt', 3], ['floors', 1.8], ['pads', 1.8], ['droid', 4]]) if (s.cash > PARTS[k].cost[s[k]] * spare) sim.buyPart(k);

@@ -16,7 +16,7 @@ function play(seed, mins) {
   sim.pay = (n, why) => { if (!['building', 'equipment', 'upgrade', 'vehicle', 'room', 'sold', 'wages'].includes(why)) sim.net += n; pay(n, why); };
   for (let t = 0; t < mins * 60; t += .25) {
     sim.tick(.25); bot.busy -= .25; autoplay(sim, bot);
-    for (const m of sim.s.crew) if (['sorter', 'loader', 'warehouse', 'night'].includes(m.role)) { // staff work at walking pace too
+    for (const m of sim.s.crew) if (['sorter', 'loader', 'warehouse'].includes(m.role)) { // staff work at walking pace too
       m.wait = (m.wait || 0) - .25;
       if (m.wait <= 0) { if (m.box) { if (sim.find(m.box)?.job) sim.move(sim.find(m.box)); m.box = null; } const p = sim.chore(m.id, m.role, false, m.at || 0); if (p) m.at = ['store', 'down'].includes(p.job.to) ? 1 : 0; if (p) { m.box = p.id; m.wait = 9; } else m.wait = 1; }
     }
@@ -25,11 +25,25 @@ function play(seed, mins) {
   return { sim, at };
 }
 
-test('the night shift works only from midnight to five, on any job', () => {
-  const sim = make(1, STAFF), s = sim.s; s.packages.length = 0; s.crew = [hand(80, 'sorter'), hand(81, 'night')]; box(sim, 'S', 'strip', 1, 1);
-  for (const h of [5, 12, 23.9]) { at(sim, h); assert.equal(sim.chore(81, 'night'), null); }
-  for (const h of [0, 4.9]) { at(sim, h); assert.equal(sim.chore(80, 'sorter'), null); const p = sim.chore(81, 'night'); assert.equal(p.job.to, 'up'); sim.release(p); }
-  Object.assign(s.packages[0], { where: 'store', n: 0, cell: 0, dock: 0 }); assert.equal(sim.chore(81, 'night', false, 1).job.to, 'down');
+test('the night shift works only from midnight to five', () => {
+  const sim = make(1, STAFF), s = sim.s; s.packages.length = 0; s.crew = [hand(80, 'sorter'), { ...hand(81, 'sorter'), night: true }]; box(sim, 'S', 'strip', 1, 1);
+  for (const h of [5, 12, 23.9]) { at(sim, h); assert.equal(sim.chore(81, 'sorter'), null); }
+  for (const h of [0, 4.9]) { at(sim, h); assert.equal(sim.chore(80, 'sorter'), null); const p = sim.chore(81, 'sorter'); assert.equal(p.job.to, 'up'); sim.release(p); }
+});
+
+test('the night shift has every job of the day crew, with its own places, its own pay and its own people at the desks', () => {
+  const sim = make(1, { ...STAFF, stage: 2, rooms: ['dispatch', 'workshop', 'office'], floors: 1, cash: 1e5 }), s = sim.s, jobs = night => s.applicants.filter(m => !!m.night === night).map(m => m.role).sort(); s.crew = [];
+  sim.recruit(true); assert.deepEqual(jobs(true), Object.keys(JOBS).sort()); assert.deepEqual(jobs(false), jobs(true)); assert.ok(s.applicants.every(m => m.name));
+  s.crew = Array.from({ length: sim.places }, (_, i) => hand(100 + i, 'loader')); const id = s.applicants.find(m => m.night && m.role === 'loader').id; assert.match(sim.cantTake('loader'), /Only/); assert.ok(sim.hire(id)); // a full day crew leaves the night's places alone
+  const m = s.crew.at(-1); assert.ok(sim.ask({ ...m, night: false }) > 2 * sim.ask(m)); m.skill = 10; for (let i = 0; i < 9; i++) sim.raise(id); assert.equal(sim.nextPay(m), undefined);
+  s.crew = [hand(80, 'operator'), hand(81, 'sales')]; at(sim, 12); assert.ok(sim.running); const day = sim.rate(); at(sim, 1); assert.ok(!sim.running && sim.rate() < day);
+  s.crew.push({ ...hand(82, 'operator'), night: true }, { ...hand(83, 'sales'), night: true }); assert.ok(sim.running); assert.equal(sim.rate(), day); at(sim, 12); assert.equal(sim.rate(), day); // not twice as good
+  s.crew = [{ ...hand(84, 'driver'), night: true }]; sim.buyVehicle('bike'); assert.equal(s.fleet[0]?.driver ?? null, null); at(sim, 1); s.packages.length = 0; box(sim, 'S', 'strip', 1, 1); assert.ok(sim.chore(84, 'driver')); // loads instead
+});
+
+test('a save from when the night shift was one job keeps its people', () => {
+  const sim = make(1, { ...STAFF, crew: [1, 2, 3].map(i => ({ ...hand(80 + i, 'night'), wage: 25 })), applicants: [hand(90, 'night')] }), s = sim.s;
+  assert.deepEqual(s.crew.map(m => [m.role, m.knack, m.night, m.wage]), ['loader', 'warehouse', 'sorter'].map(r => [r, r, true, 25])); assert.ok(s.applicants.every(m => JOBS[m.role]));
 });
 
 const at = (sim, hour) => { sim.s.time = DAY * 9 + ((hour + 6) % 24) * HOUR; };
@@ -493,7 +507,7 @@ test('two parcels are carried by hand, three light boxes or more go on the troll
   const top = CELLS.findIndex((c, i) => high(i)); assert.deepEqual(pair(0, top), [top, 0]); assert.deepEqual(pair(top, 0), [top, 0]); assert.equal(pair(top, top + 1).length, 1); // the lower one of the pair is never up on the top shelf
 });
 test('someone looks for work in every job that has a place', () => {
-  const sim = make(1, { stage: 1, floors: 0, crew: [] }), s = sim.s, roles = () => s.applicants.map(m => m.role).sort(); assert.deepEqual(roles(), ['driver', 'loader', 'night', 'sorter', 'warehouse']); const id = s.applicants.find(m => m.role === 'sorter').id;
+  const sim = make(1, { stage: 1, floors: 0, crew: [] }), s = sim.s, roles = () => s.applicants.filter(m => !m.night).map(m => m.role).sort(); assert.deepEqual(roles(), ['driver', 'loader', 'sorter', 'warehouse']); const id = s.applicants.find(m => m.role === 'sorter').id;
   assert.ok(sim.hire(id)); assert.ok(!roles().includes('sorter')); s.cash = 1e5; sim.buyPart('floors'); assert.ok(roles().includes('sales') && roles().includes('manager') && roles().includes('sorter')); sim.payday(); assert.equal(new Set([...s.crew, ...s.applicants].map(m => m.name)).size, s.crew.length + s.applicants.length);
 });
 test('the map follows a vehicle from home past its stops and back, also when it has to take the long way round', () => {
