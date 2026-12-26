@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RACKS, CELLS, SIZES } from './sim.js';
-import { cellAt, deckSpot, baySpot, RACK_AT, CELL_W, RACK_D, SHELVES, GOODS, BAY, DOCK, SLOTS, LIFT, WALLS, RIGS, CARTS, CART, SHAFTS, WAYS, setBelts, liftYaw, hallWalls, HOME, HOMEWARD, CORNER, alongside } from './layout.js';
-import { findPath, standable, rigHits } from './nav.js';
+import { cellAt, deckSpot, baySpot, RACK_AT, CELL_W, RACK_D, SHELVES, GOODS, BAY, DOCK, PENS, LIFT, WALLS, RIGS, CARTS, CART, SHAFTS, WAYS, setBelts, liftYaw, hallWalls, HOME, HOMEWARD, CORNER, alongside } from './layout.js';
+import { findPath, standable, rigHits, touches } from './nav.js';
 import { pusher, PUSHED } from './trolley.js';
+import { shutIn } from './landing.js';
+import { litter } from './testing.js';
 
 const rect = (x, z, w, d) => [x - w / 2, x + w / 2, z - d / 2, z + d / 2], hit = (a, b) => a[0] < b[1] - 1e-6 && b[0] < a[1] - 1e-6 && a[2] < b[3] - 1e-6 && b[2] < a[3] - 1e-6;
 const bay = n => [BAY.x, BAY.x + BAY.dx * 3, ...[BAY.z[n] - BAY.face[n] * BAY.dz / 2, BAY.z[n] + BAY.face[n] * BAY.dz * 1.5].sort((a, b) => a - b)];
@@ -15,9 +17,15 @@ const gear = f => Object.entries(RIGS[f]).flatMap(([k, homes]) => homes.map((p, 
 
 test('nothing on the ground floor stands in anything else, with belts of any length', () => {
   for (const rows of [3, 4, 5]) { setBelts(rows);
-  const [w, , d] = SIZES.XL.dims;
-  clear([...SLOTS.map((p, i) => ['slot ' + i, rect(p.x, p.z, w, d)]), ['up', deck('up')], ['down', deck('down')], ...DOCK.z.map((_, n) => ['bay ' + n, bay(n)]), ...gear(0), ['lift door', rect(LIFT.x, -3.9, LIFT.wide - .2, .9)]]); }
+  clear([...PENS.map((p, i) => ['pen ' + i, [p.x0, p.x1, p.z0, p.z1]]), ['up', deck('up')], ['down', deck('down')], ...DOCK.z.map((_, n) => ['bay ' + n, bay(n)]), ...gear(0), ['lift door', rect(LIFT.x, -3.9, LIFT.wide - .2, .9)]]); }
   setBelts(3);
+});
+test('boxes stay where they land: inside the pen, clear of each other, and nearly always within reach', () => {
+  let shut = 0; for (let seed = 1; seed <= 8; seed++) for (const n of [6, 9]) { const all = litter(n, seed, ['S', 'M', 'S', 'L', 'M', 'S', 'XL', 'M', 'S']);
+    for (const k of [0, 1]) { const boxes = all.slice(k * n, k * n + n), p = PENS[k]; shut += shutIn(boxes, k);
+      for (const [i, b] of boxes.entries()) { const [w, , d] = SIZES[b.size].dims, c = Math.abs(Math.cos(b.yaw)), s = Math.abs(Math.sin(b.yaw)), hx = (w * c + d * s) / 2 - 1e-6, hz = (w * s + d * c) / 2 - 1e-6; assert.ok(b.x - hx >= p.x0 && b.x + hx <= p.x1 && b.z - hz >= p.z0 && b.z + hz <= p.z1);
+        for (const o of boxes.slice(0, i)) assert.ok(!touches(b.x, b.z, w / 2, d / 2, b.yaw, { x: o.x, z: o.z, yaw: o.yaw, hx: SIZES[o.size].dims[0] / 2, hz: SIZES[o.size].dims[2] / 2 })); } } }
+  assert.ok(shut <= 3, `${shut} of 240 shut in`); const wall = [-6, -5, -4].map(x => ({ x, z: 0, yaw: 0, size: 'XL' })); assert.equal(shutIn([...wall, { x: -5, z: 1, yaw: 0, size: 'S' }], 0), 0); assert.equal(shutIn([{ x: -6, z: -1, yaw: 0, size: 'S' }, { x: -5.2, z: -1, yaw: 0, size: 'XL' }, { x: -6, z: -.1, yaw: 0, size: 'XL' }, { x: -6, z: -1.9, yaw: 0, size: 'XL' }], 0) > 0, true);
 });
 test('racks, decks and lifting gear upstairs keep apart, with room to work', () => {
   const rack = RACKS.map((r, i) => rect(RACK_AT[i].x + (r.n - 1) * CELL_W / 2, RACK_AT[i].z, r.n * CELL_W, RACK_D));
@@ -33,7 +41,7 @@ test('boxes fit their cells, lift decks and floor bays without touching', () => 
   clear([0, 1, 2, 3, 4, 5].map(i => ['l' + i, at(baySpot(0, 'L', i), 'L')])); clear([['xl', at(baySpot(0, 'XL', 0), 'XL')], ['l2', at(baySpot(0, 'L', 2), 'L')], ['l5', at(baySpot(0, 'L', 5), 'L')]]);
 });
 test('every dock, its floor bay and the pavement can be reached on foot, with boxes all over the place', () => {
-  const [w, , d] = SIZES.XL.dims, solids = [...WALLS, ...Object.values(GOODS).filter(g => g.x !== undefined).map(g => ({ x: g.x, z: g.z, hx: GOODS.d / 2, hz: GOODS.w / 2 })), ...SLOTS.map(p => ({ ...p, hx: w / 2, hz: d / 2 })), ...DOCK.z.flatMap((_, n) => [0, 1, 2, 3, 4, 5].map(i => ({ ...baySpot(n, 'M', i), hx: .25, hz: .25 })))];
+  const solids = [...WALLS, ...Object.values(GOODS).filter(g => g.x !== undefined).map(g => ({ x: g.x, z: g.z, hx: GOODS.d / 2, hz: GOODS.w / 2 })), ...litter(12).map(b => ({ ...b, hx: SIZES[b.size].dims[0] / 2, hz: SIZES[b.size].dims[2] / 2 })), ...DOCK.z.flatMap((_, n) => [0, 1, 2, 3, 4, 5].map(i => ({ ...baySpot(n, 'M', i), hx: .25, hz: .25 })))];
   for (const r of [.27, .37]) for (const from of [HOME, { x: 6.6, z: -1.9 }, { x: -6.2, z: 10 }]) {
     for (const [n, z] of DOCK.z.entries()) { assert.ok(findPath(from, { x: 7, z }, solids, r), `dock ${n}`); const b = baySpot(n, 'M', 4); assert.ok(findPath(from, { x: b.x, z: b.z + BAY.face[n] * .8 }, solids, r), `bay ${n}`); }
     for (const c of CORNER) assert.ok(findPath(from, { x: c.x, z: HOMEWARD.edge }, solids, r));
@@ -46,7 +54,7 @@ test('every rack, both belts and the lifts can be reached on foot among the rack
 test('someone can stand on either side of both belts, at every row, on both floors', () => {
   for (const rows of [3, 4, 5]) { setBelts(rows);
     const belts = WAYS.map(way => ({ x: GOODS[way].x, z: GOODS[way].z, hx: GOODS.d / 2, hz: GOODS.w / 2 })), [w, , d] = SIZES.XL.dims;
-    const floors = [[HOME, [...WALLS, ...belts, ...SLOTS.map(p => ({ ...p, hx: w / 2, hz: d / 2 })), ...DOCK.z.flatMap((_, n) => [0, 1, 2, 3, 4, 5].map(i => ({ ...baySpot(n, 'M', i), hx: .25, hz: .2 })))]], [{ x: LIFT.x, z: LIFT.out }, [...hallWalls(RACKS.map(() => true)), ...belts]]];
+    const floors = [[HOME, [...WALLS, ...belts, ...litter(12).map(b => ({ ...b, hx: SIZES[b.size].dims[0] / 2, hz: SIZES[b.size].dims[2] / 2 })), ...DOCK.z.flatMap((_, n) => [0, 1, 2, 3, 4, 5].map(i => ({ ...baySpot(n, 'M', i), hx: .25, hz: .2 })))]], [{ x: LIFT.x, z: LIFT.out }, [...hallWalls(RACKS.map(() => true)), ...belts]]];
     for (const [f, [from, solids]] of floors.entries()) for (const way of WAYS) for (let i = 0; i < rows * 2; i++) { const p = deckSpot(way, f, 'M', i), yaw = liftYaw(way, p, 'M'), at = { x: p.x, z: p.z - Math.cos(yaw) * (.35 + SIZES.M.dims[2] / 2) }; assert.ok(Math.abs(at.z - GOODS[way].z) > GOODS.w / 2 + .25); assert.ok(standable(at, solids, .25), `${way} ${f} ${i} of ${rows}`); assert.ok(rows < 5 || findPath(from, at, solids, .27), `${way} ${f} ${i} of ${rows}`); }
   }
   setBelts(3);

@@ -4,7 +4,7 @@ import { createCity } from './city.js';
 import { Sim, newSave, autoplay, SIZES, STAGES, SHIFT, AWARDS, JOBS, DAY, level, RACKS, CELLS, HOUR, CARRIERS, DISTRICTS, holds, volume, area } from './sim.js';
 import { pack, BEDS } from './layout.js';
 
-const seeded = a => () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+import { seeded } from './testing.js';
 const EIGHT = 14 * HOUR; // eight in the morning, in the delivery window
 const make = (seed = 1, over = {}) => new Sim(Object.assign(newSave(), { time: EIGHT, shut: false }, structuredClone(over)), seeded(seed));
 const run = (sim, secs) => { for (let t = 0; t < secs; t += .25) sim.tick(.25); };

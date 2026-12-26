@@ -4,6 +4,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { Worker, STROLL } from './worker.js';
 import { Body, SIDES, handTurn, wristFor, rot, gait, step, hips, armSwing } from './body.js';
 import { standable, rigHits, planRig } from './nav.js';
+import { settle } from './landing.js';
 import { createFx } from './fx.js';
 import { createStreet } from './street.js';
 import { createHolo } from './holo.js';
@@ -11,7 +12,7 @@ import { createTrolleys, pusher, PUSHED } from './trolley.js';
 import { flash } from './gfx.js';
 import { logo } from './decals.js';
 import { SIZES, DISTRICTS, STAGES, RACKS, CELLS, YARD, arriving, IN, level as skill, area } from './sim.js';
-import { FRONT, KERB, slotAt, GOODS, WAYS, setBelts, GATES, liftYaw, cageX, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, PER_FLOOR, roomAt, LIFT, WAY, REST, HOMEWARD, CORNER, OFFICE, CONSOLE, quay, alongside, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
+import { FRONT, KERB, GOODS, WAYS, setBelts, GATES, liftYaw, cageX, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, PER_FLOOR, roomAt, LIFT, WAY, REST, HOMEWARD, CORNER, OFFICE, CONSOLE, quay, alongside, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { lerp, clamp, damp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const COATS = [[.035, .035, .045, .95, .58, .08], [.06, .10, .18, .30, .72, .90], [.84, .32, .05, .70, .74, .80], [.05, .24, .36, .80, .84, .88], [.70, .74, .80, .06, .30, .45], [.20, .23, .30, .86, .50, .10]], NIGHTWEAR = [.15, .06, .32, .50, .92, .18];
@@ -119,11 +120,16 @@ export function createStage(gfx, sim, sound) {
   function mark() { const on = !gone; if (!on) return; const d = gfx.span(me.pos), w = clamp(d * .055, .5, 1.9); badge.scale.set(w, w * .375, 1); badge.position.set(me.pos.x, me.pos.y + 1.86 + Math.sin(gfx.time.value * 2) * .02, me.pos.z); ring.position.set(me.pos.x, me.pos.y + .02, me.pos.z); }
 
   // ---------------------------------------------------------------- boxes
+  /** Where a box on the floor lies, kept with it for the next time the game is opened. The first time it's asked for, it lands. */
+  function lies(p) {
+    const k = area(p.n), people = [...workers.values()].filter(w => level(w.pos) === 0 && w.pos.x < 20).map(w => ({ x: w.pos.x, z: w.pos.z, hx: .2, hz: .2, moves: true }));
+    return p.at ||= settle(p.size, k, sim.at('floor').filter(q => q !== p && q.at && area(q.n) === k).map(q => ({ ...q.at, size: q.size })), [...WALLS, ...carts.on(0).map(c => c.solid()), ...people]);
+  }
   function addBox(p, landed) {
     const o = models[`box_${p.size}${p.look % 2}`].clone();
     o.traverse(m => { if (m.isMesh && m.material.name === 'tag') m.material = tagMats[p.d]; });
     scene.add(o);
-    const s = slotAt(p.where === 'floor' ? p.n : 0), heavy = !!SIZES[p.size].need, b = { id: p.id, size: p.size, dims: SIZES[p.size].dims, o, pos: V(s.x, 0, s.z), yaw: (((p.id * 7) % 11) / 11 - .5) * (heavy ? .16 : .8), where: p.where, n: p.n, col: p.col, landed, by: null, fall: null };
+    const s = p.where === 'floor' && landed ? lies(p) : { x: -8, z: 0, yaw: 0 }, b = { id: p.id, size: p.size, dims: SIZES[p.size].dims, o, pos: V(s.x, 0, s.z), yaw: s.yaw, where: p.where, n: p.n, col: p.col, landed, by: null, fall: null };
     if (p.where === 'bay') { const q = baySpot(p.n, p.size, p.spot); b.pos.set(q.x, 0, q.z); b.yaw = 0; }
     boxes.set(p.id, b);
     return b;
@@ -233,7 +239,7 @@ export function createStage(gfx, sim, sound) {
     if (t < 1.8 && Math.random() < .5) fx.wash(V(-9.6, 0, z), 2);
     while (haul.sent < n && t > start + haul.sent * .17) {
       const b = boxes.get(haul.ids[haul.sent++]); if (!b) continue;
-      const s = slotAt(b.n); b.hidden = false; b.fall = { t: 0, T: .62 + Math.hypot(s.x + 7.6, s.z - z) * .07, x: s.x, z: s.z, axis: V(Math.random() - .5, Math.random() * .4, Math.random() - .5).normalize(), z0: z + (Math.random() - .5) * 1.1 };
+      const p = sim.find(b.id); if (!p) continue; const s = lies(p); b.yaw = s.yaw; b.hidden = false; b.fall = { t: 0, T: .62 + Math.hypot(s.x + 7.6, s.z - z) * .07, x: s.x, z: s.z, axis: V(Math.random() - .5, Math.random() * .4, Math.random() - .5).normalize(), z0: z + (Math.random() - .5) * 1.1 };
     }
     if (t > end + 1.9) { o.visible = false; q.haul = null; }
   }
@@ -415,7 +421,7 @@ export function createStage(gfx, sim, sound) {
     job: e => { removeWorker(e.id); }, placed: () => {}, lift: () => sound?.('lift'), quit: e => removeWorker(e.id), fired: e => removeWorker(e.id),
   };
   function removeWorker(id) { const gone = workers.get(id) || desks.get(id); if (gone) leave(gone); if (gone && hoist.by === gone) free(); const d = desks.get(id); if (d) { scene.remove(d.model); desks.delete(id); } const w = workers.get(id); if (!w) return; for (const bay of bays) if (bay.by === w) bay.by = null; if (w.rig) { const { all } = w.rig.bay; scene.remove(w.rig.model); all.splice(all.indexOf(w.rig), 1); } w.trolley = null; for (const c of carts.all.flat()) if (c.by === w) { c.items.length = 0; c.free(); } w.stack = null; for (const b of boxes.values()) if (b.by === w) spill(b); scene.remove(w.model); workers.delete(id); }
-  function spill(b) { const p = sim.find(b.id); b.by = null; if (!p) return; p.job = null; sim.toFloor(p); const s = slotAt(p.n); b.where = 'floor'; b.n = p.n; b.landed = true; b.pos.set(s.x, 0, s.z); }
+  function spill(b) { const p = sim.find(b.id); b.by = null; if (!p) return; p.job = null; sim.toFloor(p); const s = lies(p); b.where = 'floor'; b.n = p.n; b.landed = true; b.pos.set(s.x, 0, s.z); b.yaw = s.yaw; }
 
   const handy = p => { const b = boxes.get(p.id); return !!b?.landed && !b.by && (!['up', 'down', 'dock'].includes(p.where) || !!b.settled && (p.where === 'dock' || !SIZES[p.size].need || sim.covers(p).includes(sim.rows * 2 - 1))); }; // freight on a belt only at the end: the ones behind are about to roll up
   sim.handy = handy; // work waits until a box has landed, or rolled to where it can be reached

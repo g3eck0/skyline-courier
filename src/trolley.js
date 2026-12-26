@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rigHits, standable } from './nav.js';
-import { CARTS, CART, SLOTS, GOODS, alongside, quay } from './layout.js';
+import { CARTS, CART, PENS, GOODS, alongside, quay } from './layout.js';
 
 // ways that have to stay open on either floor: out of the lift
 const OPEN = [[{ x: 6.1, z: -3.2 }], [{ x: 5.9, z: -3.0 }]];
@@ -43,7 +43,7 @@ export function createTrolleys({ scene, mats, weld }, world, people, heights) {
         const stands = boxes.map(b => w.reach(b, b.where === 'store' ? .42 : 0).at), far = p => Math.hypot(p.x - stands[0].x, p.z - stands[0].z); if (far(pos) < 2.4 && stands.every(s => Math.hypot(pos.x - s.x, pos.z - s.z) > .85)) return null;
         const solids = world.solids({ pos: { y: heights[c.floor] }, trolley: c }); let best = null, low = 1e9;
         for (let x = stands[0].x - 3; x <= stands[0].x + 3; x += .3) for (let z = stands[0].z - 3; z <= stands[0].z + 3; z += .3) {
-          const p = { x, z }, d = far(p); if (d < .95 || !c.floor && SLOTS.some(s => Math.hypot(s.x - x, s.z - z) < .9) || OPEN[c.floor].some(s => Math.hypot(s.x - x, s.z - z) < 1.25) || stands.some(s => Math.hypot(s.x - x, s.z - z) < .9)) continue;
+          const p = { x, z }, d = far(p); if (d < .95 || !c.floor && PENS.some(p => x > p.x0 - .4 && x < p.x1 + .4 && z > p.z0 - .4 && z < p.z1 + .4) || OPEN[c.floor].some(s => Math.hypot(s.x - x, s.z - z) < 1.25) || stands.some(s => Math.hypot(s.x - x, s.z - z) < .9)) continue;
           const score = d + (stands.length > 1 ? stands.slice(1).reduce((a, s) => a + Math.hypot(s.x - x, s.z - z), 0) / (stands.length - 1) * .6 : 0) + Math.hypot(x - pos.x, z - pos.z) * .08; if (score >= low) continue;
           for (const turn of [0, Math.PI, Math.PI / 2, -Math.PI / 2]) { const yaw = wrap(Math.round(c.yaw / (Math.PI / 2)) * Math.PI / 2 + turn), cost = score + Math.abs(turn) * .15; if (cost < low && [-.55, .55].some(k => standable({ x: x + Math.cos(yaw) * k, z: z - Math.sin(yaw) * k }, solids, .3)) && !rigHits(pusher({ x, z, yaw }), solids, PUSHED)) { low = cost; best = { x, z, yaw }; } }
         }

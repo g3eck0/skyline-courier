@@ -9,7 +9,9 @@ import { Worker } from './worker.js';
 import { standable } from './nav.js';
 import { pusher } from './trolley.js';
 import { SIZES, CELLS, RACKS } from './sim.js';
-import { SLOTS, GOODS, liftYaw, BAY, deckSpot, baySpot, cellAt, hallWalls, HALL, RACK_AT, RACK_D, CELL_W, SHELVES, DOCK, RIGS, parkedRig, BEDS, HOME, WALLS, SHELF, HULLS } from './layout.js';
+import { litter } from './testing.js';
+import { shutIn } from './landing.js';
+import { GOODS, liftYaw, BAY, deckSpot, baySpot, cellAt, hallWalls, HALL, RACK_AT, RACK_D, CELL_W, SHELVES, DOCK, RIGS, parkedRig, BEDS, HOME, WALLS, SHELF, HULLS } from './layout.js';
 
 globalThis.self ??= globalThis;
 const file = readFileSync(new URL('../assets/world.glb', import.meta.url));
@@ -87,19 +89,21 @@ function hits(me, world, solids) { // deepest any point of the machine or its lo
   if (me.box) { const [w, h, d] = me.box.dims, s = Math.sin(me.box.yaw), c = Math.cos(me.box.yaw); for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) for (let k = 0; k <= 4; k++) { const x = (i / 4 - .5) * w, z = (k / 4 - .5) * d; see(v.set(me.box.pos.x + c * x + s * z, me.box.pos.y + .01 + h * .98 * j / 4, me.box.pos.z - s * x + c * z), 'load'); } }
   return worst;
 }
-const crowd = (world, skip) => SLOTS.forEach((p, i) => { if (i !== skip) put(world, ['S', 'M', 'L', 'XL', 'M'][i % 5], p.x, p.z, i % 5 < 2 ? .3 : 0); });
+// floors as they'd be with 18 boxes on them, none of them shut in
+const FLOORS = [...Array(40).keys()].map(seed => litter(9, seed, ['S', 'M', 'L', 'S', 'XL', 'M', 'S'])).filter(f => ![0, 1].some(k => shutIn(f.slice(k * 9, k * 9 + 9), k))).slice(0, 8);
+const crowd = (world, boxes, skip) => boxes.forEach((p, i) => { if (i !== skip) put(world, p.size, p.x, p.z, p.yaw); });
 const low = [...CELLS.keys()].filter(i => !CELLS[i].h && !RACKS[CELLS[i].bay].light && [0, RACKS[CELLS[i].bay].n - 1].includes(CELLS[i].k)); // both ends of every bay
 test('a lifter and its load never go through walls, racks, decks, boxes or the van', () => {
   const bad = []; let slowest = 0;
-  let turn = 0; const run = (name, size, floor, from, dest, slot) => {
-    const owned = turn++ % 3 + 1, { world, me } = stage(floor, owned), parked = Object.values(RIGS[floor]).flatMap(homes => homes.slice(0, owned)), others = () => parked.filter(p => p !== me.rig.home).map(({ x, z, yaw }) => { const s = Math.cos(yaw), a = z + .02 * s, b = z + .62 * s; return [x - .36, x + .36, floor * HALL, floor * HALL + 1.2, Math.min(a, b), Math.max(a, b)]; }); if (!floor) { world.van = true; crowd(world, slot); }
+  let turn = 0; const run = (name, size, floor, from, dest, slot, boxes = FLOORS[0]) => {
+    const owned = turn++ % 3 + 1, { world, me } = stage(floor, owned), parked = Object.values(RIGS[floor]).flatMap(homes => homes.slice(0, owned)), others = () => parked.filter(p => p !== me.rig.home).map(({ x, z, yaw }) => { const s = Math.cos(yaw), a = z + .02 * s, b = z + .62 * s; return [x - .36, x + .36, floor * HALL, floor * HALL + 1.2, Math.min(a, b), Math.max(a, b)]; }); if (!floor) { world.van = true; crowd(world, boxes, slot); }
     const b = put(world, size, from.x, from.z, from.yaw ?? (GOODS[from.where] && SIZES[size].need ? Math.PI / 2 : 0), from.y || 0, from.where, from.n); let worst = { d: 0 }, t = 0;
     me.target = b; me.start((function* () { yield* me.carry(b, dest); yield* me.park(); })());
     while (me.busy && t < 60) { me.update(1 / 30); t += 1 / 30; if (me.rig && Math.round(t * 30) % 2 === 0) { const h = hits(me, world, [...FIXED[floor], ...(floor ? [] : VAN), ...others()]); if (h.d > worst.d) worst = { ...h, t: +t.toFixed(1) }; } }
     slowest = Math.max(slowest, t); if (worst.d > .03 || me.busy) bad.push(`${size} ${name}: ${JSON.stringify(worst)} ${t.toFixed(0)} s`);
   };
+  FLOORS.forEach((f, k) => f.forEach((p, i) => { if (SIZES[p.size].need) run(`from ${k}.${i}`, p.size, 0, p, i % 2 ? { to: 'dock', kind: 'van' } : { to: 'up', n: 0 }, i, f); }));
   for (const size of ['L', 'XL']) {
-    SLOTS.forEach((p, i) => run(`from ${i}`, size, 0, { ...p, yaw: .06 }, i % 2 ? { to: 'dock', kind: 'van' } : { to: 'up', n: 0 }, i));
     for (const n of [0, 1, 2, 3, 4, 5]) for (const spot of size === 'L' ? [0, 2] : [0, 1]) { const at = { ...baySpot(n, size, spot), where: 'bay', n }; run(`from bay ${n}.${spot}`, size, 0, at, { to: 'dock', kind: 'van' }); run(`to bay ${n}.${spot}`, size, 0, { ...deckSpot('down', 0, size, 0, true), where: 'down' }, { to: 'bay', n, spot }); }
     run('off the lift', size, 0, { ...deckSpot('down', 0, size, 0, true), where: 'down' }, { to: 'dock', kind: 'van' });
     for (const n of low) { run(`into cell ${n}`, size, 1, { ...deckSpot('up', 1, size, 0, true), where: 'up' }, { to: 'store', n }); run(`out of cell ${n}`, size, 1, { ...cellAt(n, size), where: 'store', n }, { to: 'down', n: 0 }); }
@@ -110,19 +114,19 @@ test('a lifter and its load never go through walls, racks, decks, boxes or the v
 test('nobody passes through a box, feet stay put, hands stay on', () => {
   const rows = [];
   let bad = 0;
-  const run = (size, floor, from, dest, slot) => {
-    const { world, me } = stage(floor); if (!floor) crowd(world, slot);
+  const run = (size, floor, from, dest, slot, boxes = FLOORS[0]) => {
+    const { world, me } = stage(floor); if (!floor) crowd(world, boxes, slot);
     const b = put(world, size, from.x, from.z, from.yaw ?? (GOODS[from.where] && SIZES[size].need ? Math.PI / 2 : 0), from.y || 0, from.where, from.n), r = perform(me, world, b, dest);
     rows.push(`${size.padEnd(2)} ${from.where || 'floor'}${from.n ?? ''} to ${dest.kind || dest.to + (dest.n ?? '')} ${r.secs.toFixed(1)} s, deepest ${(r.worst.d * 100).toFixed(1)} cm ${JSON.stringify(r.worst)}, foot slide ${(r.slide * 100).toFixed(1)} cm, reach short by ${(r.stretch * 100).toFixed(1)} cm`);
     if (r.worst.d > .012 || r.slide > .01 || r.stretch > .012) bad++;
   };
-  for (const [size, dest, slot] of [['S', { to: 'up' }, 5], ['M', { to: 'up' }, 9], ['S', { to: 'dock', kind: 'bike' }, 13], ['M', { to: 'dock', kind: 'van' }, 1], ['M', { to: 'dock', kind: 'drone' }, 6], ['L', { to: 'up' }, 2], ['L', { to: 'dock', kind: 'van' }, 9], ['XL', { to: 'up' }, 0], ['XL', { to: 'dock', kind: 'van' }, 12]]) run(size, 0, { ...SLOTS[slot], yaw: SIZES[size].need ? 0 : .4 }, dest, slot);
+  FLOORS.slice(0, 2).forEach(f => f.forEach((p, i) => run(p.size, 0, p, i % 2 ? { to: 'up' } : { to: 'dock', kind: SIZES[p.size].need || i % 4 ? 'van' : 'bike' }, i, f)));
   for (const size of ['S', 'M', 'L', 'XL']) { // off the lift, onto a bay and off it again
     run(size, 0, { ...deckSpot('down', 0, size, 2, true), where: 'down' }, { to: 'bay', n: 1 }); run(size, 0, { ...baySpot(0, size, 0), where: 'bay', n: 0 }, { to: 'dock', kind: 'van' });
     for (const n of SIZES[size].need ? [2, 17] : [2, 7, 12, 17, 32, 36]) { run(size, 1, { ...deckSpot('up', 1, size, 2, true), where: 'up' }, { to: 'store', n }); run(size, 1, { ...cellAt(n, size), where: 'store', n }, { to: 'down', n: 0 }); } // every shelf height, both ways round
   }
   for (const [floor, a, b, da, db] of [ // two parcels at once: a goes on top of b
-    [0, { ...SLOTS[5] }, { ...SLOTS[6] }, { to: 'up', spot: 2 }, { to: 'up', spot: 0 }], [1, { ...deckSpot('up', 1, 'S', 4, true), where: 'up' }, { ...deckSpot('up', 1, 'S', 5, true), where: 'up' }, { to: 'store', n: 12 }, { to: 'store', n: 7 }],
+    [0, { x: -3.8, z: 5.1 }, { x: -6.1, z: -.3 }, { to: 'up', spot: 2 }, { to: 'up', spot: 0 }], [1, { ...deckSpot('up', 1, 'S', 4, true), where: 'up' }, { ...deckSpot('up', 1, 'S', 5, true), where: 'up' }, { to: 'store', n: 12 }, { to: 'store', n: 7 }],
     [1, { ...cellAt(12, 'S'), where: 'store', n: 12 }, { ...cellAt(2, 'S'), where: 'store', n: 2 }, { to: 'down', n: 0, spot: 2 }, { to: 'down', n: 0, spot: 0 }], [1, { ...cellAt(2, 'S'), where: 'store', n: 2 }, { ...cellAt(7, 'S'), where: 'store', n: 7 }, { to: 'down', n: 0, spot: 2 }, { to: 'down', n: 0, spot: 0 }],
     [0, { ...baySpot(0, 'S', 3), where: 'bay', n: 0 }, { ...baySpot(0, 'S', 4), where: 'bay', n: 0 }, { to: 'up', spot: 2 }, { to: 'up', spot: 0 }]]) {
     const { world, me } = stage(floor), [top, low] = [a, b].map(p => put(world, 'S', p.x, p.z, p.yaw ?? 0, p.y || 0, p.where, p.n)), r = perform(me, world, low, db, { box: top, dest: da });

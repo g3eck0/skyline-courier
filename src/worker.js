@@ -233,7 +233,7 @@ export class Worker {
   /** Where to stand for a box that's lifted by hand, and which way to face. On a bay or rack that's always the front and at a belt the side it's on, else whichever side is easier to get to. */
   reach(box, extra = 0) {
     const w = this.world, off = REACH + box.dims[2] / 2 + extra, c = box.pos, loose = box.where === 'floor' && !box.by; let best = null;
-    for (const yaw of loose ? [box.yaw, box.yaw + Math.PI] : [w.side(box.where, box.n, c, box.size)]) { const at = { x: c.x - Math.sin(yaw) * off, z: c.z - Math.cos(yaw) * off }, len = Math.hypot(at.x - this.pos.x, at.z - this.pos.z) + (loose && !w.standable(at, box, this) ? 50 : 0); if (!best || len < best.len) best = { at, yaw, len }; }
+    for (const yaw of loose ? [box.yaw, box.yaw + Math.PI] : [w.side(box.where, box.n, c, box.size)]) { const at = { x: c.x - Math.sin(yaw) * off, z: c.z - Math.cos(yaw) * off }, len = Math.hypot(at.x - this.pos.x, at.z - this.pos.z) + (loose && !w.standable({ ...at, yaw }, box, this) ? 50 : 0); if (!best || len < best.len) best = { at, yaw, len }; }
     return best;
   }
   /** from: where it stands, if it's on top of another box. */

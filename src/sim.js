@@ -63,9 +63,9 @@ export const CARRIERS = {
 };
 // speed: how many times as fast time can run from that stage on
 export const STAGES = [
-  { name: 'Garage', speed: 3, slots: 8, cost: 0, need: 0, text: 'One room, one dock, one of you.', terms: 1 },
-  { name: 'Shopfront', speed: 5, store: true, slots: 12, cost: 1000, need: 30, terms: 2, text: 'Racks upstairs with two goods lifts and a warehouse worker. After that you can hire staff and buy docks, drone pads, an office floor and your own vehicles.' },
-  { name: 'Depot', speed: 10, store: true, slots: 16, cost: 18000, need: 450, terms: 3, text: 'Room for more racks, a second office floor and a bigger crew, a third fixed-term contract and jobs in the Arcology Crown.' },
+  { name: 'Garage', speed: 3, slots: 12, cost: 0, need: 0, text: 'One room, one dock, one of you.', terms: 1 },
+  { name: 'Shopfront', speed: 5, store: true, slots: 18, cost: 1000, need: 30, terms: 2, text: 'Racks upstairs with two goods lifts and a warehouse worker. After that you can hire staff and buy docks, drone pads, an office floor and your own vehicles.' },
+  { name: 'Depot', speed: 10, store: true, slots: 24, cost: 18000, need: 450, terms: 3, text: 'Room for more racks, a second office floor and a bigger crew, a third fixed-term contract and jobs in the Arcology Crown.' },
 ];
 /** What's bought one at a time: the price of each next one and the stage it needs. The save counts them under the same names. */
 export const PARTS = {
@@ -215,7 +215,7 @@ export class Sim {
   }
   /** Take a vehicle away from a dock and put its boxes back on the floor. */
   clear(n) { const s = this.s; this.unplan(n); for (const p of s.packages) if (p.where === 'dock' && p.n === n) this.toFloor(p); s.docks[n] = null; }
-  toFloor(p) { p.where = 'floor'; delete p.dock; delete p.off; delete p.cell; p.n = [...Array(199).keys()].find(i => !this.s.packages.some(q => q.where === 'floor' && q !== p && q.n === i)); }
+  toFloor(p) { p.where = 'floor'; delete p.dock; delete p.off; delete p.cell; delete p.at; p.n = [...Array(199).keys()].find(i => !this.s.packages.some(q => q.where === 'floor' && q !== p && q.n === i)); }
   pad(n) { return n >= YARD; }
   /** This dock or pad has been built. */
   has(n) { return n < YARD ? n < this.s.yard : n - YARD < this.s.pads; }

@@ -12,11 +12,8 @@ export const PER_FLOOR = 6;
 export const roomAt = i => { const f = UNITS + Math.floor(i / PER_FLOOR), front = i % PER_FLOOR > 2; return { x: (i % 3 - 1) * 4.72, y: f * FLOOR_H, z: front ? FRONT : 0, f, front }; };
 /** Middle of the two doors to the alley, where loads are tipped in: one into each drop area. The way between those, to the lift up, stays clear. */
 export const GATES = [-.5, 6.9];
-const COLS = [-6.1, -4.95, -3.8];
-// three to a row, by turns in the back and the front drop area: see area() in sim.js. First the rows by an open aisle, so freight never lands in a corner
-export const SLOTS = [.8, 5.1, -.3, 6.2, -2.7, 8.6].flatMap(z => COLS.map(x => ({ x, z })));
-/** Where floor box n lies. Any beyond the marked places lie between them. */
-export const slotAt = n => SLOTS[n] || { x: SLOTS[n % SLOTS.length].x + .62, z: SLOTS[n % SLOTS.length].z };
+/** Where boxes may come to rest inside each door, a little inside the lines painted on the floor: see area() in sim.js. */
+export const PENS = [{ x0: -6.6, x1: -3.2, z0: -3.2, z1: 1.25 }, { x0: -6.6, x1: -3.2, z0: 4.65, z1: 9.1 }];
 /** Goods lifts in the middle of the building, facing opposite ways with a walkway between them: the one up towards the drop zone, the one down towards the docks. Each has the same belt on both floors, two boxes wide and three to five rows long: setBelts() makes them longer when the company pays for it.
  *  x, z: middle of its belt. dir: which way along x it runs from the lift. edge: how far past the middle of the building it starts. w, d, y: width, length and height of a belt. cage, deep: how far behind the middle of the belt the cage is, and its depth. */
 export const GOODS = { up: { x: 0, z: 2.35, dir: -1 }, down: { x: 0, z: 5.65, dir: 1 }, edge: .55, row: .7, w: 1.34, d: 0, y: .5, cage: 0, deep: 1.42 }, WAYS = ['up', 'down'];

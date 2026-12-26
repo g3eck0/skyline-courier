@@ -2,8 +2,9 @@
 const X0 = -6.8, Z0 = -4.8, W = 82, H = 81, C = .2;
 const cx = x => Math.round((x - X0) / C), cz = z => Math.round((z - Z0) / C);
 
-const near2 = (o, x, z) => { const c = Math.cos(o.yaw || 0), s = Math.sin(o.yaw || 0), dx = x - o.x, dz = z - o.z; return Math.hypot(Math.max(0, Math.abs(c * dx - s * dz) - o.hx), Math.max(0, Math.abs(s * dx + c * dz) - o.hz)); };
-export const standable = (p, solids, r = .27) => !solids.some(o => near2(o, p.x, p.z) < r);
+export const near2 = (o, x, z) => { const c = Math.cos(o.yaw || 0), s = Math.sin(o.yaw || 0), dx = x - o.x, dz = z - o.z; return Math.hypot(Math.max(0, Math.abs(c * dx - s * dz) - o.hx), Math.max(0, Math.abs(s * dx + c * dz) - o.hz)); };
+/** With a yaw: to bend down there as well, which takes room for the knees on either side. */
+export const standable = (p, solids, r = .27) => !solids.some(o => near2(o, p.x, p.z) < r || p.yaw !== undefined && touches(p.x + Math.sin(p.yaw) * .1, p.z + Math.cos(p.yaw) * .1, .5, .2, p.yaw, o));
 
 /** solids: [{ x, z, hx, hz, yaw }]. Returns waypoints after `from`, ending exactly at `to`, or null. */
 export function findPath(from, to, solids, r) {
@@ -49,7 +50,7 @@ export const RIG = { near: .40, far: 1.065, low: .70, carry: 1.42, half: { dolly
 const N = 16, TURN = 2 * Math.PI / N, GAP = .03, Z1 = -4.7, H2 = 86, bend = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Does a rectangle (centre x z, half width, half length, heading) touch a solid? Separating axes. */
-function touches(x, z, hx, hz, yaw, o) {
+export function touches(x, z, hx, hz, yaw, o) {
   const dx = o.x - x, dz = o.z - z, b = o.yaw || 0; if (Math.hypot(dx, dz) > Math.hypot(hx, hz) + Math.hypot(o.hx, o.hz)) return false;
   const s = Math.sin(yaw), c = Math.cos(yaw), t = Math.sin(b), d = Math.cos(b), same = Math.abs(c * d + s * t), cross = Math.abs(s * d - c * t);
   return Math.abs(dx * c - dz * s) < hx + o.hx * same + o.hz * cross && Math.abs(dx * s + dz * c) < hz + o.hx * cross + o.hz * same
