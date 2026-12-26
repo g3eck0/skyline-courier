@@ -4,6 +4,7 @@ export const SHIFT = DAY / 4;  // seconds in a shift, and between paydays
 export const MIN = 1440 / DAY; // game minutes per second
 export const HOUR = DAY / 24, OPEN = 6, CLOSE = 18; // the delivery window: people only receive boxes between these hours
 export const IN = 5, OUT = 17; // the day crew works from five to five and the night shift the other half. Drivers keep to the delivery window. You never stop
+export const SOON = HOUR / 2; // one of your own that's back within this is worth waiting for
 export const START = 11 * HOUR; // the clock's zero is six in the evening. A new company starts at five in the morning, an hour before the delivery window opens
 const NIGHT = 'Delivery window opens at 06:00';
 const RUSH = 120 / MIN, WARM = 160, RIDE = 5, BACK = 2.5, FLOW = 10; // seconds for a rush job, until a chilled box has lost its whole tip, for a goods lift with boxes and coming back empty; and the places in a goods lift and on a belt of its shortest kind, together
@@ -546,8 +547,8 @@ export class Sim {
   }
   /** Your vehicle that's back while a hired one is still at its dock. */
   waiter(n) { const f = this.home(n), v = this.s.docks[n]; return f && !f.busy && v && v.fleet !== f.id ? f : null; }
-  /** A dock of yours can take a hired vehicle while its own is out for another hour or more, as long as there's a space on the street for every one of yours that could have to wait. Not at night: the hired one couldn't leave before 6am. */
-  lends(n) { const f = this.home(n); return !!f?.busy && !this.shut && this.backIn(f) > HOUR && this.s.fleet.filter(g => g.bay !== null && this.s.docks[g.bay] && this.s.docks[g.bay].fleet !== g.id).length < WAIT; }
+  /** A dock of yours can take a hired vehicle while its own is out for more than another half hour, as long as there's a space on the street for every one of yours that could have to wait. Not at night: the hired one couldn't leave before 6am. */
+  lends(n) { const f = this.home(n); return !!f?.busy && !this.shut && this.backIn(f) > SOON && this.s.fleet.filter(g => g.bay !== null && this.s.docks[g.bay] && this.s.docks[g.bay].fleet !== g.id).length < WAIT; }
   /** Your vehicles wait at their own dock and come back to it when a run is over, never before. With a hired one still there they park on the street first. */
   comeHome() {
     const s = this.s;
@@ -1030,8 +1031,8 @@ export class Sim {
   get allOut() { return this.s.fleet.every(f => f.busy || this.unfit(f.bay)); }
   /** The desk may hire for this dock. */
   hires(n) { const r = this.rule(n), o = this.s.plans[n]; return this.has(n) && !this.pad(n) && r.on && !!r.call && (!this.home(n) || this.lends(n) && (!o?.set || !!o.desk)) && (r.call !== 'spare' || this.allOut); }
-  /** Whether the desk keeps a box for your vehicle that's out: only if it's back within the hour, and never a priority box, unless nothing else could take it any sooner. */
-  keeps(n, p) { return this.shut || !(p && this.hurried(p)) && this.backIn(this.home(n)) <= HOUR || !this.running || !this.s.docks.some((_, i) => this.hires(i)); }
+  /** Whether the desk keeps a box for your vehicle that's out: only if it's back within half an hour, and never a priority box, unless nothing else could take it any sooner. */
+  keeps(n, p) { return this.shut || !(p && this.hurried(p)) && this.backIn(this.home(n)) <= SOON || !this.running || !this.s.docks.some((_, i) => this.hires(i)); }
   /** Your own vehicle is there and somebody can take it out. */
   able(n) { const v = this.s.docks[n]; return !!v?.owned && (!CARRIERS[v.kind].driver || !!v.driver) && !this.unfit(n); }
   /** The docks in the order they get boxes: your own vehicles first, then hired ones, then your own that are out, then the free docks. */

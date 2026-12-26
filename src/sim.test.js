@@ -490,8 +490,8 @@ test('a dock lends itself to a hired vehicle while its own is out, and its own w
   sim.accept = () => false; s.packages.length = 0; s.boss = 'loader'; s.crew.push(hand(900, 'operator')); for (let k = 0; k < 5; k++) assert.ok(sim.buyVehicle('van')); run(sim, 6); const [f] = s.fleet, fill = k => { while (k--) box(sim, 'S', 'strip', 1.5, .6); };
   Object.assign(sim.rule(1), { on: true, call: 'best', zones: ['strip'], full: false, late: false }); fill(9); run(sim, 12); assert.ok(s.docks[1].owned); // yours is in, so nothing is hired
   sim.order(1, null); busy(f, HOUR / 2); run(sim, 12); assert.equal(s.docks[1], null); assert.ok(s.plans[1].desk); // nearly back: worth waiting for
-  s.trips[0].secs = HOUR * 2; run(sim, 12); const hired = s.docks[1]; assert.ok(hired && !hired.owned); assert.equal(s.plans[1], null); assert.equal(sim.waiter(1), null); assert.ok(sim.meant(1).length > 0);
-  s.trips[0].t = HOUR * 2; sim.log.length = 0; run(sim, 1); assert.equal(sim.waiter(1), f); assert.equal(f.wait, 0); assert.ok(sim.log.some(e => e.type === 'park' && e.id === f.id)); assert.equal(s.docks[1], hired);
+  s.trips[0].secs = s.trips[0].t + HOUR * .75; run(sim, 12); const hired = s.docks[1]; assert.ok(hired && !hired.owned); assert.equal(s.plans[1], null); assert.equal(sim.waiter(1), null); assert.ok(sim.meant(1).length > 0);
+  s.trips[0].t = s.trips[0].secs; sim.log.length = 0; run(sim, 1); assert.equal(sim.waiter(1), f); assert.equal(f.wait, 0); assert.ok(sim.log.some(e => e.type === 'park' && e.id === f.id)); assert.equal(s.docks[1], hired);
   const again = new Sim(JSON.parse(JSON.stringify(s))); again.tick(.25); assert.equal(again.s.fleet[0].wait, 0); // also after a reload
   const kept = sim.meant(1).length; fill(3); run(sim, 4); assert.equal(sim.meant(1).length, kept); // it gets nothing more
   while (s.docks[1] === hired) work(sim, 1); sim.log.length = 0; run(sim, 6); assert.equal(s.docks[1].fleet, f.id); assert.equal(f.wait, undefined); assert.equal(s.trips.filter(t => !t.owned).length, 1);
