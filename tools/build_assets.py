@@ -414,7 +414,7 @@ def pierced(m, area, z, h, mat, holes=()):
 
 
 LAMPS = 3.2, .2, -3.0, -6.2, -9.4  # rows of ceiling lights
-DOCKS = (.6, 3.4, -2.2, -5.0, -7.8, -10.6)
+DOCKS = (3.4, .6, -2.2, -5.0, -7.8, -10.6)
 
 
 def base():
@@ -1182,7 +1182,7 @@ def goods():
         m.box(0, 5.09, -1.92 + k * .148, 1.48, .035, .14, 'shutter', .012)
     m.box(0, 5.07, -1.92, 1.48, .05, .06, 'rust_yellow', .01)
     m.finish('goods_shutter')
-    for n, (y, face) in enumerate(((.6, 1), (4.5, -1), (-.15, -1), (-4.3, 1), (-7.0, -1), (-11.0, 1))):  # a floor bay before each dock; y is the middle of its back row, face the way out
+    for n, (y, face) in enumerate(((4.5, -1), (.6, 1), (-.15, -1), (-4.3, 1), (-7.0, -1), (-11.0, 1))):  # a floor bay before each dock; y is the middle of its back row, face the way out
         m = Mesh(); x0, x1, a, b = 2.95, 5.2, y - face * .35, y + face * 1.05; lo, hi = min(a, b), max(a, b)
         for q in (lo, hi):
             m.box((x0 + x1) / 2, q, .001, x1 - x0 + .06, .06, .004, 'paint_yellow', 0)

@@ -33,9 +33,9 @@ export const cageX = (way, size, spot) => start(way) + GOODS[way].dir * (row(siz
 /** The shafts behind the belts, which nobody can walk through on either floor. */
 export const SHAFTS = WAYS.map(way => ({ x: start(way) - GOODS[way].dir * 1.01, z: GOODS[way].z, hx: .99, hz: .84, top: 9 }));
 /** Floor bays, one in front of each street dock, with a lane before the lift down: left edge, middle of the back row, the way it faces, and how far apart the places are. */
-export const BAY = { x: 2.95, z: [-.6, -4.5, .15, 4.3, 7, 11], face: [-1, 1, 1, -1, 1, -1], dx: .75, dz: .7 };
+export const BAY = { x: 2.95, z: [-4.5, -.6, .15, 4.3, 7, 11], face: [1, -1, 1, -1, 1, -1], dx: .75, dz: .7 };
 export const baySpot = (n, size, spot) => ({ x: BAY.x + BAY.dx * (spot % 3 + (size === 'XL' ? 1 : .5)), y: 0, z: BAY.z[n] + BAY.face[n] * BAY.dz * (size === 'XL' ? .5 : Math.floor(spot / 3)) });
-export const DOCK = { x: 7.9, z: [-.6, -3.4, 2.2, 5, 7.8, 10.6] };
+export const DOCK = { x: 7.9, z: [-3.4, -.6, 2.2, 5, 7.8, 10.6] };
 // Drones land on a deck over the roof. y is above the roof, which is the top of the building. Must match lift() in tools/build_assets.py
 export const PADS = [{ x: 5.7, z: -.55 }, { x: 9.6, z: -.55 }], DECK = .7;
 /** The crew's lift in the back wall, beside the docks: middle of the cabin, where you stand in it, just outside it on any floor, and where you wait. */
@@ -63,9 +63,11 @@ export const HOME = { x: 0, z: 8.2 };
 /** Trolleys: where each stands when nobody needs it, on the ground and among the racks. yaw is the way its handle points. Size of the bed and its height; two boxes along it, three high. */
 export const CARTS = [[{ x: 1, z: 8.2, yaw: 0 }, { x: 1.7, z: 8.2, yaw: 0 }], [{ x: 1.8, z: -.6, yaw: 0 }, { x: 1.2, z: -.6, yaw: 0 }]], CART = { w: .46, l: 1.12, y: .5, off: .275, bar: .955, push: 1.097 }; // bar: height of the handle. push: from the middle of the bed to whoever is pushing it
 /** Where people with a box wait until a goods lift has room for it, or for whoever is just loading at a dock. */
-export const QUEUE = { up: [[-3.6, 3.8], [-4.2, 3.8], [-4.8, 3.8], [-5.4, 3.8]], down: [[3.6, 3.1], [4.2, 3.1], [4.8, 3.1], [5.4, 3.1]], cart: [[3.9, 4]], ...Object.fromEntries(DOCK.z.map((z, n) => ['dock' + n, n === 1 ? [[5.95, z + 1.0], [5.3, z + .75]] : [[5.95, z + .95], [5.95, z - .95]]])) };
+export const QUEUE = { up: [[-3.6, 3.8], [-4.2, 3.8], [-4.8, 3.8], [-5.4, 3.8]], down: [[3.6, 3.1], [4.2, 3.1], [4.8, 3.1], [5.4, 3.1]], cart: [[3.9, 4]], ...Object.fromEntries(DOCK.z.map((z, n) => ['dock' + n, n === 0 ? [[5.95, z + 1.0], [5.3, z + .75]] : [[5.95, z + .95], [5.95, z - .95]]])) };
 /** Where a trolley stands while its user works at a belt, a vehicle or, on the roof, by the lift: the deck is too narrow to turn one. There's room to walk between it and the belt or the tail. */
 export const MOUTH = { x: LIFT.x + LIFT.cart, z: -3.5, yaw: 0 };
+/** Alongside a belt: a trolley there leaves just enough room to stand between the two and turn round with a box. side: 0 or 1, x: about where along the belt. */
+export const alongside = (way, side, x = GOODS[way].x) => { const { dir, z } = GOODS[way], at = Math.max(.9, Math.min(1.9, (x - start(way)) * dir)); return { x: start(way) + dir * at, z: z + (side ? 1 : -1) * (GOODS.w / 2 + .83), yaw: -dir * Math.PI / 2 }; };
 export const quay = (where, n) => where === 'dock' ? n >= YARD ? MOUTH : { x: 6.6, z: DOCK.z[n] + (n === 2 || n === 5 ? -.8 : .8), yaw: -Math.PI / 2 } : { x: GOODS[where].x + GOODS[where].dir * (GOODS.d / 2 + 1.06), z: GOODS[where].z, yaw: where === 'up' ? 0 : Math.PI };
 /** Fixed things on the roof: the rails, the top of the lift, and round a drone its fans and the body between them. */
 const block = ([a, b, c, d]) => ({ x: (a + b) / 2, z: (c + d) / 2, hx: (b - a) / 2, hz: (d - c) / 2, top: 9 });

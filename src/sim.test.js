@@ -64,6 +64,11 @@ test('a manager signs nothing while a box is late', () => {
   assert.ok(go()); p.due = s.time + 500; assert.ok(!go());
 });
 
+test('a manager signs illegal contracts only if you allow it', () => {
+  const sim = make(1, STAFF), s = sim.s; at(sim, 10); s.packages.length = 0; s.crew.push({ id: 91, name: 'm', role: 'manager', trait: 'steady', skill: 3, mood: 80, wage: 500 }); s.set.sign = true; assert.equal(s.set.shady, false);
+  s.offers = [{ id: 99, client: 'x', shady: true, items: [{ size: 'S', d: 'strip', x: 1, y: 1, kg: 5, pay: 60 }], pay: 60, svc: 'same', ttl: 99 }]; const go = () => { s.desk = 0; sim.manage(.1); return s.offers.some(o => o.id === 99); };
+  assert.ok(go()); s.set.shady = true; assert.ok(!go());
+});
 test('standard shipping is the most common job, has three days and pays least', () => {
   const sim = make(5, STAFF), by = {}; at(sim, 10); assert.ok(sim.dueBy('std') - sim.dueBy('next') === 2 * DAY);
   for (let k = 0; k < 2000; k++) { at(sim, k % 24); const o = sim.makeOffer(); (by[o.svc] ||= []).push(o); }
@@ -212,14 +217,14 @@ const work = (sim, secs = 60) => { for (let k = 0; k < secs; k++) { run(sim, 1);
 test('the desk does only what you set at each dock, and only with someone at it', () => {
   const sim = make(1, { ...STAFF, cash: 5000 }), s = sim.s, put = k => { while (k--) box(sim, 'S', 'strip', 1.5, .6, { due: s.time + 2e3 }); }; sim.accept = () => false; s.packages.length = 0;
   s.boss = 'loader'; s.crew.push(hand(900, 'operator')); put(8); work(sim, 40); assert.ok(s.docks.every(v => !v)); assert.equal(sim.at('store').length, 8); // sorted and stored, nothing hired
-  Object.assign(sim.rule(1), { on: true, call: 'bike', zones: ['strip'], full: false, late: false }); work(sim); assert.equal(s.docks[0], null); assert.equal(sim.at('dock', 1).length, 4); assert.equal(sim.waiting(1), 'full'); assert.equal(sim.reason(1), null); // asks
-  sim.rule(1).full = true; run(sim, 8); assert.equal(s.trips.length, 1); assert.equal(s.docks[1], null);
-  s.packages = s.packages.filter(p => p.where === 'trip'); assert.equal(sim.call('bike', ORDER(), 1), 1); put(1); work(sim, 40); assert.equal(sim.waiting(1), 'empty'); assert.equal(sim.reason(1), null); sim.rule(1).empty = true; assert.equal(sim.reason(1), 'empty'); run(sim, 8); assert.equal(s.docks[1], null);
+  Object.assign(sim.rule(1), { on: true, call: 'bike', zones: ['strip'], full: false, late: false, empty: false }); work(sim); assert.equal(s.docks[0], null); assert.equal(sim.at('dock', 1).length, 4); assert.equal(sim.waiting(1), 'full'); assert.equal(sim.reason(1), null); // asks
+  sim.rule(1).full = true; run(sim, 8); assert.equal(s.trips.length, 1); assert.equal(sim.meant(1).length, 4); // the next one comes for the other four at once
+  s.docks[1] = null; s.packages = s.packages.filter(p => p.where === 'trip'); assert.equal(sim.call('bike', ORDER(), 1), 1); put(1); work(sim, 40); assert.equal(sim.waiting(1), 'empty'); assert.equal(sim.reason(1), null); sim.rule(1).empty = true; assert.equal(sim.reason(1), 'empty'); run(sim, 8); assert.equal(s.docks[1], null);
   sim.log.length = 0; sim.fire(900, true); put(8); work(sim, 40); assert.ok(s.docks.every(v => !v)); assert.ok(sim.log.some(e => e.type === 'auto' && !e.on)); // operator gone, all of it stops
   s.boss = 'operator'; work(sim, 40); assert.ok(s.docks[1] || s.trips.length); assert.ok(sim.log.some(e => e.type === 'auto' && e.on));
 });
 test('a dock can send at a set hour, or before a box would be late', () => {
-  const sim = make(1, { ...STAFF, cash: 5000 }), s = sim.s; s.packages.length = 0; s.crew.push(hand(900, 'operator')); Object.assign(sim.rule(0), { full: false, late: false }); const p = box(sim, 'S', 'strip', 1.5, .6, { where: 'dock', dock: 0, n: 0, due: s.time + 400 });
+  const sim = make(1, { ...STAFF, cash: 5000 }), s = sim.s; s.packages.length = 0; s.crew.push(hand(900, 'operator')); Object.assign(sim.rule(0), { full: false, late: false, empty: false }); const p = box(sim, 'S', 'strip', 1.5, .6, { where: 'dock', dock: 0, n: 0, due: s.time + 400 });
   s.docks[0] = { id: 77, kind: 'bike', state: 'ready', t: 0, order: ORDER(), skip: [], mine: true }; assert.equal(sim.reason(0), null); sim.rule(0).at = Math.floor(sim.hour); assert.equal(sim.reason(0), 'time'); sim.rule(0).at = null;
   sim.rule(0).late = true; assert.equal(sim.reason(0), null); while (!sim.reason(0)) s.time += 1; const left = p.due - s.time - sim.route('bike', [p]).stops[0]; assert.equal(sim.reason(0), 'late'); assert.ok(left > 30 && left < 40, `${left}`);
 });
@@ -476,6 +481,35 @@ test('the desk can hire only while all your own vehicles are out', () => {
   const sim = make(1, { ...STAFF, yard: 2, cash: 5000 }), s = sim.s; sim.accept = () => false; s.packages.length = 0; s.boss = 'loader'; s.crew.push(hand(900, 'operator'), hand(901, 'driver')); assert.ok(sim.buyVehicle('bike')); run(sim, 6);
   Object.assign(sim.rule(0), { on: true, call: 'spare', zones: ['strip'] }); for (let k = 0; k < 9; k++) box(sim, 'S', 'strip', 1.5, .6); run(sim, 12); assert.equal(s.docks[0], null); // yours is in
   s.docks[1] = null; s.fleet[0].busy = true; run(sim, 12); assert.ok(s.docks[0] && !s.docks[0].owned);
+});
+test('the desk hires what delivers soonest, for a single box too, and fills your own vehicles first', () => {
+  const sim = make(1, { ...STAFF, yard: 3, cash: 1e5 }), s = sim.s, f = { ...ORDER(), top: null }; sim.accept = () => false; s.packages.length = 0; s.boss = 'loader'; s.crew.push(hand(900, 'operator'));
+  for (let k = 0; k < 4; k++) box(sim, 'S', 'strip', 1.5, .6, { due: s.time + 9e3 }); assert.equal(sim.advise(f, 0, 'best').kind, 'bike'); // quicker to load and to drive
+  for (let k = 0; k < 40; k++) box(sim, 'S', 'strip', 1.5, .6, { due: s.time + 9e3 }); assert.equal(sim.advise(f, 0, 'best').kind, 'van'); // ten rounds by bike would take longer
+  s.packages.length = 0; box(sim, 'S', 'strip', 1.5, .6, { due: s.time + 3000 }); Object.assign(sim.rule(0), { on: true, call: 'best', zones: ['strip'] }); run(sim, 6); assert.equal(s.docks[0]?.kind, 'bike'); assert.equal(sim.meant(0).length, 1);
+  // with one of yours in, it gets the boxes though its dock comes later, and nothing is hired
+  s.docks[0] = null; s.packages.length = 0; assert.ok(sim.buyVehicle('van')); s.crew.push(hand(901, 'driver')); s.fleet[0].driver = 901; run(sim, 6); Object.assign(sim.rule(1), { on: true, zones: ['strip'] }); for (let k = 0; k < 6; k++) box(sim, 'S', 'strip', 1.5, .6, { due: s.time + 3000 });
+  run(sim, 6); assert.equal(s.docks[0], null); assert.equal(sim.meant(1).length, 6);
+  // while it's out for long nothing is kept for it. Nearly back it is, but not a priority box
+  sim.order(1, null); s.docks[1] = null; s.fleet[0].busy = true; s.trips.push({ id: 7000, kind: 'van', owned: true, fleet: s.fleet[0].id, driver: 901, t: 0, secs: HOUR * 3, km: 1, cost: 0, load: 0, stops: [], hold: 0 }); run(sim, 6); assert.ok(!s.plans[1]); assert.ok(s.docks[0] && sim.meant(0).length > 0);
+  s.trips[0].t = HOUR * 2.5; sim.unplan(0); s.docks[0] = { ...s.docks[0], kind: 'van', state: 'arriving', t: 1e9, order: null }; const hot = box(sim, 'S', 'strip', 1.5, .6, { svc: 'rush', due: s.time + 120 }); run(sim, 6); assert.ok(s.plans[1].desk); assert.equal(sim.meant(1).length, 6); assert.equal(hot.dock, undefined);
+});
+test('you choose the dock a vehicle lives at, and one dock still stays free', () => {
+  const sim = make(1, { ...STAFF, stage: 2, yard: 3, pads: 1, cash: 1e5 }), s = sim.s; sim.accept = () => false; s.packages.length = 0; s.boss = 'loader'; assert.ok(sim.buyVehicle('van')); assert.ok(sim.buyVehicle('bike')); run(sim, 6); const [van, bike] = s.fleet; assert.deepEqual([van.bay, bike.bay], [1, 2]);
+  assert.ok(sim.moveVehicle(van.id, 0)); assert.equal(s.docks[1], null); run(sim, 6); assert.equal(s.docks[0].fleet, van.id); assert.equal(s.docks[1], null); assert.match(sim.cantBuy('van'), /another dock/); // dock 2 is the free one now
+  assert.ok(sim.moveVehicle(van.id, 2)); run(sim, 6); assert.deepEqual([van.bay, bike.bay, s.docks[2].fleet, s.docks[0].fleet], [2, 0, van.id, bike.id]); // swapped
+  assert.ok(sim.cantMove(van, 6) && sim.cantMove(van, 4) && sim.cantMove(van, 2)); const p = box(sim, 'S', 'strip', 1.5, .6, { where: 'dock', dock: 2, n: 2 }); assert.match(sim.cantMove(van, 1), /Unload/); assert.match(sim.cantMove(bike, 2), /Unload/); assert.ok(!sim.moveVehicle(bike.id, 2)); assert.equal(bike.bay, 0); s.packages.splice(s.packages.indexOf(p), 1);
+  // out on the road, it comes back to the new one, and waits outside while a hired one is there
+  s.docks[2] = null; van.busy = true; sim.order(2, ORDER()); assert.ok(sim.moveVehicle(van.id, 1)); assert.ok(!s.plans[2]); sim.call('bike', ORDER(), 1); van.busy = false; run(sim, 6); assert.equal(sim.waiter(1), van); assert.equal(van.wait, 0); s.docks[1] = null; run(sim, 6); assert.equal(s.docks[1].fleet, van.id);
+  assert.deepEqual(new Sim(JSON.parse(JSON.stringify(s))).s.fleet.map(f => f.bay), [1, 0]);
+});
+test('each stage unlocks a faster pace, and after the fastest it goes back to normal', () => {
+  const steps = stage => { const sim = make(1, { stage }), seen = []; let v = 1; do seen.push(v = sim.faster(v)); while (v > 1); return seen; };
+  assert.deepEqual([0, 1, 2].map(steps), [[3, 1], [3, 5, 1], [3, 5, 10, 1]]);
+});
+test('a save from when the desk waited for a full load now sends what is loaded, and only the first time', () => {
+  const old = { ...newSave(), stage: 1, rules: [{ on: true, what: 'all', zones: ['strip'], top: null, call: 'van', full: true, late: true, empty: false, at: null }] }; delete old.prompt;
+  const s = new Sim(old).s; assert.deepEqual([s.rules[0].empty, s.rules[0].call], [true, 'van']); s.rules[0].empty = false; assert.equal(new Sim(JSON.parse(JSON.stringify(s))).s.rules[0].empty, false);
 });
 test('docks, pads, office floors, trolleys and androids are bought one at a time', () => {
   const sim = make(1, { cash: 0, delivered: 30 }), s = sim.s; assert.deepEqual([s.yard, s.pads, s.floors, s.droid, s.cart0], [1, 0, 0, 0, 0]); assert.equal(sim.cantPart('yard'), 'Needs the Shopfront'); assert.ok(!sim.options().some(o => o.kind === 'android'));

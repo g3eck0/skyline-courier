@@ -30,7 +30,7 @@ for (const v of sim.s.docks) if (v?.state === 'arriving') v.t = Math.max(v.t, 0)
 let gfx;
 try { gfx = await createGfx($('view')); } catch (e) { $('title').innerHTML = `<h1>NIGHT SHIFT</h1><p>This browser couldn’t start 3D graphics. Try an up-to-date Chrome or Edge.</p><p class="dim">${String(e.message || e).slice(0, 160)}</p>`; throw e; }
 const stage = createStage(gfx, sim, sound), view = createCamera(gfx, stage, sim), pick = createPick(gfx, stage, sim);
-let paused = true, erased = false, hurry = false;
+let paused = true, erased = false, speed = 1;
 const store = () => { if (erased || args.has('fresh')) return; sim.s.seen = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(sim.s)); } catch { /* storage full or private */ } };
 const upload = leaving => erased || args.has('fresh') || sim.s.time === START ? false : cloud.push(sim.s, settings, leaving);
 const root = document.documentElement;
@@ -42,7 +42,7 @@ const sys = {
     if (!document.fullscreenEnabled) return ui.toast('This browser has no fullscreen. Add the page to your home screen instead', 'amber');
     enterFull().catch(() => { ui.toast('Tap the screen once to go fullscreen'); addEventListener('pointerup', () => enterFull().catch(() => {}), { once: true }); });
   },
-  pause: v => { paused = v; }, hurry: v => { hurry = v; }, get hurried() { return hurry; }, quality: () => QUALITY[gfx.level].name, nextQuality: () => gfx.setLevel((gfx.level + 1) % 3),
+  pause: v => { paused = v; }, faster: () => { speed = sim.faster(speed); }, get speed() { return speed; }, quality: () => QUALITY[gfx.level].name, nextQuality: () => gfx.setLevel((gfx.level + 1) % 3),
   cloud, save() { store(); return upload(); }, reload() { store(); location.reload(); },
   async useCode(code) { // null when it worked; the page then reloads into that game
     let got; try { got = await cloud.use(code); } catch { return 'No connection. Try again in a moment.'; }
@@ -60,12 +60,12 @@ const NEWS = {
   payday: e => { if (e.bill) ui.toast(`Payday: ${money(e.bill)} in wages`, 'amber'); }, quota: e => { ui.toast(`${e.client}: today’s boxes all delivered, ${money(e.bonus)} bonus`, 'good'); sound('bonus'); }, day: e => { if (!e.met) ui.toast(`${e.client}: ${e.got} of ${e.perDay} boxes on day ${e.day}. No bonus`, 'amber'); },
   term: e => ui.toast(e.all ? `${e.client}: contract complete, ${money(e.prize)} on top` : `${e.client}: contract over`, e.all ? 'good' : 'cyan'), signed: e => ui.toast(`Your manager signed ${e.client}`), raised: e => ui.toast(`${e.name} now earns ${money(e.wage)} a shift`),
   grade: e => ui.toast(`${e.name} is now ${/^[AE]/.test(e.grade) ? 'an' : 'a'} ${e.grade.toLowerCase()}${sim.crew('manager').length ? '' : '. A raise is due'}`, 'good'), trained: e => ui.toast(`${e.name} has learned the new job`, 'good'), quit: e => { ui.toast(`${e.name} quit over pay`, 'bad'); sound('bad'); }, hired: () => ui.toast('Hired. Starts right away', 'good'),
-  night: e => { hurry = false; ui.toast(e.on ? 'Too late for another round. The delivery window opens at 06:00' : '06:00. The delivery window is open', e.on ? 'cyan' : 'good'); },
+  night: e => { ui.toast(e.on ? 'Too late for another round. The delivery window opens at 06:00' : '06:00. The delivery window is open', e.on ? 'cyan' : 'good'); },
   weather: e => { ui.toast(e.storm ? 'Storm rolling in. Drones are grounded' : 'The storm has passed', e.storm ? 'amber' : 'cyan'); }, event: () => { if (sim.crew('manager').length) ui.toast('Trouble on the road. Your manager is on it', 'amber'); else ui.trouble(); }, answer: e => { ui.closeEvent(); ui.toast(e.text); },
   shift: e => ui.toast(e.on ? 'The crew is back' : sim.s.crew.some(m => m.night) ? 'The day crew has gone home. The night shift takes over' : 'The crew has gone home until 05:00', e.on ? 'good' : 'cyan'),
   auto: e => { if (e.turn) return; ui.toast(e.on ? 'Automation is running' : 'Automation has stopped. Nobody is at the desk', e.on ? 'good' : 'bad'); if (!e.on) sound('bad'); }, depart: e => { const t = sim.s.trips.find(t => t.id === e.id); if (t?.driver === 'you') ui.toast(`You’re driving this one. Back in ${Math.round(t.secs)} seconds`); },
   worn: e => { ui.toast(`Your drone on ${sim.dockName(e.n).toLowerCase()} is worn out${sim.room('workshop') ? '. It needs a service' : ' and needs a workshop'}`, 'amber'); }, serviced: e => ui.toast(`${sim.dockName(e.n)}: drone serviced`, 'good'),
-  stage: e => { ui.toast(`Welcome to the ${STAGES[e.stage].name}`, 'good'); },
+  stage: e => { ui.toast(`Welcome to the ${STAGES[e.stage].name}. Time can now run at ${STAGES[e.stage].speed}x`, 'good'); },
 };
 
 // ---------------------------------------------------------------- pointer: click opens, mouse drag looks. A finger marks what it's on and opens it on letting go, a flick moves the cursor, two fingers look and zoom
@@ -110,10 +110,10 @@ addEventListener('pagehide', store); document.addEventListener('visibilitychange
 // ---------------------------------------------------------------- loop
 let last = performance.now(), tick = 0, saved = 0, sent = 0, wet = 0;
 function frame(dt) {
-  for (let i = hurry && !paused && !sim.s.event ? 10 : 1; i--;) { // the night can be sat through at ten times the pace
+  const from = performance.now(); for (let i = speed; i--;) {
     if (!paused) sim.tick(dt);
     for (const e of sim.log.splice(0)) { stage.event(e); NEWS[e.type]?.(e); }
-    stage.update(dt); if (!hurry) break;
+    stage.update(dt); if (paused || sim.s.event || performance.now() - from > 25) break; // trouble on the road gets its full time to answer, and a slow device stays smooth and just gets a little less speed
   }
   if (sim.wet !== wet) weather(wet = sim.wet);
   view.update(dt);

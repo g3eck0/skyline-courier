@@ -3,7 +3,7 @@ import { Vector3, Quaternion, MathUtils } from 'three';
 import { Body, SIDES, rot, handTurn, wristFor, gait, step, hips, armSwing } from './body.js';
 import { findPath, planRig, rigClear, rigHits, RIG } from './nav.js';
 import { SIZES } from './sim.js';
-import { quay, CART, liftYaw } from './layout.js';
+import { quay, CART, GOODS, liftYaw } from './layout.js';
 import { pusher, PUSHED } from './trolley.js';
 
 const V = (x, y, z) => new Vector3(x, y, z), { damp, clamp, lerp } = MathUtils;
@@ -255,7 +255,7 @@ export class Worker {
     if (roof) { yield* this.follow([at], null, 1.6); yield* this.turn(yaw); } else yield* this.go(at, yaw); yield* this.putDown(V(0, spot.y - this.base + box.dims[1] / 2, off), shelf ? .42 : 0, laid);
   }
   /** Take a trolley by its handle, and let go of it. */
-  *hold(cart) { if (this.trolley === cart) return; const p = pusher(cart.at); yield* this.walk(p); yield* this.turn(p.yaw); yield* this.wait(.28, t => { this.onBar(CART.bar); this.grip = ease(t); }); this.trolley = cart; }
+  *hold(cart) { if (this.trolley === cart) return; const p = pusher(cart.at); yield* this.round(p); yield* this.turn(p.yaw); yield* this.wait(.28, t => { this.onBar(CART.bar); this.grip = ease(t); }); this.trolley = cart; }
   *letGo() { if (!this.trolley) return; this.trolley.v = 0; this.trolley = null; yield* this.wait(.22, t => { this.grip = 1 - ease(t); }); }
   /** Push it to where it's needed. ride: the night shift may hop on for the way, if it's empty. */
   *shove(cart, q, ride = Math.random() < .7) { if (!q || Math.hypot(q.x - cart.pos.x, q.z - cart.pos.z) < .05 && Math.abs(wrap(q.yaw - cart.yaw)) < .05) return; ride &&= this.late && !cart.items.length && Math.hypot(q.x - cart.pos.x, q.z - cart.pos.z) > 2; yield* this.hold(cart); if (ride) yield* this.hop(1); yield* this.drive(pusher(q)); if (ride) yield* this.hop(0); yield* this.letGo(); }
@@ -276,9 +276,11 @@ export class Worker {
   *stow() { const { cart } = this; yield* this.shove(cart, cart.home); this.cart = null; cart.free(); }
   /** What they've taken from its place and have to bring back. */
   get gear() { return this.rig || this.cart; }
+  /** A short way round the trolley they work with, through the gap between that and the belt, which is too narrow for the usual clearance. */
+  *round(to) { const path = this.cart && Math.hypot(to.x - this.pos.x, to.z - this.pos.z) < 3.2 && findPath(this.pos, to, this.world.solids(this), .24); if (path) yield* this.follow(path, null, 1.4); else yield* this.walk(to); }
   /** Over to a spot to work at. Between a trolley and whatever is beside it that's a step, turning on the way. */
   *go(at, yaw) {
-    if (this.cart && Math.hypot(at.x - this.pos.x, at.z - this.pos.z) < 1.2 && findPath(this.pos, at, this.world.solids(this), .24)?.length === 1) yield* this.straight(at, yaw, 1.9); else yield* this.walk(at);
+    if (this.cart && Math.hypot(at.x - this.pos.x, at.z - this.pos.z) < 1.2 && findPath(this.pos, at, this.world.solids(this), .24)?.length === 1) yield* this.straight(at, yaw, 1.9); else yield* this.round(at);
     yield* this.turn(yaw);
   }
   /** Beside a trolley, facing the place for box k on it, from whichever side is nearer, or nearer to where it goes next. */
@@ -288,17 +290,18 @@ export class Worker {
   }
   /** Move several light boxes with a trolley, which they push there and load and unload by hand. jobs: [{ box, dest }], all the same way. */
   *haul(jobs, cart) {
-    const w = this.world, { where } = jobs[0].box, { to, n } = jobs[0].dest, lift = where === 'up' || where === 'down', here = lift ? jobs : [...jobs].reverse(); this.cart = cart; // what's laid on last comes off first, and a deck is filled from the back
-    if (this.rig) yield* this.park(); if (w.level(this.pos) !== cart.floor) yield* w.travel(this, cart.floor);
-    if (lift) { while (w.taken(this, where)) yield; this.airing = where; yield* this.shove(cart, quay(where)); }
+    const w = this.world, { where } = jobs[0].box, { to, n } = jobs[0].dest, lift = where === 'up' || where === 'down', side = (way, p) => p.z > GOODS[way].z, turn = lift && side(where, jobs[0].box.pos), here = lift ? [...jobs].sort((a, b) => (side(where, a.box.pos) !== turn) - (side(where, b.box.pos) !== turn)) : [...jobs].reverse(); // what's laid on last comes off first, and a deck is filled from the back
+    if (this.rig) yield* this.park(); this.cart = cart; if (w.level(this.pos) !== cart.floor) yield* w.travel(this, cart.floor); // only theirs from here on: parking puts away a trolley too
+    if (lift) { while (w.taken(this, where)) yield; this.airing = where; }
     for (const [k, { box }] of here.entries()) {
-      this.target = box; if (!lift) yield* this.shove(cart, cart.near(here.slice(k).map(j => j.box), this)); else for (let t = 0; t < 8 && !w.ready(box);) t += yield; // it rolls up once the one before it is off
+      this.target = box; if (!lift) yield* this.shove(cart, cart.near(here.slice(k).map(j => j.box), this)); else { if (!k || side(where, box.pos) !== side(where, here[k - 1].box.pos)) yield* this.shove(cart, cart.along(where, here.slice(k).map(j => j.box.pos).filter(p => side(where, p) === side(where, box.pos)))); for (let t = 0; t < 8 && !w.ready(box);) t += yield; } // one side of the belt, then the other. It rolls up once the one before it is off
       yield* this.fetch(box); yield* this.putDown(yield* this.atCart(cart, k, box), 0, () => cart.items.push(box));
     }
-    this.airing = null; const left = [...here].reverse(), there = w.floorOf(jobs[0].dest), rack = to === 'store'; if (there !== cart.floor) yield* w.ferry(this, cart, there);
-    if (!rack) { yield* this.room(jobs.map(j => j.box), to === 'down' && 'cart'); while (w.taken(this, to, n)) yield; this.placing = { to, n, cart }; yield* this.shove(cart, quay(to, n)); if (to !== 'dock') this.airing = to; }
+    this.airing = null; const left = [...here].reverse(), there = w.floorOf(jobs[0].dest), rack = to === 'store'; let last; if (there !== cart.floor) yield* w.ferry(this, cart, there);
+    if (!rack) { yield* this.room(left.map(j => j.box), to === 'down' && 'cart'); while (w.taken(this, to, n)) yield; this.placing = { to, n, cart }; if (to === 'dock') yield* this.shove(cart, quay(to, n)); else this.airing = to; }
     for (const [i, { box, dest }] of left.entries()) {
       this.target = box; if (rack) yield* this.shove(cart, cart.near(left.slice(i).map(j => ({ ...j.box, pos: w.spot(j.dest, j.box), where: 'store', n: j.dest.n, by: null })), this));
+      else if (to !== 'dock') { const spots = left.slice(i).map(j => w.spot(j.dest, j.box)), here = side(to, spots[0]); if (!i || here !== last) yield* this.shove(cart, cart.along(to, spots.filter(p => side(to, p) === here))); last = here; }
       yield* this.pickUp(box, yield* this.atCart(cart, left.length - 1 - i, box, w.spot(dest, box)), 0, () => cart.items.pop());
       for (let t = 0; t < 8 && !w.clear(dest, box, this);) t += yield; yield* this.place(box, dest);
     }

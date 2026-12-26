@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rigHits, standable } from './nav.js';
-import { CARTS, CART, SLOTS } from './layout.js';
+import { CARTS, CART, SLOTS, GOODS, alongside, quay } from './layout.js';
 
 // ways that have to stay open on either floor: out of the lift
 const OPEN = [[{ x: 6.1, z: -3.2 }], [{ x: 5.9, z: -3.0 }]];
@@ -48,6 +48,11 @@ export function createTrolleys({ scene, mats, weld }, world, people, heights) {
           for (const turn of [0, Math.PI, Math.PI / 2, -Math.PI / 2]) { const yaw = wrap(Math.round(c.yaw / (Math.PI / 2)) * Math.PI / 2 + turn), cost = score + Math.abs(turn) * .15; if (cost < low && [-.55, .55].some(k => standable({ x: x + Math.cos(yaw) * k, z: z - Math.sin(yaw) * k }, solids, .3)) && !rigHits(pusher({ x, z, yaw }), solids, PUSHED)) { low = cost; best = { x, z, yaw }; } }
         }
         return best; // with nowhere to stand it stays where it is, and the walk is longer
+      },
+      /** Where it stands to work at places on one side of a belt: alongside, or at the end if something is in the way there. */
+      along(way, places) {
+        const q = alongside(way, +(places[0].z > GOODS[way].z), places.reduce((n, p) => n + p.x, 0) / places.length), solids = world.solids({ pos: { y: heights[c.floor] }, trolley: c }).filter(o => !o.moves);
+        return rigHits(pusher(q), solids, PUSHED) ? quay(way) : q;
       },
       /** Nobody has it any more, and it's in its place. */
       free() { c.by = c.lift = null; c.v = 0; c.floor = c.base; pos.x = home.x; pos.z = home.z; c.yaw = home.yaw; },

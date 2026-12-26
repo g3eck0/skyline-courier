@@ -11,7 +11,7 @@ import { createTrolleys, pusher, PUSHED } from './trolley.js';
 import { flash } from './gfx.js';
 import { logo } from './decals.js';
 import { SIZES, DISTRICTS, STAGES, RACKS, CELLS, YARD, arriving, IN, level as skill, area } from './sim.js';
-import { FRONT, KERB, slotAt, GOODS, WAYS, setBelts, GATES, liftYaw, cageX, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, PER_FLOOR, roomAt, LIFT, WAY, REST, HOMEWARD, CORNER, OFFICE, CONSOLE, quay, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
+import { FRONT, KERB, slotAt, GOODS, WAYS, setBelts, GATES, liftYaw, cageX, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, PER_FLOOR, roomAt, LIFT, WAY, REST, HOMEWARD, CORNER, OFFICE, CONSOLE, quay, alongside, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { lerp, clamp, damp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const COATS = [[.035, .035, .045, .95, .58, .08], [.06, .10, .18, .30, .72, .90], [.84, .32, .05, .70, .74, .80], [.05, .24, .36, .80, .84, .88], [.70, .74, .80, .06, .30, .45], [.20, .23, .30, .86, .50, .10]], NIGHTWEAR = [.15, .06, .32, .50, .92, .18];
@@ -100,7 +100,7 @@ export function createStage(gfx, sim, sound) {
     /** A place to stand and wait for a goods lift, or null. */
     queue(me, to) { const l = QUEUE[to] || [], i = l.findIndex((_, k) => ![...workers.values()].some(w => w !== me && w.waits === to + k)); if (i < 0) return null; me.waits = to + i; return { x: l[i][0], z: l[i][1] }; },
     /** Someone else is at that lift or vehicle with a trolley, or on the way there. */
-    taken: (me, to, n) => [...workers.values()].some(w => w !== me && (w.airing === to || w.placing?.cart && w.placing.to === to && (to !== 'dock' || w.placing.n === n))) || carts.at(me, quay(to, n), to === 'dock' ? sim.pad(n) ? 3 : 0 : level(me.pos)),
+    taken: (me, to, n) => [...workers.values()].some(w => w !== me && (w.airing === to || w.placing?.cart && w.placing.to === to && (to !== 'dock' || w.placing.n === n))) || (GOODS[to] ? [quay(to), alongside(to, 0), alongside(to, 1)] : [quay(to, n)]).some(q => carts.at(me, q, to === 'dock' ? sim.pad(n) ? 3 : 0 : level(me.pos))),
     /** A box on a belt has rolled up to the front, where someone can take it. */
     ready: b => { const p = sim.find(b.id); return !!p && handy(p); },
     barred: (w, dx, dz, d) => carts.barred(w, dx, dz, d), carting: w => carts.on(level(w.pos)).some(c => c.by),
@@ -414,7 +414,7 @@ export function createStage(gfx, sim, sound) {
     cheer: () => { for (const [x, rgb] of [[-1.6, [2.4, 1.3, .3]], [-.5, [2.4, 1.9, .6]], [.5, [.4, 2, 1.7]], [1.6, [.6, 1.6, 2.6]]]) fx.sparks(me.pos.clone().add(V(x, 1.3, .3)), 40, rgb, 4.2); },
     job: e => { removeWorker(e.id); }, placed: () => {}, lift: () => sound?.('lift'), quit: e => removeWorker(e.id), fired: e => removeWorker(e.id),
   };
-  function removeWorker(id) { const gone = workers.get(id) || desks.get(id); if (gone) leave(gone); if (gone && hoist.by === gone) free(); const d = desks.get(id); if (d) { scene.remove(d.model); desks.delete(id); } const w = workers.get(id); if (!w) return; for (const bay of bays) if (bay.by === w) bay.by = null; if (w.rig) { const { all } = w.rig.bay; scene.remove(w.rig.model); all.splice(all.indexOf(w.rig), 1); } if (w.cart) { w.trolley = null; w.cart.items.length = 0; w.cart.free(); } w.stack = null; for (const b of boxes.values()) if (b.by === w) spill(b); scene.remove(w.model); workers.delete(id); }
+  function removeWorker(id) { const gone = workers.get(id) || desks.get(id); if (gone) leave(gone); if (gone && hoist.by === gone) free(); const d = desks.get(id); if (d) { scene.remove(d.model); desks.delete(id); } const w = workers.get(id); if (!w) return; for (const bay of bays) if (bay.by === w) bay.by = null; if (w.rig) { const { all } = w.rig.bay; scene.remove(w.rig.model); all.splice(all.indexOf(w.rig), 1); } w.trolley = null; for (const c of carts.all.flat()) if (c.by === w) { c.items.length = 0; c.free(); } w.stack = null; for (const b of boxes.values()) if (b.by === w) spill(b); scene.remove(w.model); workers.delete(id); }
   function spill(b) { const p = sim.find(b.id); b.by = null; if (!p) return; p.job = null; sim.toFloor(p); const s = slotAt(p.n); b.where = 'floor'; b.n = p.n; b.landed = true; b.pos.set(s.x, 0, s.z); }
 
   const handy = p => { const b = boxes.get(p.id); return !!b?.landed && !b.by && (!['up', 'down', 'dock'].includes(p.where) || !!b.settled && (p.where === 'dock' || !SIZES[p.size].need || sim.covers(p).includes(sim.rows * 2 - 1))); }; // freight on a belt only at the end: the ones behind are about to roll up

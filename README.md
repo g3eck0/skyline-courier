@@ -38,11 +38,12 @@ Whatever the job, the crew takes the box that is due soonest first. There are sh
 | Same day | closing time today, or tomorrow if signed late in the day | 1.1x | tips for speed |
 | 2-hour rush | two hours | 1.7x | biggest tips, half pay if late |
 
-Cold and illegal goods, crates and freight are variations on these. Fixed-term contracts bring a batch every day. A manager who is allowed to sign contracts signs nothing while any box is late. The player still can.
+Cold and illegal goods, crates and freight are variations on these. Fixed-term contracts bring a batch every day. A manager who is allowed to sign contracts signs nothing while any box is late, and illegal goods only if the player allows that too (off by default). The player still can.
 
 ### The day
 
 - A day lasts 24 minutes of play. The delivery window, when people can receive boxes, is 06:00 to 18:00. A vehicle loaded outside it can be told to leave at 6am by itself, and hired vehicles arrive at any hour, so they can be loaded overnight.
+- Time can run faster at any hour: up to 3x in the Garage, 5x from the Shopfront and 10x from the Depot. An ambush or a police scan runs at normal speed.
 - The crew works from 05:00 to midnight, then rides the lift down and walks home. The night shift has the hours in between. Sales, management and the automation desk count only while someone on that shift does them. Without a night shift only the player's character works at night, and automation stops. Payday is every 6 hours.
 - Crew with nothing to do rest in the lounge, if there is one. It holds 8 and is always beside the office, where the crew's lift stops. Now and then one steps out to the corner for a vape.
 
@@ -59,8 +60,8 @@ The night shift is a second crew in violet and green, with the same jobs, the sa
 - An order says what to load (rush only, due today, or everything) and for which zones. The player picks the load first, then compares vehicles. Load until full takes what was picked first, then any box that comes in, and is there for a dock's automation too.
 - The Map button shows the city street by street and where every vehicle on the road is, its stops still to make, and what time it's back.
 - Bikes and vans can be hired from the start, androids once the agency is bought. Drones can only be bought, and need servicing by a mechanic from the workshop. Your own carry the company's name, hired ones the hire firm's.
-- The yard has six docks, the last three from the Depot on. One always stays free for hired vehicles.
-- The automation desk gives each dock a standing order and sends vehicles by rule: when full, before a box would be late, when nothing is left to load, or at a set time. It can hire for a dock that's free: always, or only while all your own vehicles are out. A dock where one of yours lives is lent to a hired vehicle when yours is out for another hour or more. If yours is back first, it waits in one of three spaces on the street.
+- The yard has six docks, the last three from the Depot on. One always stays free for hired vehicles. You choose in Fleet where each of your own lives. Picking a dock that's taken swaps the two.
+- The automation desk gives each dock a standing order and sends vehicles by rule: when full, before a box would be late, when nothing is left to load, or at a set time. Your own vehicles get boxes first. It can hire for a dock that's free, always or only while all your own are out, and then takes whatever leaves the fewest boxes late and delivers soonest. Cost only decides between equals. It hires for a single box by day, and at night waits until enough is there. Boxes are kept for one of yours that's out only if it's back within the hour, or if nothing else could take them. A dock where one of yours lives is lent to a hired vehicle when yours is out for another hour or more. If yours is back first, it waits in one of three spaces on the street.
 
 ### Growing
 

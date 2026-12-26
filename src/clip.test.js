@@ -24,9 +24,9 @@ function stage(floor = 0, owned = 1) { // owned: how many lifters of each kind
   const root = new Group(), boxes = [];
   const world = {
     boxes, van: false, level: up, side: (where, n, at, size) => where === 'dock' ? Math.PI / 2 : GOODS[where] ? liftYaw(where, at, size) : (where === 'bay' ? BAY.face[n] : where === 'store' ? RACK_AT[CELLS[n].bay].face : 1) > 0 ? Math.PI : 0,
-    solids: (me, skip) => [...(floor ? hall : WALLS), ...DECKS, ...Object.values(world.rigs[floor]).flatMap(b => b.parked.flatMap(r => parkedRig(r.home))), ...(me.rig && !floor ? [SHELF] : []), ...(world.van ? [{ x: DOCK.x + HULLS.van[0] + HULLS.van[1] / 2, z: DOCK.z[0], hx: HULLS.van[1] / 2, hz: HULLS.van[2], top: 9 }] : []), ...boxes.filter(b => !b.by && b.pos.y < .2 && b !== skip).map(b => ({ x: b.pos.x, z: b.pos.z, hx: b.dims[0] / 2, hz: b.dims[2] / 2, yaw: b.yaw, top: b.dims[1] }))],
+    solids: (me, skip) => [...(floor ? hall : WALLS), ...DECKS, ...Object.values(world.rigs[floor]).flatMap(b => b.parked.flatMap(r => parkedRig(r.home))), ...(me.rig && !floor ? [SHELF] : []), ...(world.van ? [{ x: DOCK.x + HULLS.van[0] + HULLS.van[1] / 2, z: DOCK.z[1], hx: HULLS.van[1] / 2, hz: HULLS.van[2], top: 9 }] : []), ...boxes.filter(b => !b.by && b.pos.y < .2 && b !== skip).map(b => ({ x: b.pos.x, z: b.pos.z, hx: b.dims[0] / 2, hz: b.dims[2] / 2, yaw: b.yaw, top: b.dims[1] }))],
     standable: (at, box) => standable(at, world.solids({}, box)), yields: () => false, take(b, by) { b.by = by; }, drop(b) { b.by = null; b.pos.copy(b.goal); b.where = 'done'; },
-    spot(d, b) { const s = d.to === 'dock' ? { x: DOCK.x + b.dims[2] / 2 + .02, y: BEDS[d.kind].y, z: DOCK.z[0] } : d.to === 'store' ? cellAt(d.n, b.size) : d.to === 'bay' ? baySpot(d.n, b.size, d.spot || 0) : deckSpot(d.to, floor, b.size, d.spot || 0, true); b.goal = new Vector3(s.x, s.y, s.z); return s; },
+    spot(d, b) { const s = d.to === 'dock' ? { x: DOCK.x + b.dims[2] / 2 + .02, y: BEDS[d.kind].y, z: DOCK.z[1] } : d.to === 'store' ? cellAt(d.n, b.size) : d.to === 'bay' ? baySpot(d.n, b.size, d.spot || 0) : deckSpot(d.to, floor, b.size, d.spot || 0, true); b.goal = new Vector3(s.x, s.y, s.z); return s; },
     rigs: RIGS.map(set => Object.fromEntries(Object.entries(set).map(([kind, homes]) => { const bay = { kind, homes, by: null }; bay.parked = homes.slice(0, owned).map(home => ({ bay, home, y: 1, ...lifter(kind) })); return [kind, bay]; }))),
   };
   const body = clone(person);
@@ -73,7 +73,7 @@ function perform(me, world, box, dest, top) {
 }
 
 // what a lifter could hit, from the model: [x0, x1, y0, y1, z0, z1]
-const VAN = [[7.64, 13, .5, 2.5, DOCK.z[0] - 1.2, DOCK.z[0] - .92], [7.64, 13, .5, 2.5, DOCK.z[0] + .92, DOCK.z[0] + 1.2], [7.64, 13, 2.38, 3.2, DOCK.z[0] - 1.2, DOCK.z[0] + 1.2]];
+const VAN = [[7.64, 13, .5, 2.5, DOCK.z[1] - 1.2, DOCK.z[1] - .92], [7.64, 13, .5, 2.5, DOCK.z[1] + .92, DOCK.z[1] + 1.2], [7.64, 13, 2.38, 3.2, DOCK.z[1] - 1.2, DOCK.z[1] + 1.2]];
 const DECK = f => DECKS.map(o => [o.x - o.hx, o.x + o.hx, f * HALL, f * HALL + GOODS.y - .02, o.z - o.hz, o.z + o.hz]);
 const FIXED = [[...WALLS.map(o => [o.x - o.hx, o.x + o.hx, 0, o.top, o.z - o.hz, o.z + o.hz]).filter(q => q[5] > -4.6 || q[0] > 3), ...DECK(0), [SHELF.x - SHELF.hx, SHELF.x + SHELF.hx, 1.75, 2.35, -5, SHELF.z + SHELF.hz]],
   [[-9, 9, HALL, 9, -6, -4.98], ...DECK(1), ...RACK_AT.flatMap(({ x, z }, i) => [...SHELVES.slice(0, RACKS[i].h).map(y => [x - CELL_W / 2, x + CELL_W * (RACKS[i].n - .5), HALL + y - .06, HALL + y - .01, z - RACK_D / 2, z + RACK_D / 2]), ...Array.from({ length: RACKS[i].n + 1 }, (_, k) => [x + CELL_W * (k - .5) - .03, x + CELL_W * (k - .5) + .03, HALL, HALL + 1.9, z - RACK_D / 2, z + RACK_D / 2])])]];
@@ -118,7 +118,7 @@ test('nobody passes through a box, feet stay put, hands stay on', () => {
   };
   for (const [size, dest, slot] of [['S', { to: 'up' }, 5], ['M', { to: 'up' }, 9], ['S', { to: 'dock', kind: 'bike' }, 13], ['M', { to: 'dock', kind: 'van' }, 1], ['M', { to: 'dock', kind: 'drone' }, 6], ['L', { to: 'up' }, 2], ['L', { to: 'dock', kind: 'van' }, 9], ['XL', { to: 'up' }, 0], ['XL', { to: 'dock', kind: 'van' }, 12]]) run(size, 0, { ...SLOTS[slot], yaw: SIZES[size].need ? 0 : .4 }, dest, slot);
   for (const size of ['S', 'M', 'L', 'XL']) { // off the lift, onto a bay and off it again
-    run(size, 0, { ...deckSpot('down', 0, size, 2, true), where: 'down' }, { to: 'bay', n: 0 }); run(size, 0, { ...baySpot(1, size, 0), where: 'bay', n: 1 }, { to: 'dock', kind: 'van' });
+    run(size, 0, { ...deckSpot('down', 0, size, 2, true), where: 'down' }, { to: 'bay', n: 1 }); run(size, 0, { ...baySpot(0, size, 0), where: 'bay', n: 0 }, { to: 'dock', kind: 'van' });
     for (const n of SIZES[size].need ? [2, 17] : [2, 7, 12, 17, 32, 36]) { run(size, 1, { ...deckSpot('up', 1, size, 2, true), where: 'up' }, { to: 'store', n }); run(size, 1, { ...cellAt(n, size), where: 'store', n }, { to: 'down', n: 0 }); } // every shelf height, both ways round
   }
   for (const [floor, a, b, da, db] of [ // two parcels at once: a goes on top of b
@@ -133,6 +133,10 @@ test('nobody passes through a box, feet stay put, hands stay on', () => {
   assert.equal(bad, 0);
 });
 
+test('someone who puts a lifter away before a trolley run keeps the trolley', () => {
+  const { me } = stage(1), box = { size: 'S', dims: [.34, .26, .28], where: 'store', n: 0, pos: { x: 0, z: 0 } }, cart = { floor: 1, home: {}, freed: 0, free() { this.freed++; } }; me.rig = { bay: { by: null, homes: [{ x: 0, z: 0, yaw: 0 }], parked: [] } }; me.shove = function* () {}; me.drive = function* () { yield; }; // stops at the lifter's place
+  me.start(me.haul([{ box, dest: { to: 'down', n: 0 } }], cart)); assert.equal(cart.freed, 0);
+});
 test('the night shift rides an empty trolley on its bed and back off it, and two palms meet in a high five', () => {
   const { me } = stage(1), cart = { pos: { x: 1.8, z: -.6 }, yaw: 0, items: [], get at() { return { x: this.pos.x, z: this.pos.z, yaw: this.yaw }; } }, to = { x: -3, z: 2.8, yaw: Math.PI / 2 }; me.late = true; let rode = 0, off = 0;
   me.start(me.shove(cart, to, true));

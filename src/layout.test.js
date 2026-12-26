@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RACKS, CELLS, SIZES } from './sim.js';
-import { cellAt, deckSpot, baySpot, RACK_AT, CELL_W, RACK_D, SHELVES, GOODS, BAY, DOCK, SLOTS, LIFT, WALLS, RIGS, CARTS, CART, SHAFTS, WAYS, setBelts, liftYaw, hallWalls, HOME, HOMEWARD, CORNER } from './layout.js';
-import { findPath, standable } from './nav.js';
+import { cellAt, deckSpot, baySpot, RACK_AT, CELL_W, RACK_D, SHELVES, GOODS, BAY, DOCK, SLOTS, LIFT, WALLS, RIGS, CARTS, CART, SHAFTS, WAYS, setBelts, liftYaw, hallWalls, HOME, HOMEWARD, CORNER, alongside } from './layout.js';
+import { findPath, standable, rigHits } from './nav.js';
+import { pusher, PUSHED } from './trolley.js';
 
 const rect = (x, z, w, d) => [x - w / 2, x + w / 2, z - d / 2, z + d / 2], hit = (a, b) => a[0] < b[1] - 1e-6 && b[0] < a[1] - 1e-6 && a[2] < b[3] - 1e-6 && b[2] < a[3] - 1e-6;
 const bay = n => [BAY.x, BAY.x + BAY.dx * 3, ...[BAY.z[n] - BAY.face[n] * BAY.dz / 2, BAY.z[n] + BAY.face[n] * BAY.dz * 1.5].sort((a, b) => a - b)];
@@ -49,4 +50,10 @@ test('someone can stand on either side of both belts, at every row, on both floo
     for (const [f, [from, solids]] of floors.entries()) for (const way of WAYS) for (let i = 0; i < rows * 2; i++) { const p = deckSpot(way, f, 'M', i), yaw = liftYaw(way, p, 'M'), at = { x: p.x, z: p.z - Math.cos(yaw) * (.35 + SIZES.M.dims[2] / 2) }; assert.ok(Math.abs(at.z - GOODS[way].z) > GOODS.w / 2 + .25); assert.ok(standable(at, solids, .25), `${way} ${f} ${i} of ${rows}`); assert.ok(rows < 5 || findPath(from, at, solids, .27), `${way} ${f} ${i} of ${rows}`); }
   }
   setBelts(3);
+});
+test('a trolley fits alongside either side of a belt, with room to stand between them', () => {
+  for (const rows of [3, 4, 5]) { setBelts(rows); for (const [f, walls] of [WALLS, hallWalls(RACKS.map(() => true))].entries()) for (const way of WAYS) for (const side of [0, 1]) for (const k of [0, rows - 1]) {
+    const belts = WAYS.map(w => ({ x: GOODS[w].x, z: GOODS[w].z, hx: GOODS.d / 2, hz: GOODS.w / 2 })), s = deckSpot(way, f, 'M', k * 2 + side), q = alongside(way, side, s.x), cart = { x: q.x, z: q.z, hx: CART.l / 2, hz: CART.w / 2 }, name = `${rows} ${f} ${way} ${side} ${k}`;
+    assert.ok(!rigHits(pusher(q), [...walls, ...belts], PUSHED), name); assert.equal(s.z > GOODS[way].z, !!side); const face = (side ? 1 : -1) * (.33 + .2); assert.ok(standable({ x: s.x, z: s.z + face }, [...walls, ...belts, cart], .26), name);
+  } } setBelts(3);
 });
