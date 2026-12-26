@@ -240,6 +240,13 @@ test('the standing order goes to every vehicle at that dock, but leaves yours al
   sim.call('bike', null, 0); run(sim, 12); assert.deepEqual(s.docks[0].order, { what: 'same', zones: ['strip'], top: 'zone' });
   sim.call('bike', ORDER('docks'), 1); run(sim, 12); assert.deepEqual(s.docks[1].order.zones, ['docks']); sim.order(1, null); run(sim, 12); assert.equal(s.docks[1].order, null); // you said stop
 });
+test('changing a standing order changes what is being loaded there, and with nobody at the desk it is counted as stopped', () => {
+  const sim = make(1, { ...STAFF, cash: 5000 }), s = sim.s; s.packages.length = 0; s.boss = 'loader'; s.rules = []; sim.rule(1); assert.equal(sim.unmanned, 0); sim.rule(0).on = true; assert.equal(sim.unmanned, 1);
+  sim.call('bike', ORDER('docks'), 0); const p = box(sim, 'S', 'strip', 1, 1), o = { what: 'all', zones: ['strip'], top: null }; sim.choose(0, o); assert.deepEqual(s.docks[0].order, o); assert.equal(s.docks[0].mine, true); assert.equal(p.dock, 0); assert.deepEqual(sim.rule(0).zones, ['strip']); // nobody at the desk, so the vehicle keeps it as your order
+  s.boss = 'operator'; assert.equal(sim.unmanned, 0); s.boss = 'loader'; s.crew.push(hand(900, 'operator')); assert.equal(sim.unmanned, 0); sim.choose(0, { ...o, what: 'same' }); assert.equal(s.docks[0].order.what, 'same'); assert.equal(s.docks[0].mine, false);
+  sim.order(0, null); sim.choose(0, o); assert.equal(s.docks[0].order, null); sim.choose(0, { ...o, top: 'full' }, true); assert.equal(s.docks[0].order.top, 'full'); // stopped stays stopped, until it's told to fill up
+  s.crew[0].night = true; assert.equal(sim.unmanned, 1);
+});
 test('you fill whatever job is empty, and drive when nobody else can', () => {
   const sim = make(1, STAFF), s = sim.s, roles = ['sorter', 'warehouse', 'loader', 'operator', 'sales', 'manager'], seen = [sim.duty];
   roles.forEach((role, i) => { s.crew.push(hand(900 + i, role)); seen.push(sim.duty); });
@@ -343,6 +350,15 @@ test('a rush box skips the racks when a vehicle is taking it, and is ready to go
   const sim = depot(), s = sim.s; s.contracts.push({ id: 7, client: 'x', svc: 'rush', rush: true, got: 0, left: 1, clean: true, due: s.time + 100, secs: 100 });
   const slow = box(sim, 'S', 'strip', 1, 1), p = box(sim, 'S', 'strip', 1, 1, { contract: 7, svc: 'rush', due: s.time + 100, secs: 100 }); assert.equal(sim.scan('you'), p); assert.equal(p.job.to, 'bay'); sim.release(p);
   const n = sim.call('bike', { what: 'rush', zones: ['strip'] }); run(sim, 5); assert.equal(slow.dock, undefined); assert.equal(sim.load('you'), p); assert.equal(p.job.to, 'dock'); sim.move(p); assert.equal(sim.waiting(n), 'rush');
+});
+test('loaders never sort or fill racks: they fetch what is ordered from anywhere, and start loads when nothing is', () => {
+  const sim = depot({ rooms: [null, null, 'office'] }), s = sim.s, next = at => sim.chore(1, 'loader', false, at), all = () => { for (let k = 0; k < 40; k++) { run(sim, 1); for (let p; (p = next(k % 2));) { assert.ok(!['up', 'store'].includes(p.job.to)); sim.move(p); } } };
+  s.crew.push(hand(1, 'loader')); const [a, b] = [0, 1].map(() => box(sim, 'S', 'strip', 1, 1)); all(); assert.equal(a.where, 'floor'); assert.equal(sim.tote(1, false, false), null); // sorting is for others
+  assert.equal(sim.claim(a, 'up', 0), null); sim.move(a); run(sim, 30); assert.equal(a.leg, 2); const n = sim.call('van', ORDER()); s.docks[n].t = 60; const p = next(1); assert.equal(p, a); assert.equal(p.job.to, 'down'); sim.move(p); assert.equal(p.cell, undefined); // straight off the lift up, and its rack place is free again
+  all(); assert.ok([a, b].every(q => q.where === 'bay' && q.n === n)); all(); assert.ok([a, b].every(q => q.where === 'dock' && q.n === n)); assert.ok(sim.send(n)); // ready before the van is there
+  for (let i = 0; i < 12; i++) box(sim, 'S', i % 2 ? 'strip' : 'docks', 1, 1, { due: s.time + 9e4 + i }); box(sim, 'S', 'stacks', 1, 1, { due: s.time + 9e5 }); work(sim, 60); assert.equal(sim.at('store').length, 13); Object.assign(sim.rule(0), { on: true, zones: ['strip'] }); all();
+  for (const k of [0, 1]) { const l = sim.at('bay', k); assert.equal(l.length, 3); assert.ok(l.every(q => q.d === l[0].d && q.spot < 3 && q.dock === undefined)); } assert.equal(sim.at('bay', 0)[0].d, 'strip'); assert.equal(next(0), null); // one zone each, and no more than the back row
+  const m = sim.call('bike', ORDER('strip'), 0); assert.equal(m, 0); all(); assert.equal(sim.at('dock', 0).length, 4); assert.equal(sim.at('bay', 0).length, 0);
 });
 test('a priority box never goes to the racks: it waits on the floor bay of an empty dock, where any vehicle can take it', () => {
   const sim = depot(), s = sim.s, rush = d => box(sim, 'S', d, 1, 1, { svc: 'rush', due: s.time + 5e3, secs: 5e3 }), n = sim.call('bike', ORDER('docks')); run(sim, 6);
@@ -587,4 +603,15 @@ test('a load lands in one drop area, the emptier one, and only spills over when 
   const sim = make(3, { stage: 2 }), s = sim.s, drop = n => { const id = s.nextId++; s.offers.push({ id, client: 'x', items: Array.from({ length: n }, () => ({ size: 'S', d: 'strip', x: 1, y: 1, kg: 2, pay: 60 })), pay: 60, svc: 'next', ttl: 99 }); assert.ok(sim.accept(id)); return s.packages.filter(p => p.contract === id).map(p => area(p.n)); };
   s.packages.length = 0; assert.deepEqual(drop(3), [0, 0, 0]); assert.deepEqual(drop(4), [1, 1, 1, 1]);
   const l = drop(8); assert.equal(new Set(l.slice(0, 5)).size, 1); assert.equal(new Set(s.packages.map(p => p.n)).size, 15);
+});
+test('a box that can no longer be on time says why, once for each contract', () => {
+  const fresh = (over = {}) => { const sim = depot({ rooms: [null, null, 'office'], yard: 2, ...over }), s = sim.s; s.weatherIn = 1e9; at(sim, 10); s.contracts.push({ id: 7, client: 'Acme', left: 1, due: 0, clean: true }); return { sim, s, one: (hours, d = 'strip', over) => box(sim, 'S', d, 1, 1, { contract: 7, due: s.time + hours * HOUR, ...over }) }; };
+  { const { sim, s, one } = fresh(), p = one(5); sim.foresee(); assert.equal(p.risk, undefined); p.due = s.time + .3 * HOUR; sim.log.length = 0; sim.foresee(); sim.foresee(); assert.match(p.risk, /No vehicle was ordered/); assert.deepEqual(sim.log.filter(e => e.type === 'risk').map(e => [e.client, e.n, e.why]), [['Acme', 1, p.risk]]);
+    s.boss = 'sales'; s.floors = 1; sim.foresee(); assert.match(p.risk, /Nobody to load/); s.boss = 'auto'; for (const n of [0, 1]) sim.call('bike', ORDER('docks'), n); for (const v of s.docks) if (v) v.kind = 'bike'; for (let i = 0; i < 8; i++) box(sim, 'S', 'docks', 1, 1, { where: 'dock', n: i % 2, dock: i % 2 }); sim.foresee(); assert.match(p.risk, /Every dock is taken/);
+    p.due = s.time + 5 * HOUR; sim.foresee(); assert.equal(p.risk, undefined); p.due = s.time - 1; sim.foresee(); assert.ok(p.risk); } // back on time, and then late after all
+  { const { sim, one } = fresh(); at(sim, 17.5); const p = one(2); sim.foresee(); assert.match(p.risk, /between 18:00 and 06:00/); }
+  { const { sim, s, one } = fresh(), n = sim.call('van', ORDER('strip', 'docks'), 0); s.docks[n].state = 'ready'; const a = one(9, 'docks'), b = one(9); for (const p of [a, b]) Object.assign(p, { where: 'dock', n, dock: n }); const { stops } = sim.route('van', sim.drops(n), s.docks[n]), last = sim.drops(n)[1];
+    last.due = s.time + (stops[0] + stops[1]) / 2; sim.foresee(); assert.match(last.risk, /Other stops come first for the van/); last.due = s.time + .1 * HOUR; sim.foresee(); assert.match(last.risk, /sent in time/);
+    last.due = s.time + 9 * HOUR; assert.ok(sim.send(n)); sim.foresee(); assert.equal(last.risk, undefined); s.event = { kind: 'scan', trip: s.trips[0].id, fee: 1, left: 9 }; last.due = s.time + last.eta + 1; sim.foresee(); assert.equal(last.risk, undefined); sim.answer('reroute'); sim.foresee(); assert.match(last.risk, /long way/); }
+  { const { sim, s, one } = fresh({ cash: 1e5 }); assert.ok(sim.buyVehicle('van')); run(sim, 6); const n = s.fleet[0].bay, p = one(.1); Object.assign(p, { where: 'dock', n, dock: n }); s.docks[n].driver = null; assert.match(sim.risk(p), /Nobody to drive your hover-van/); }
 });

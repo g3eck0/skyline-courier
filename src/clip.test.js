@@ -105,6 +105,7 @@ test('a lifter and its load never go through walls, racks, decks, boxes or the v
   FLOORS.forEach((f, k) => f.forEach((p, i) => { if (SIZES[p.size].need) run(`from ${k}.${i}`, p.size, 0, p, i % 2 ? { to: 'dock', kind: 'van' } : { to: 'up', n: 0 }, i, f); }));
   for (const size of ['L', 'XL']) {
     for (const n of [0, 1, 2, 3, 4, 5]) for (const spot of size === 'L' ? [0, 2] : [0, 1]) { const at = { ...baySpot(n, size, spot), where: 'bay', n }; run(`from bay ${n}.${spot}`, size, 0, at, { to: 'dock', kind: 'van' }); run(`to bay ${n}.${spot}`, size, 0, { ...deckSpot('down', 0, size, 0, true), where: 'down' }, { to: 'bay', n, spot }); }
+    run('lift to lift', size, 1, { ...deckSpot('up', 1, size, 0, true), where: 'up' }, { to: 'down', n: 0 });
     run('off the lift', size, 0, { ...deckSpot('down', 0, size, 0, true), where: 'down' }, { to: 'dock', kind: 'van' });
     for (const n of low) { run(`into cell ${n}`, size, 1, { ...deckSpot('up', 1, size, 0, true), where: 'up' }, { to: 'store', n }); run(`out of cell ${n}`, size, 1, { ...cellAt(n, size), where: 'store', n }, { to: 'down', n: 0 }); }
   }
@@ -123,6 +124,7 @@ test('nobody passes through a box, feet stay put, hands stay on', () => {
   FLOORS.slice(0, 2).forEach(f => f.forEach((p, i) => run(p.size, 0, p, i % 2 ? { to: 'up' } : { to: 'dock', kind: SIZES[p.size].need || i % 4 ? 'van' : 'bike' }, i, f)));
   for (const size of ['S', 'M', 'L', 'XL']) { // off the lift, onto a bay and off it again
     run(size, 0, { ...deckSpot('down', 0, size, 2, true), where: 'down' }, { to: 'bay', n: 1 }); run(size, 0, { ...baySpot(0, size, 0), where: 'bay', n: 0 }, { to: 'dock', kind: 'van' });
+    run(size, 1, { ...deckSpot('up', 1, size, 2, true), where: 'up' }, { to: 'down', n: 0 }); run(size, 0, FLOORS[0].find(p => p.size === size) || { x: -3.8, z: 5.1 }, { to: 'bay', n: 1 }); // what loaders take straight from one lift to the other, or from the floor to a bay
     for (const n of SIZES[size].need ? [2, 17] : [2, 7, 12, 17, 32, 36]) { run(size, 1, { ...deckSpot('up', 1, size, 2, true), where: 'up' }, { to: 'store', n }); run(size, 1, { ...cellAt(n, size), where: 'store', n }, { to: 'down', n: 0 }); } // every shelf height, both ways round
   }
   for (const [floor, a, b, da, db] of [ // two parcels at once: a goes on top of b

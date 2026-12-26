@@ -541,7 +541,7 @@ export function createStage(gfx, sim, sound) {
   function lend(floor) {
     const d = sim.duty, s = sim.s;
     if (ride() && !s.docks.some((v, n) => v?.driver === 'you' && sim.rest(n).length)) return false; // it's loaded, and you're the one to take it
-    const p = !floor ? null : ['floor', 'sorter', 'warehouse', 'loader', 'mechanic'].includes(d) ? sim.chore('you', d, false, on2(me)) : ['driver', 'hand'].includes(d) ? sim.load('you') || sim.gather('you') : sim.chore('you', 'loader', true, on2(me));
+    const p = !floor ? null : ['floor', 'sorter', 'warehouse', 'loader', 'mechanic'].includes(d) ? sim.chore('you', d, false, on2(me)) : ['driver', 'hand'].includes(d) ? sim.load('you') || sim.gather('you') : sim.chore('you', 'floor', true, on2(me));
     if (!p) return false; if (handy(p) && (p.job.to !== 'dock' || docks[p.job.n]?.ready)) { begin(me, p); return true; } sim.release(p); return false;
   }
   function* sit(at) { me.seated = true; yield* me.desk(at === 'office' ? OFFICE.desk : CONSOLE.top, () => place() !== at); me.seated = false; }

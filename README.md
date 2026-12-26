@@ -14,8 +14,8 @@ Everything is in one self-contained file, `index.html`, which also opens straigh
 
 1. **Floor.** A signed contract is dumped here. Sorters scan each box and put it on the belt of the lift up.
 2. **Lift up.** Warehouse workers take boxes off the belt upstairs and rack them by zone, heavy ones on the bottom shelf.
-3. **Lift down.** Once a vehicle has an order, loaders pick its boxes from the racks and send them down.
-4. **Vehicle.** Loaders carry them aboard, or put them on the floor bay in front of the dock until a vehicle is there. Leftovers go back up only if the next order doesn't want them.
+3. **Lift down.** Once a vehicle has an order, loaders fetch its boxes from the racks, or straight off the lift up, and send them down.
+4. **Vehicle.** Loaders carry them aboard, or put them on the floor bay in front of the dock until a vehicle is there. Leftovers go back up only if the next order doesn't want them. With nothing ordered, loaders start a load on the back row of each free bay: up to three light boxes for one zone, due soonest first, that fit the dock's standing order.
 
 Whatever the job, the crew takes the box that is due soonest first. There are shortcuts. A box that a waiting vehicle has asked for skips sorting and the racks, and so does one that finds the racks full. Priority boxes, which are 2-hour rushes and anything that's late, never go to the racks: one with no vehicle yet waits on a dock's floor bay, at an empty dock if there is one. The Garage has no racks, so everything goes straight from the floor. Drones land on the roof, so a loader takes their boxes up from the rack floor.
 
@@ -38,7 +38,7 @@ Whatever the job, the crew takes the box that is due soonest first. There are sh
 | Same day | closing time today, or tomorrow if signed late in the day | 1.1x | tips for speed |
 | 2-hour rush | two hours | 1.7x | biggest tips, half pay if late |
 
-Cold and illegal goods, crates and freight are variations on these. Fixed-term contracts bring a batch every day. A manager who is allowed to sign contracts signs nothing while any box is late, and illegal goods only if the player allows that too (off by default). The player still can.
+Cold and illegal goods, crates and freight are variations on these. Fixed-term contracts bring a batch every day. As soon as a box can't be there on time any more the way things are planned, a message says so and why. The reason stays under the contract and with the box. A manager who is allowed to sign contracts signs nothing while any box is late, and illegal goods only if the player allows that too (off by default). The player still can.
 
 ### The day
 
@@ -49,7 +49,7 @@ Cold and illegal goods, crates and freight are variations on these. Fixed-term c
 
 ### Crew and gear
 
-Sorters, warehouse workers, loaders, drivers, mechanics, an operator for the automation desk, sales reps and a manager. Idle people help out elsewhere. The player can take on a job or do whatever needs doing.
+Sorters, warehouse workers, loaders, drivers, mechanics, an operator for the automation desk, sales reps and a manager. Idle people help out elsewhere, except loaders: they don't sort or fill racks, but get the next loads ready. The player can take on a job or do whatever needs doing.
 
 Two parcels can be carried by hand, one on top of the other. Trolleys take six light boxes and are used for three or more. Whoever is sorting, racking, picking or loading pushes one along, puts each box on and takes it off by hand, and brings it back to its place. They ride the crew's lift with their user, to load drones on the roof, or between the garage and the racks when a goods lift is full. Crates need the grav-clamp and freight needs the freight rig. The first of each comes with one for either floor. After that they're bought one at a time, up to three of each on a floor.
 
@@ -61,7 +61,7 @@ The night shift is a second crew in violet and green, with the same jobs except 
 - The Map button shows the city street by street and where every vehicle on the road is, its stops still to make, and what time it's back.
 - Bikes and vans can be hired from the start, androids once the agency is bought. Drones can only be bought, and need servicing by a mechanic from the workshop. Your own carry the company's name, hired ones the hire firm's. After the last drop your own come home, and hired ones go back to Comet Hire, a few streets away.
 - The yard has six docks, the last three from the Depot on. One always stays free for hired vehicles. You choose in Fleet where each of your own lives. Picking a dock that's taken swaps the two.
-- The automation desk gives each dock a standing order and sends vehicles by rule: when full, before a box would be late, when nothing is left to load, or at a set time. Your own vehicles get boxes first. It can hire for a dock that's free, always or only while all your own are out, and then takes whatever leaves the fewest boxes late and delivers soonest. Cost only decides between equals. It hires for a single box by day, and at night waits until enough is there. Boxes are kept for one of yours that's out only if it's back within the hour, or if nothing else could take them. A dock where one of yours lives is lent to a hired vehicle when yours is out for another hour or more. If yours is back first, it waits in one of three spaces on the street.
+- The automation desk gives each dock a standing order. While it's on, the dock's own menu shows the same choices, and a change in either place changes both and whatever is being loaded there. With a standing order on and no operator on this shift, a warning stays on screen, unless you hold the desk yourself. The desk sends vehicles by rule: when full, before a box would be late, when nothing is left to load, or at a set time. Your own vehicles get boxes first. It can hire for a dock that's free, always or only while all your own are out, and then takes whatever leaves the fewest boxes late and delivers soonest. Cost only decides between equals. It hires for a single box by day, and at night waits until enough is there. Boxes are kept for one of yours that's out only if it's back within the hour, or if nothing else could take them. A dock where one of yours lives is lent to a hired vehicle when yours is out for another hour or more. If yours is back first, it waits in one of three spaces on the street.
 
 ### Growing
 
