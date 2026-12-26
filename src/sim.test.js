@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCity } from './city.js';
-import { Sim, newSave, autoplay, SIZES, STAGES, SHIFT, AWARDS, JOBS, DAY, level, RACKS, CELLS, HOUR, CARRIERS, DISTRICTS, holds, volume } from './sim.js';
+import { Sim, newSave, autoplay, SIZES, STAGES, SHIFT, AWARDS, JOBS, DAY, level, RACKS, CELLS, HOUR, CARRIERS, DISTRICTS, holds, volume, area } from './sim.js';
 import { pack, BEDS } from './layout.js';
 
 const seeded = a => () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -519,4 +519,10 @@ test('light boxes go on and off a belt in any order, freight only at its end, an
   s.packages.length = 0; const load = n => Array.from({ length: n }, () => box(sim, 'S', 'strip')), fit = l => l.filter(p => !sim.claim(p, 'up', 0, 'you')).length;
   assert.equal(fit(load(16)), 10); assert.ok(sim.buyPart('belt')); s.packages.length = 0; assert.equal(fit(load(16)), 12); assert.equal(sim.rows, 4);
   const l = s.packages.filter(p => p.job).slice(0, 4); sim.flank = () => 1; for (const p of s.packages) if (!l.includes(p)) p.job = null; assert.ok(sim.seat(l)); assert.deepEqual(l.map(p => p.job.spot), [1, 3, 5, 7]); // all on the side they stand on
+});
+
+test('a load lands in one drop area, the emptier one, and only spills over when it has to', () => {
+  const sim = make(3, { stage: 2 }), s = sim.s, drop = n => { const id = s.nextId++; s.offers.push({ id, client: 'x', items: Array.from({ length: n }, () => ({ size: 'S', d: 'strip', x: 1, y: 1, kg: 2, pay: 60 })), pay: 60, svc: 'next', ttl: 99 }); assert.ok(sim.accept(id)); return s.packages.filter(p => p.contract === id).map(p => area(p.n)); };
+  s.packages.length = 0; assert.deepEqual(drop(3), [0, 0, 0]); assert.deepEqual(drop(4), [1, 1, 1, 1]);
+  const l = drop(8); assert.equal(new Set(l.slice(0, 5)).size, 1); assert.equal(new Set(s.packages.map(p => p.n)).size, 15);
 });

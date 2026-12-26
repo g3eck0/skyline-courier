@@ -10,10 +10,10 @@ export const UNITS = 2, floorsOf = sim => sim.s.stage ? UNITS + sim.s.floors : 1
 export const PER_FLOOR = 6;
 /** Middle of a unit, on its floor. front: it's in the front row. z: how far that row is from the back one. */
 export const roomAt = i => { const f = UNITS + Math.floor(i / PER_FLOOR), front = i % PER_FLOOR > 2; return { x: (i % 3 - 1) * 4.72, y: f * FLOOR_H, z: front ? FRONT : 0, f, front }; };
-/** Middle of the opening to the alley, where loads are tipped in. The way from there to the lift up stays clear, with the drop zone on both sides of it. */
-export const GATE = 3;
+/** Middle of the two doors to the alley, where loads are tipped in: one into each drop area. The way between those, to the lift up, stays clear. */
+export const GATES = [-.5, 6.9];
 const COLS = [-6.1, -4.95, -3.8];
-// first the rows by an open aisle, so freight never lands in a corner
+// three to a row, by turns in the back and the front drop area: see area() in sim.js. First the rows by an open aisle, so freight never lands in a corner
 export const SLOTS = [.8, 5.1, -.3, 6.2, -2.7, 8.6].flatMap(z => COLS.map(x => ({ x, z })));
 /** Where floor box n lies. Any beyond the marked places lie between them. */
 export const slotAt = n => SLOTS[n] || { x: SLOTS[n % SLOTS.length].x + .62, z: SLOTS[n % SLOTS.length].z };
@@ -53,7 +53,7 @@ export const RIGS = [{ dolly: line([-2, -1.2, -.4], -3.8, Math.PI), grav: line([
 /** What a parked lifter blocks: its body, and the mast. */
 export const parkedRig = ({ x, z, yaw }) => { const s = Math.cos(yaw); return [{ x, z: z + .4 * s, hx: .28, hz: .36, top: 1.21 }, { x, z: z + .5 * s, hx: .36, hz: .13, top: 2 }]; };
 // Everything fixed that a person or a lifter could run into, measured from the model: from x0 to x1, z0 to z1, up to a height
-export const WALLS = [[-9, -6.95, -6, 5, 9], [-7, -6.6, -4.95, -2.97, 9], [-7, -6.81, -2.97, -2.45, 9], [-7, -6.8, 1, 1.24, 9], [-7, -6.8, 4.76, 5, 9], [-9, 5.25, -6, -4.64, 9], [5.25, 6.9, -6, -4.36, 9], [6.9, 7.56, -6, -4.41, 9], [6.85, 7.5, 2.72, 3.2, 9], [7.44, 7.56, -2.25, -1.75, .34], [7.44, 7.56, .55, 1.05, .34], [7.44, 7.56, 6.15, 6.65, .34], [7.44, 7.56, 8.95, 9.45, .34], [6.85, 7.5, 11.12, 11.6, 9], [-9, -6.95, 3.2, 11.6, 9], [-9, -6.75, 11.12, 11.6, 9]]
+export const WALLS = [[-9, -6.95, -6, 5, 9], [-7, -6.6, -4.95, -2.97, 9], [-7, -6.81, -2.97, -2.45, 9], ...GATES.flatMap(z => [z - 1.9, z + 1.9]).map(z => [-7, -6.8, z - .12, z + .12, 9]), [-9, 5.25, -6, -4.64, 9], [5.25, 6.9, -6, -4.36, 9], [6.9, 7.56, -6, -4.41, 9], [6.85, 7.5, 2.72, 3.2, 9], [7.44, 7.56, -2.25, -1.75, .34], [7.44, 7.56, .55, 1.05, .34], [7.44, 7.56, 6.15, 6.65, .34], [7.44, 7.56, 8.95, 9.45, .34], [6.85, 7.5, 11.12, 11.6, 9], [-9, -6.95, 3.2, 11.6, 9], [-9, -6.75, 11.12, 11.6, 9]]
   .map(([a, b, c, d, top]) => ({ x: (a + b) / 2, z: (c + d) / 2, hx: (b - a) / 2, hz: (d - c) / 2, top })).concat(SHAFTS);
 /** The shelf above the back floor bay. A person fits under it, a raised load doesn't. */
 export const SHELF = { x: 3.95, z: -5.2, hx: 1.0, hz: .76, top: 9, over: true };

@@ -167,7 +167,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     return ready >= 0 ? 'dock:' + ready : idle && free >= 0 ? 'dock:' + free : 'board:jobs';
   }
   function hintText() {
-    if (stage.haul || stage.hauls.length) return 'Delivery coming in. Mind your feet.';
+    if (stage.incoming) return 'Delivery coming in. Mind your feet.';
     const v = s.docks.find(Boolean), here = s.packages.some(p => p.where !== 'trip');
     if (!here && !s.contracts.length) return 'Open Contracts and accept a job.';
     if (s.delivered >= 6 || !here) return '';

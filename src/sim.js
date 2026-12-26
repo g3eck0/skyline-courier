@@ -37,6 +37,8 @@ export const SIZES = {
   L: { name: 'Crate', vol: 4, dims: [.72, .62, .62], kg: [35, 70], pay: 135, need: 'dolly' },
   XL: { name: 'Freight', vol: 8, dims: [1.0, .85, .9], kg: [140, 280], pay: 260, need: 'grav' },
 };
+/** Which of the two drop areas a place on the floor is in, each with its own door: 0 at the back, 1 at the front. */
+export const area = n => Math.floor(n / 3) % 2;
 /** Too big for one person. */
 export const heavy = size => !!SIZES[size].need;
 const RANK = ['S', 'M', 'L', 'XL'];
@@ -295,6 +297,8 @@ export class Sim {
   needs(offer) { return [...new Set(offer.items.map(i => SIZES[i.size].need).filter(n => n && !this.s.equip[n]))]; }
   /** What haggling, sales and you being on the phones add to every price. */
   rate() { return 1 + .04 * this.up('haggle') + .012 * this.skill('sales') + (this.s.upstairs ? .05 : 0); }
+  /** Free places for a load. It lands in one drop area if it fits there, the one with the most room. */
+  landing() { const free = this.freeSlots(), by = [0, 1].map(k => free.filter(i => area(i) === k)); return by[1].length > by[0].length ? [...by[1], ...by[0]] : by.flat(); }
   freeSlots() { const used = new Set(this.at('floor').map(p => p.n)); return [...Array(this.stage.slots).keys()].filter(i => !used.has(i)); }
   /** What a box earns if it's handed over at a given time: a tip that melts away, then full price, then $1 less for each minute overdue. */
   worth(p, at = this.s.time) {
@@ -315,7 +319,7 @@ export class Sim {
     const s = this.s, i = s.offers.findIndex(o => o.id === id), o = s.offers[i];
     if (!o || this.blocked(o)) return false;
     s.offers.splice(i, 1);
-    const free = this.freeSlots(), pay = this.rate(), due = this.dueBy(o.svc), secs = due - s.time;
+    const free = this.landing(), pay = this.rate(), due = this.dueBy(o.svc), secs = due - s.time;
     for (const m of this.crew('sales')) this.learn(m.id, .10);
     s.contracts.push({ id: o.id, client: o.client, shady: o.shady, svc: o.svc, rush: o.rush, cold: o.cold, got: 0, left: o.items.length, clean: true, due, secs });
     // heavy boxes take the roomy slots by the aisle
@@ -354,7 +358,7 @@ export class Sim {
       }
       // the day's boxes come in batches over its first half; a full floor only makes the next one wait
       if (t.sent < t.perDay && s.time >= t.next && this.freeSlots().length >= t.batch) {
-        const id = s.nextId++, free = this.freeSlots(), d = DISTRICTS.find(d => d.id === t.d), due = Math.max(t.ends, s.time + 6 * HOUR);
+        const id = s.nextId++, free = this.landing(), d = DISTRICTS.find(d => d.id === t.d), due = Math.max(t.ends, s.time + 6 * HOUR);
         s.contracts.push({ id, client: t.client, term: t.id, svc: 'next', got: 0, left: t.batch, clean: true, due, secs: DAY });
         const ids = Array.from({ length: t.batch }, () => { const p = { ...this.makeBox(t.size, d), pay: t.each, id: s.nextId++, contract: id, where: 'floor', n: free.shift(), seq: s.nextId, due, secs: DAY, svc: 'next', tip: 0, job: null }; s.packages.push(p); return p.id; });
         t.sent += t.batch; t.next = s.time + DAY * .5 / (t.perDay / t.batch);

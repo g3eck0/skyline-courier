@@ -10,14 +10,14 @@ import { createHolo } from './holo.js';
 import { createTrolleys } from './trolley.js';
 import { flash } from './gfx.js';
 import { logo } from './decals.js';
-import { SIZES, DISTRICTS, STAGES, RACKS, CELLS, YARD, arriving, IN, level as skill } from './sim.js';
-import { FRONT, KERB, slotAt, GOODS, WAYS, setBelts, GATE, liftYaw, cageX, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, PER_FLOOR, roomAt, LIFT, WAY, REST, HOMEWARD, CORNER, OFFICE, CONSOLE, quay, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
+import { SIZES, DISTRICTS, STAGES, RACKS, CELLS, YARD, arriving, IN, level as skill, area } from './sim.js';
+import { FRONT, KERB, slotAt, GOODS, WAYS, setBelts, GATES, liftYaw, cageX, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, PER_FLOOR, roomAt, LIFT, WAY, REST, HOMEWARD, CORNER, OFFICE, CONSOLE, quay, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { lerp, clamp, damp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const COATS = [[.035, .035, .045, .95, .58, .08], [.06, .10, .18, .30, .72, .90], [.84, .32, .05, .70, .74, .80], [.05, .24, .36, .80, .84, .88], [.70, .74, .80, .06, .30, .45], [.20, .23, .30, .86, .50, .10]];
 
 export function createStage(gfx, sim, sound) {
-  const { scene, models, mats } = gfx, fx = createFx(gfx), boxes = new Map(), workers = new Map(), docks = [], parked = new Map(), leaving = [], hauls = [], upper = new THREE.Group(), shake = { v: 0 };
+  const { scene, models, mats } = gfx, fx = createFx(gfx), boxes = new Map(), workers = new Map(), docks = [], parked = new Map(), leaving = [], upper = new THREE.Group(), shake = { v: 0 };
   scene.add(models.base, models.dress, models.city, upper);
   const cages = {}, doors = {}, atLift = (o, way, y, row = 0) => { const { z, dir } = GOODS[way]; o.position.set(dir * (4.91 - GOODS.edge + row * GOODS.row), y, z); o.rotation.y = dir * Math.PI / 2; return o; }; // the models face the camera, with the lift's end of the belt 4.91 behind their origin
   for (const way of WAYS) { scene.add(cages[way] = atLift(models.goods_cage.clone(), way, 0)); doors[way] = [0, 1].map(f => { const o = atLift(models.goods_shutter.clone(), way, f * HALL + 1.95); scene.add(o); return o; }); }
@@ -222,19 +222,20 @@ export function createStage(gfx, sim, sound) {
   }
 
   // ---------------------------------------------------------------- incoming loads
-  const hauler = models.hauler, bed = hauler.getObjectByName('hauler_bed'); hauler.scale.setScalar(.84); hauler.rotation.y = Math.PI; hauler.visible = false; scene.add(hauler);
-  let haul = null;
-  function haulage(dt) {
-    if (!haul) { if (!hauls.length) return; haul = { ids: hauls.shift(), t: 0, sent: 0 }; hauler.visible = true; for (const id of haul.ids) if (sim.find(id)) addBox(sim.find(id), false).hidden = true; sound?.('haul'); }
-    const t = haul.t += dt, n = haul.ids.length, tip = 2.1, end = tip + .5 + n * .17 + .7, down = ease(smoothstep(t, 0, 1.7)), up = ease(smoothstep(t, end, end + 1.8));
-    hauler.position.set(-7.72, lerp(13, 0, down) + 15 * up, GATE); hauler.rotation.z = Math.sin(t * 3) * .008 * (1 - down);
-    bed.rotation.z = .62 * ease(smoothstep(t, 1.6, tip + .3)) * (1 - ease(smoothstep(t, end - .4, end + .5)));
-    if (t < 1.8 && Math.random() < .5) fx.wash(V(-9.6, 0, GATE), 2);
-    while (haul.sent < n && t > tip + haul.sent * .17) {
+  const inlets = GATES.map((z, i) => { const o = i ? models.hauler.clone() : models.hauler; o.scale.setScalar(.84); o.rotation.set(0, Math.PI, 0); o.visible = false; scene.add(o); return { z, o, bed: o.getObjectByName('hauler_bed'), queue: [], haul: null }; }); // a door to the alley, and the truck that tips loads in there
+  function haulage(dt) { for (const q of inlets) tip(q, dt); }
+  function tip(q, dt) {
+    const { o, z } = q;
+    if (!q.haul) { if (!q.queue.length) return; q.haul = { ids: q.queue.shift(), t: 0, sent: 0 }; o.visible = true; for (const id of q.haul.ids) if (sim.find(id)) addBox(sim.find(id), false).hidden = true; sound?.('haul'); }
+    const { haul } = q, t = haul.t += dt, n = haul.ids.length, start = 2.1, end = start + .5 + n * .17 + .7, down = ease(smoothstep(t, 0, 1.7)), up = ease(smoothstep(t, end, end + 1.8));
+    o.position.set(-7.72, lerp(13, 0, down) + 15 * up, z); o.rotation.z = Math.sin(t * 3) * .008 * (1 - down);
+    q.bed.rotation.z = .62 * ease(smoothstep(t, 1.6, start + .3)) * (1 - ease(smoothstep(t, end - .4, end + .5)));
+    if (t < 1.8 && Math.random() < .5) fx.wash(V(-9.6, 0, z), 2);
+    while (haul.sent < n && t > start + haul.sent * .17) {
       const b = boxes.get(haul.ids[haul.sent++]); if (!b) continue;
-      const s = slotAt(b.n); b.hidden = false; b.fall = { t: 0, T: .62 + Math.hypot(s.x + 7.6, s.z - GATE) * .07, x: s.x, z: s.z, axis: V(Math.random() - .5, Math.random() * .4, Math.random() - .5).normalize(), z0: GATE + (Math.random() - .5) * 1.1 };
+      const s = slotAt(b.n); b.hidden = false; b.fall = { t: 0, T: .62 + Math.hypot(s.x + 7.6, s.z - z) * .07, x: s.x, z: s.z, axis: V(Math.random() - .5, Math.random() * .4, Math.random() - .5).normalize(), z0: z + (Math.random() - .5) * 1.1 };
     }
-    if (t > end + 1.9) { hauler.visible = false; haul = null; }
+    if (t > end + 1.9) { o.visible = false; q.haul = null; }
   }
   function tumble(b, dt) {
     const f = b.fall, h = b.dims[1]; f.t += dt; const k = Math.min(1, f.t / f.T), hop = clamp((f.t - f.T) / .30, 0, 1), hop2 = clamp((f.t - f.T - .30) / .16, 0, 1);
@@ -403,7 +404,7 @@ export function createStage(gfx, sim, sound) {
 
   // ---------------------------------------------------------------- each frame
   const q1 = new THREE.Quaternion(), yAxis = V(0, 1, 0), on = {
-    dump: e => hauls.push(e.ids),
+    dump: e => inlets.forEach((q, k) => { const ids = e.ids.filter(id => area(sim.find(id)?.n) === k); if (ids.length) q.queue.push(ids); }),
     park: e => { park(sim.s.fleet.find(f => f.id === e.id)); sound?.('arrive'); }, unpark: e => unpark(e.id),
     arrive: e => { const v = sim.s.docks[e.n]; unpark(v.fleet); docks[e.n] = makeVehicle({ ...v, n: e.n, from: e.from }); arrivePath(docks[e.n], 0); sound?.('arrive', e.kind); },
     leave: e => { const it = docks[e.n]; docks[e.n] = null; if (it) leaving.push(Object.assign(it, { t: 0, list: [] })); },
@@ -590,7 +591,7 @@ export function createStage(gfx, sim, sound) {
   }
 
   return {
-    look, get view() { return view; }, level, carts, boxes, workers, docks, parked, me, queue, rigs, world, shake, street, fx, on, build, update, hauler, hauls, hoist, get haul() { return haul; }, get gone() { return gone; }, get working() { return queue.length > 0 || !!(me.busy && me.target); }, desks,
+    look, get view() { return view; }, level, carts, boxes, workers, docks, parked, me, queue, rigs, world, shake, street, fx, on, build, update, hoist, get incoming() { return inlets.some(q => q.haul || q.queue.length); }, get gone() { return gone; }, get working() { return queue.length > 0 || !!(me.busy && me.target); }, desks,
     event(e) { on[e.type]?.(e); },
     enqueue(p, to, n) { const no = sim.claim(p, to, n, 'you'); if (!no) queue.push({ id: p.id }); return no; },
     cancel() { for (const q of queue.splice(0)) { const p = sim.find(q.id); if (p && boxes.get(p.id) !== me.target) p.job = null; } },
