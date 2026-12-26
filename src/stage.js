@@ -11,7 +11,7 @@ import { createHolo } from './holo.js';
 import { createTrolleys, pusher, PUSHED } from './trolley.js';
 import { flash } from './gfx.js';
 import { logo } from './decals.js';
-import { SIZES, DISTRICTS, STAGES, RACKS, CELLS, YARD, arriving, IN, level as skill, area } from './sim.js';
+import { SIZES, DISTRICTS, STAGES, RACKS, CELLS, YARD, HIRE as HIRE_CO, arriving, IN, OUT, level as skill, area } from './sim.js';
 import { FRONT, KERB, GOODS, WAYS, setBelts, GATES, liftYaw, cageX, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, PER_FLOOR, roomAt, LIFT, WAY, REST, HOMEWARD, CORNER, OFFICE, CONSOLE, quay, alongside, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { lerp, clamp, damp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
@@ -142,7 +142,7 @@ export function createStage(gfx, sim, sound) {
   // your own fleet is silver with the company's name on it, hired vehicles are the hire firm's teal
   const HULL = { android: 'sled' }, hired = {}, plane = new THREE.PlaneGeometry(1, .1875), slab = new THREE.BoxGeometry(1, 1, 1);
   const livery = (name, own, color, ink, mark, map = logo(name, own, ink, mark)) => ({ ink: new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: .3, transparent: true, depthWrite: false, roughness: .5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), paint: new THREE.MeshStandardMaterial({ color: new THREE.Color(...color), emissive: new THREE.Color(...color), emissiveIntensity: .3, roughness: .5 }), color });
-  const OURS = livery('NIGHT SHIFT', true, [.72, .76, .81], '#10131c', '#ffc23d'), HIRE = livery('COMET HIRE', false, [.02, .20, .24], '#f4f8fc', '#0e5a62');
+  const OURS = livery('NIGHT SHIFT', true, [.72, .76, .81], '#10131c', '#ffc23d'), HIRE = livery(HIRE_CO.name.toUpperCase(), false, [.02, .20, .24], '#f4f8fc', '#0e5a62');
   for (const k of ['bike', 'van', 'android']) gfx.recolour(hired[k] = models[HULL[k] || k].clone(), { paint_body: HIRE.color });
   /** The name w metres wide at x, y, z, turned by yaw, or flat on top. Where there's no panel to paint it on it brings its own board. */
   function sign(o, l, w, x, y, z, yaw, { flat, board } = {}) {
@@ -435,8 +435,8 @@ export function createStage(gfx, sim, sound) {
     yield* descend(w, n); if (w.id !== 'you') sim.learn(w.id, .15);
   }
   const on2 = w => level(w.pos) === 1 ? 1 : 0;
-  // ---------------------------------------------------------------- time off: the lounge when there's nothing to do, and home from midnight
-  const spot = ([x, z]) => ({ x, z }), works = w => sim.works({ night: w.late }), away = w => w.late ? sim.onShift && sim.hour < 23.6 : sim.hour < IN - .4; // they set out in time to be here at five, or at midnight for the night shift
+  // ---------------------------------------------------------------- time off: the lounge when there's nothing to do, and home after the shift
+  const spot = ([x, z]) => ({ x, z }), works = w => sim.works({ night: w.late }), away = w => !works(w) && !(sim.hour >= (w.late ? OUT : IN) - .4 && sim.hour < (w.late ? OUT : IN)); // they set out in time to be here when their shift starts
   const put = (w, p) => { w.base = p.y; w.pos.set(p.x, p.y, p.z); w.yaw = p.yaw || 0; w.speed = 0; w.vel.set(0, 0, 0); for (const k in w.feet) { w.feet[k].p.copy(w.pos); w.feet[k].t = 1; } };
   const beam = (w, p) => { put(w, p); fx.sparks(V(p.x, p.y + 1, p.z), 26, [.5, 1.7, 2.4], 2); };
   /** A free place in the lounge, the sofa first, or -1. Nobody goes up around a change of shift, when the lift is needed. */
@@ -462,7 +462,7 @@ export function createStage(gfx, sim, sound) {
     yield* w.vape(4 + Math.random() * 5, () => w.called > 1 || !works(w), p => fx.vapour(p, w.yaw));
     hand.o.remove(mine); yield* w.follow([{ x: at.x, z: HOMEWARD.edge }]); w.base = 0; w.perch = undefined; w.slack = w.rest = 0;
   }
-  /** Out through the garage and away along the pavement, back just before five. gone: they already left. */
+  /** Out through the garage and away along the pavement, back just before their shift. gone: they already left. */
   function* night(w, gone) {
     const { far, y } = HOMEWARD, z = HOMEWARD.z[w.rank % 3], pace = () => STROLL / w.walkRate; // all at one speed, so nobody catches up with anyone
     if (!gone) { if (w.gear) yield* w.park(); yield* share(w, 0); const q = world.layby(w); yield* w.walk(q); yield* w.follow([{ x: q.x, z: HOMEWARD.edge }], null, pace()); w.base = y; const go = w.follow([{ x: q.x - .5, z }, { x: far - 9, z }], null, pace()); go.next(); while (w.pos.x > far) go.next(yield); }
@@ -515,11 +515,11 @@ export function createStage(gfx, sim, sound) {
     }
     let i = 0, n = 0;
     for (const m of sim.s.crew) {
-      if (!['sorter', 'loader', 'warehouse', 'mechanic'].includes(m.role) && !(m.night && m.role === 'driver')) continue; const late = !!m.night, k = late ? n++ : i++;
+      if (!['sorter', 'loader', 'warehouse', 'mechanic'].includes(m.role)) continue; const late = !!m.night, k = late ? n++ : i++;
       let w = workers.get(m.id); if (!w) { w = addWorker(m.id, late ? 'night' : 1 + m.look % 5, ['hood', 'cap', 'helmet'][m.look % 3], m.role === 'warehouse' || m.role === 'mechanic' ? { x: (1 + k) % 5 * .55, y: HALL, z: -1.2, yaw: 2.6 } : { x: 5.9, z: 1.4 + k * .5, yaw: -1.2 }, late ? 20 + k : 1 + k); w.late = late; if (away(w)) w.start(night(w, true)); }
       const able = skill(m), push = sim.s.upstairs ? 1.08 : 1; w.walkRate = (.95 + .04 * able) * push; w.handRate = (1.3 + .05 * able) * push; // you on the phones keep things moving
       if (!w.busy && away(w)) w.start(night(w)); if (!w.busy && m.role === 'mechanic' && works(w) && sim.worn) w.start(repair(w, sim.service(m.id), able));
-      if (!w.busy) { w.target = null; const p = sim.chore(m.id, m.role, false, on2(w)); if (p && handy(p) && (p.job.to !== 'dock' || docks[p.job.n]?.ready)) { w.rest = w.slack = 0; begin(w, p); } else { if (p) sim.release(p); w.slack = p ? 0 : (w.slack || 0) + dt; const seat = w.slack > 12 && works(w) && ![23, 0, 4, 5].includes(Math.floor(sim.hour)) && !w.gear ? rest() : -1; const out = w.slack > 5 && works(w) && !sim.s.storm && !w.gear && Math.random() < dt * .015 ? CORNER.findIndex((_, i) => ![...workers.values()].some(o => o.perch === 'out' + i)) : -1; // about one idle spell in ten, more without a lounge
+      if (!w.busy) { w.target = null; const p = sim.chore(m.id, m.role, false, on2(w)); if (p && handy(p) && (p.job.to !== 'dock' || docks[p.job.n]?.ready)) { w.rest = w.slack = 0; begin(w, p); } else { if (p) sim.release(p); w.slack = p ? 0 : (w.slack || 0) + dt; const seat = w.slack > 12 && works(w) && ![IN - 1, IN, OUT - 1, OUT].includes(Math.floor(sim.hour)) && !w.gear ? rest() : -1; const out = w.slack > 5 && works(w) && !sim.s.storm && !w.gear && Math.random() < dt * .015 ? CORNER.findIndex((_, i) => ![...workers.values()].some(o => o.perch === 'out' + i)) : -1; // about one idle spell in ten, more without a lounge
         const spin = late && works(w) && w.slack > 3 && Math.random() < dt * .1 && carts.idle(on2(w));
         if (w.gear) w.start(w.park()); else if (spin) w.start(joyride(w, spin)); else if (out >= 0) w.start(vape(w, out)); else if (seat >= 0 && join(w, 2)) w.start(unwind(w, seat)); else if ((w.rest = (w.rest || 0) + 1) > 30 && m.role !== 'warehouse' && m.role !== 'mechanic' && level(w.pos) === 1 && join(w, 0)) { w.rest = 0; w.start(share(w, 0)); } // they're of more use by the docks
       else if (w.rest > 60) { const q = world.layby(w); w.rest = 0; if (Math.hypot(w.pos.x - q.x, w.pos.z - q.z) > .3) w.start((function* () { yield* w.walk(q); yield* w.turn(-1.2); })()); } } if (p) sim.learn(m.id, .012); }
@@ -585,6 +585,7 @@ export function createStage(gfx, sim, sound) {
       if (it.bot) botPose(it, it.t < 1 ? it.pace : 0, dt);
       for (const f of it.fans) f.rotation.y += dt * (it.t < 1 ? 40 : 7);
     });
+    for (const it of [...docks, ...parked.values()]) if (it?.owned && it.rider && it.driver !== 'you') it.rider.visible = it.t < 1 || sim.driving; // your own drivers go home at night
     for (const it of parked.values()) {
       if (it.t < 1) { it.t = Math.min(1, it.t + dt / it.T); parkPath(it, it.t); if (!it.bot && it.t > .7 && Math.random() < .5) fx.wash(it.o.position.clone().add(V(1.5, 0, 0)), 2); }
       if (it.bot) botPose(it, it.t < 1 ? it.pace : 0, dt);

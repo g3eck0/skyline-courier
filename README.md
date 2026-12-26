@@ -44,7 +44,7 @@ Cold and illegal goods, crates and freight are variations on these. Fixed-term c
 
 - A day lasts 24 minutes of play. The delivery window, when people can receive boxes, is 06:00 to 18:00. A vehicle loaded outside it can be told to leave at 6am by itself, and hired vehicles arrive at any hour, so they can be loaded overnight.
 - Time can run faster at any hour: up to 3x in the Garage, 5x from the Shopfront and 10x from the Depot. An ambush or a police scan runs at normal speed.
-- The crew works from 05:00 to midnight, then rides the lift down and walks home. The night shift has the hours in between. Sales, management and the automation desk count only while someone on that shift does them. Without a night shift only the player's character works at night, and automation stops. Payday is every 6 hours.
+- The crew works from 05:00 to 17:00, then rides the lift down and walks home. The night shift works from 17:00 to 05:00. Drivers work the delivery window, 06:00 to 18:00, and finish a round that's still out. Sales, management and the automation desk count only while someone on that shift does them. Without a night shift only the player's character works at night, and automation stops. Payday is every 6 hours.
 - Crew with nothing to do rest in the lounge, if there is one. It holds 8 and is always beside the office, where the crew's lift stops. Now and then one steps out to the corner for a vape.
 
 ### Crew and gear
@@ -53,13 +53,13 @@ Sorters, warehouse workers, loaders, drivers, mechanics, an operator for the aut
 
 Two parcels can be carried by hand, one on top of the other. Trolleys take six light boxes and are used for three or more. Whoever is sorting, racking, picking or loading pushes one along, puts each box on and takes it off by hand, and brings it back to its place. They ride the crew's lift with their user, to load drones on the roof, or between the garage and the racks when a goods lift is full. Crates need the grav-clamp and freight needs the freight rig. The first of each comes with one for either floor. After that they're bought one at a time, up to three of each on a floor.
 
-The night shift is a second crew in violet and green, with the same jobs, the same number of places and the same skills as the day crew. They come in at midnight and leave at 05:00, so they earn less a payday but more an hour. Night drivers have no rounds to drive, so they load. The night shift also likes to ride empty trolleys, high five in passing and dance when there's nothing to do.
+The night shift is a second crew in violet and green, with the same jobs except driving, the same number of places and the same skills as the day crew. They come in at 17:00 and leave at 05:00, for the same pay. The night shift also likes to ride empty trolleys, high five in passing and dance when there's nothing to do.
 
 ### Vehicles and orders
 
 - An order says what to load (rush only, due today, or everything) and for which zones. The player picks the load first, then compares vehicles. Load until full takes what was picked first, then any box that comes in, and is there for a dock's automation too.
 - The Map button shows the city street by street and where every vehicle on the road is, its stops still to make, and what time it's back.
-- Bikes and vans can be hired from the start, androids once the agency is bought. Drones can only be bought, and need servicing by a mechanic from the workshop. Your own carry the company's name, hired ones the hire firm's.
+- Bikes and vans can be hired from the start, androids once the agency is bought. Drones can only be bought, and need servicing by a mechanic from the workshop. Your own carry the company's name, hired ones the hire firm's. After the last drop your own come home, and hired ones go back to Comet Hire, a few streets away.
 - The yard has six docks, the last three from the Depot on. One always stays free for hired vehicles. You choose in Fleet where each of your own lives. Picking a dock that's taken swaps the two.
 - The automation desk gives each dock a standing order and sends vehicles by rule: when full, before a box would be late, when nothing is left to load, or at a set time. Your own vehicles get boxes first. It can hire for a dock that's free, always or only while all your own are out, and then takes whatever leaves the fewest boxes late and delivers soonest. Cost only decides between equals. It hires for a single box by day, and at night waits until enough is there. Boxes are kept for one of yours that's out only if it's back within the hour, or if nothing else could take them. A dock where one of yours lives is lent to a hired vehicle when yours is out for another hour or more. If yours is back first, it waits in one of three spaces on the street.
 
