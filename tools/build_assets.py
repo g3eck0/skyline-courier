@@ -19,7 +19,7 @@ MATS = {
     'floor': ((0.46,0.5,0.56), .6, 0, 0), 'wet': ((0.1,0.12,0.16), .3, 0, 0), 'asphalt': ((0.15,0.17,0.21), .7, 0, 0), 'brick': ((0.5,0.55,0.62), .8, 0, 0), 'wall': ((0.62,0.66,0.72), .8, 0, 0), 'wall_dark': ((0.13,0.16,0.22), .8, 0, 0),
     'corr': ((0.42,0.47,0.54), .5, .5, 0), 'shutter': ((0.5,0.55,0.62), .5, .4, 0), 'plate': ((0.62,0.66,0.72), .4, .8, 0), 'plate_dark': ((0.14,0.17,0.23), .45, .7, 0), 'rust': ((0.4,0.44,0.51), .6, .4, 0),
     'rust_yellow': ((0.86,0.31,0.035), .55, .2, 0), 'rust_teal': ((0.05,0.28,0.42), .55, .2, 0), 'rust_red': ((0.6,0.64,0.7), .55, .2, 0), 'card': ((0.56,0.6,0.66), .85, 0, 0), 'flats': ((.5, .5, .5), .8, 0, .8), 'tower': ((.5, .5, .5), .5, 0, .8),
-    'paint_dark': ((0.035,0.048,0.075), .4, .3, 0), 'paint_black': ((0.014,0.018,0.026), .55, 0, 0), 'paint_steel': ((0.55,0.59,0.65), .3, .9, 0), 'paint_yellow': ((0.86,0.33,0.04), .4, .1, 0), 'paint_white': ((0.74,0.78,0.83), .35, .1, 0),
+    'paint_dark': ((0.035,0.048,0.075), .4, .3, 0), 'paint_black': ((0.014,0.018,0.026), .55, 0, 0), 'paint_steel': ((0.55,0.59,0.65), .3, .9, 0), 'paint_yellow': ((0.86,0.33,0.04), .4, .1, 0), 'paint_road': ((0.80,0.52,0.02), .6, 0, 0), 'paint_white': ((0.74,0.78,0.83), .35, .1, 0),
     'paint_glass': ((0.012,0.02,0.035), .06, .5, 0), 'paint_body': ((0.72,0.76,0.81), .25, .6, 0), 'paint_accent': ((0.86,0.3,0.035), .3, .3, 0), 'paint_tape': ((0.84,0.32,0.04), .3, 0, 0), 'paint_line': ((0.7,0.75,0.8), .7, 0, 0), 'paint_leaf': ((0.05,0.2,0.06), .8, 0, 0),
     'cloth_jacket': ((0.6,0.64,0.7), .72, 0, 0), 'cloth_trim': ((0.85,0.3,0.035), .65, 0, 0), 'cloth_pants': ((0.06,0.075,0.11), .85, 0, 0), 'cloth_boot': ((0.62,0.66,0.72), .5, 0, 0), 'cloth_glove': ((0.05,0.06,0.08), .6, 0, 0),
     'cloth_skin': ((.45, .24, .16), .55, 0, 0), 'cloth_hair': ((.03, .02, .03), .45, 0, 0), 'cloth_sofa': ((0.62,0.66,0.72), .8, 0, 0), 'suit_shell': ((0.74,0.78,0.83), .3, .35, 0), 'suit_joint': ((0.04,0.05,0.07), .5, .4, 0),
@@ -163,11 +163,11 @@ class Mesh:
                 faces.append(f)
         return faces
 
-    def text(self, body, x, y, z, size, mat, depth=.03, upright=False, rot=0):
+    def text(self, body, x, y, z, size, mat, depth=.03, upright=False, rot=0, bold=0):
         """Sign lettering standing on the xz plane, facing -y. upright stacks the characters."""
         for i, ch in enumerate(body if upright else [body]):
             cu = bpy.data.curves.new('t', 'FONT')
-            cu.body, cu.size, cu.align_x, cu.align_y, cu.resolution_u, cu.font, cu.extrude = ch, size * 1.12, 'CENTER', 'CENTER', 2, CJK, depth / 2
+            cu.body, cu.size, cu.align_x, cu.align_y, cu.resolution_u, cu.font, cu.extrude = ch, size * 1.12, 'CENTER', 'CENTER', 2, CJK, depth / 2; cu.offset = bold
             o = bpy.data.objects.new('t', cu)
             me = o.to_mesh()
             m = self.at @ Matrix.Translation((x, y, z - i * size * 1.05)) @ Matrix.Rotation(rot, 4, 'Z') @ Matrix.Rotation(pi / 2, 4, 'X')
@@ -730,8 +730,9 @@ def dress():
         m.box(x, y, -.004, .34, .34, .03, 'paint_black', .01); m.cyl((x, y, .02), (x, y, .52), .13, 'cloth_trim', 14, .025); m.cyl((x, y, .24), (x, y, .33), .086, 'paint_white', 14, .064)
     for y in (2.0, 4.8, -.8, -6.4, -9.2):
         m.box(7.5, y, 0, .12, .5, .34, 'paint_black', .03)
-    for y in DOCKS:
-        m.decal(*LABEL(4), 11.6, y, .004, .8, .8, 'up', 0)
+    for n, y in enumerate(DOCKS):  # the dock's number, painted on the ground
+        m.at = Matrix.Translation((11.6, y, .012)) @ Matrix.Rotation(-pi / 2, 4, 'X'); m.text(str(n + 1), 0, 0, 0, 1.7, 'paint_road', .003, bold=.035)
+    m.at = Matrix()
     for i, (x, y) in enumerate(((9.5, .8), (11.8, 3.4), (9.2, -2.0), (13, -.2), (9.6, -5.4), (12.4, -7.6), (9.3, -9.8))):
         m.decal(*GRIME(i), x, y, .003, 2.8, 2.4, 'up', 0)
     return open_top(m.finish('dress'), (-6.98, 7.5, -3.3 - FRONT, 4.985), 2.5)
