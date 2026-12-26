@@ -25,6 +25,9 @@ const HABITS = [
   { T: 5, yaw: t => .75 * Math.sin(t * 1.5) },                                                                                         // looks around
 ];
 
+/** What the night shift does as often as all of those together. bob: how far the knees give on the beat. */
+const DANCE = { T: 6, hand: (s, t) => [V(s * .3, 1.5 + .2 * Math.sin(t * 8 + (s > 0 ? 0 : Math.PI)), .24), V(-s * .1, 1, .1), V(0, 0, 1), 1], yaw: t => .3 * Math.sin(t * 4), bob: .06 };
+
 export class Worker {
   constructor(id, model, world, at) {
     this.id = id; this.world = world; this.base = at.y || 0; // height of the floor underfoot
@@ -38,6 +41,7 @@ export class Worker {
     this.want = { l: null, r: null };
     this.stack = null;                     // { box, on }: a second box standing on the one they carry, or are about to
     this.calm = 0; this.play = 0; this.act = HABITS[0]; this.left = 0; this.pause = 2 + Math.random() * 6; // idling: how relaxed they stand, how far they are into a habit, which one, seconds left of it, and until the next
+    this.late = false; this.surf = 0; this.aside = null; // late: on the night shift. surf: 0 behind their trolley, 1 standing on it. aside: something short that whatever they're doing waits for
     this.spread = .115; this.gazeAt = null;
     this.feet = {};
     for (const [k, s] of SIDES) this.feet[k] = { p: this.out(V(s * .115, .085, 0)), yaw: this.yaw + s * .12, y: 0, pitch: 0, t: 1, from: V(), fromYaw: 0 };
@@ -162,7 +166,7 @@ export class Worker {
       if (!path || tries > 8) { if ((stuck += yield) > (this.world.carting?.(this) ? 25 : 4) || tries > 8) { if (!past) { past = true; stuck = tries = 0; continue; } const way = findPath(this.pos, to, around(), .29); if (way) yield* this.follow(way); yield* this.straight(to, to.yaw); return; } for (let t = 0; t < .5;) { const dt = yield; t += dt; stuck += dt; } continue; } // shortcut: after 4 s walled in, or 25 with a trolley at work that will leave, it goes straight there, better than standing still for good
       let blocked = false;
       for (let i = 0; i < path.length && !blocked; i++) {
-        const p = path[i], from = { x: this.pos.x, z: this.pos.z, yaw: this.yaw }, dx = p.x - from.x, dz = p.z - from.z, d = Math.hypot(dx, dz), turn = wrap(p.yaw - from.yaw), L = Math.max(d, Math.abs(turn) * .62), last = i === path.length - 1, top = (this.box || this.trolley?.items.length ? 1.5 : STROLL) * this.walkRate; if (L < .004) continue;
+        const p = path[i], from = { x: this.pos.x, z: this.pos.z, yaw: this.yaw }, dx = p.x - from.x, dz = p.z - from.z, d = Math.hypot(dx, dz), turn = wrap(p.yaw - from.yaw), L = Math.max(d, Math.abs(turn) * .62), last = i === path.length - 1, top = (this.box || this.trolley?.items.length ? 1.5 : this.surf ? 2.3 : STROLL) * this.walkRate; if (L < .004) continue;
         if (i && !rigClear(from, p, around(), this.shape)) { blocked = true; tries++; break; } // something landed or pulled in since
         let v = Math.min(this.speed || 0, top);
         for (let s = 0; s < L;) {
@@ -253,8 +257,21 @@ export class Worker {
   /** Take a trolley by its handle, and let go of it. */
   *hold(cart) { if (this.trolley === cart) return; const p = pusher(cart.at); yield* this.walk(p); yield* this.turn(p.yaw); yield* this.wait(.28, t => { this.onBar(CART.bar); this.grip = ease(t); }); this.trolley = cart; }
   *letGo() { if (!this.trolley) return; this.trolley.v = 0; this.trolley = null; yield* this.wait(.22, t => { this.grip = 1 - ease(t); }); }
-  /** Push it to where it's needed. */
-  *shove(cart, q) { if (!q || Math.hypot(q.x - cart.pos.x, q.z - cart.pos.z) < .05 && Math.abs(wrap(q.yaw - cart.yaw)) < .05) return; yield* this.hold(cart); yield* this.drive(pusher(q)); yield* this.letGo(); }
+  /** Push it to where it's needed. ride: the night shift may hop on for the way, if it's empty. */
+  *shove(cart, q, ride = Math.random() < .7) { if (!q || Math.hypot(q.x - cart.pos.x, q.z - cart.pos.z) < .05 && Math.abs(wrap(q.yaw - cart.yaw)) < .05) return; ride &&= this.late && !cart.items.length && Math.hypot(q.x - cart.pos.x, q.z - cart.pos.z) > 2; yield* this.hold(cart); if (ride) yield* this.hop(1); yield* this.drive(pusher(q)); if (ride) yield* this.hop(0); yield* this.letGo(); }
+  /** Onto the trolley they're holding (1), or back down behind it (0). Only what you see moves: for everyone else they're still at the handle. */
+  *hop(to) { const from = this.surf; yield* this.wait(.5, t => { this.surf = lerp(from, to, ease(t)); }); }
+  /** Arms out for balance, once they've let go of the handle. */
+  balance() { this.onBar(CART.bar); for (const [k, s] of SIDES) { const f = V(s, .1, .15).normalize(), n = V(0, -1, 0), w = this.want[k]; w.p.lerp(wristFor(V(s * .74, 1.36 + s * .09 * Math.sin(this.t * 3.1), .06), f, n), this.surf); w.q.slerp(handTurn(k, f, n), this.surf); w.curl = lerp(w.curl, .1, this.surf); } }
+  /** Palm to palm with o, who does the same from the same moment on. */
+  *five(o, clap) {
+    const from = this.yaw, dx = o.pos.x - this.pos.x, dz = o.pos.z - this.pos.z, to = Math.atan2(dx, dz), half = Math.hypot(dx, dz) / 2, f = V(0, 1, .1).normalize(), n = V(0, -.1, 1).normalize();
+    const face = (a, b) => t => { this.yaw = a + wrap(b - a) * ease(t); }, palm = z => { this.want.l = null; this.want.r = { p: wristFor(V(0, 1.6, z), f, n), q: handTurn('r', f, n), curl: .05, out: .5 }; };
+    this.speed = 0; this.vel.set(0, 0, 0); yield* this.wait(.35, face(from, to));
+    yield* this.wait(.3, t => { palm(half - .16); this.grip = ease(t); }); yield* this.wait(.12, t => palm(half - .16 * (1 - t)));
+    clap?.(); yield* this.wait(.2, () => palm(half)); yield* this.wait(.3, t => { palm(half - .1 * t); this.grip = 1 - ease(t); }); yield* this.wait(.3, face(to, from));
+  }
+  greet(o, clap) { this.aside = this.five(o, clap); this.aside.next(); }
   /** Bring the trolley back to its place. */
   *stow() { const { cart } = this; yield* this.shove(cart, cart.home); this.cart = null; cart.free(); }
   /** What they've taken from its place and have to bring back. */
@@ -337,14 +354,14 @@ export class Worker {
   start(gen) { this.busy = gen; gen.next(); }
   update(dt) {
     this.t += dt; this.pos.y += clamp(this.base - this.pos.y, -3 * dt, 3 * dt);
-    if (this.busy && this.busy.next(dt).done) this.busy = null;
+    if (this.aside) { if (this.aside.next(dt).done) this.aside = null; } else if (this.busy && this.busy.next(dt).done) this.busy = null;
     if (!this.busy) { this.speed = 0; this.vel.set(0, 0, 0); }
     this.pose(dt);
   }
 
   // ------------------------------------------------------------ body
   pose(dt) {
-    const b = this.body, v = this.speed, k = clamp(v / 1.3, 0, 1), local = this.vel.clone().applyAxisAngle(V(0, 1, 0), -this.yaw), dir = v > .05 ? local.clone().normalize() : V(0, 0, 1), ahead = dir.z;
+    const b = this.body, { surf } = this, v = surf ? 0 : this.speed, k = clamp(v / 1.3, 0, 1), local = this.vel.clone().applyAxisAngle(V(0, 1, 0), -this.yaw), dir = v > .05 ? local.clone().normalize() : V(0, 0, 1), ahead = dir.z;
     const pace = gait(v);
     this.phase += dt * v / pace.stride;
     this.gait = damp(this.gait || 0, v > .12 ? 1 : 0, 16, dt);
@@ -352,6 +369,7 @@ export class Worker {
     let stepping = SIDES.some(([s]) => this.feet[s].t < 1);
     for (const [s, x] of SIDES) {
       const f = this.feet[s], cross = Math.abs(dir.x) * .5;
+      if (surf) { f.p.copy(this.out(V(x * lerp(this.spread, .12, surf), .085, x * .15 * surf))); f.yaw = this.yaw + x * .14; f.y = f.pitch = 0; f.t = 1; continue; } // carried along
       if (v > .12) {
         const g = step(this.phase + (x > 0 ? 0 : .5), pace), goal = this.out(V(x * (.085 + cross * .05) + dir.x * g.s, .085, dir.z * g.s));
         f.p.lerp(goal, 1 - Math.exp(-(14 + 110 * this.gait ** 2) * dt)); f.yaw += wrap(this.yaw + x * .07 - f.yaw) * (1 - Math.exp(-18 * dt)); f.y = g.y * k * (ahead < 0 ? .6 : 1); f.pitch = g.pitch * k * ahead * (ahead < 0 ? .4 : 1); f.t = 1;
@@ -370,7 +388,7 @@ export class Worker {
     for (const [s] of SIDES) { const f = this.feet[s], g = b.feet[s]; g.p.copy(this.in(f.p.clone())); g.p.y = .085 + f.y + .075 * tip; g.yaw = wrap(f.yaw - this.yaw); g.pitch = f.pitch + .45 * tip; }
 
     const s1 = Math.cos(this.phase * 2 * Math.PI), load = this.box || this.rig || this.trolley ? 1 : 0, breath = Math.sin(this.t * 1.6);
-    b.drop = lerp(.012 + .003 * breath, hips(this.phase, pace), this.gait) - .075 * tip + .33 * (this.seat || 0); b.sit = this.seat > 0;
+    b.drop = lerp(.012 + .003 * breath, hips(this.phase, pace), this.gait) - .075 * tip + .33 * (this.seat || 0) + surf * (.07 + .02 * Math.sin(this.t * 2.3)); b.sit = this.seat > 0;
     // keep the weight between the feet when standing
     const mid = b.feet.l.p.clone().add(b.feet.r.p).multiplyScalar(.5 * (1 - this.gait));
     b.shift.set(mid.x + .022 * Math.sin(this.phase * 2 * Math.PI) * this.gait, 0, Math.min((mid.z - SEAT * (this.seat || 0)) * .8, this.box && !this.rig ? .01 : 1)); // not into the box they hold, with a foot still ahead in a turn
@@ -378,24 +396,25 @@ export class Worker {
     b.twist = -.22 * s1 * this.gait * ahead * (1 - .75 * load); b.roll = .045 * Math.sin(this.phase * 2 * Math.PI) * this.gait;
     b.kneeOut = damp(b.kneeOut, b.kneeWant || 0, 12, dt);
     const { act, play } = this.idle(dt), sway = Math.sin(this.t * .55) * this.calm; // from one leg to the other
-    b.shift.x += .032 * sway; b.roll += .035 * sway; b.twist += .09 * Math.sin(this.t * .33) * this.calm; b.lean += (act.lean || 0) * play * (1 - Math.exp(-9 * dt));
+    b.shift.x += .032 * sway; b.roll += .035 * sway; b.twist += .09 * Math.sin(this.t * .33) * this.calm; b.lean += (act.lean || 0) * play * (1 - Math.exp(-9 * dt)); b.drop += (act.bob || 0) * Math.abs(Math.sin(this.t * 4)) * play; b.roll += .06 * surf * Math.sin(this.t * 3.1);
     let gp = .05 * breath * .3 + .04 + (act.pitch || 0) * play, gy = (this.busy && !this.still ? 0 : .35 * Math.sin(this.t * .37) * Math.sin(this.t * .23)) * (1 - play) + (act.yaw?.(this.left) || 0) * play;
     if (this.gazeAt) { gp = clamp(Math.atan2(1.55 - b.bend * .6 - this.gazeAt.y, this.gazeAt.z + .25), 0, .95) - b.bend * .4; gy = 0; }
     this.gp = damp(this.gp || 0, gp, 7, dt); this.gy = damp(this.gy || 0, gy, 5, dt);
     b.look.copy(rot(this.gp, this.gy));
 
     if (this.box && !this.rig) this.palms(this.boxAt, this.box.dims);
-    if (this.rig) this.onBar(); else if (this.trolley) this.onBar(CART.bar);
+    if (this.rig) this.onBar(); else if (surf) this.balance(); else if (this.trolley) this.onBar(CART.bar);
     for (const [s, x] of SIDES) {
       const swing = armSwing(this.phase, pace, x, this.gait * ahead), f = swing.f, n = V(-x, 0, .15).normalize();
       const p = b.shoulder(s, V()).add(swing.p), q = handTurn(s, f, n), h = b.hands[s], w = this.want[s];
       h.hang = swing.p; h.p.copy(p); h.q.copy(q); h.curl = .4; h.out = .18;
-      const to = (w, g) => { h.hang = null; h.p.lerp(w.p, g); h.p.x += x * Math.sin(Math.PI * g) * .07; h.q.slerp(w.q, g); h.curl = lerp(h.curl, w.curl, g); h.out = lerp(h.out, w.out, g); }; // the hand swings round the outside of the thigh on its way
+      const to = (w, g) => { h.near = g < .1 && (!!h.hang || h.near); h.hang = null; h.p.lerp(w.p, g); h.p.x += x * Math.sin(Math.PI * g) * .07; h.q.slerp(w.q, g); h.curl = lerp(h.curl, w.curl, g); h.out = lerp(h.out, w.out, g); }; // the hand swings round the outside of the thigh on its way
       const habit = play > .01 && act.hand?.(x, this.t); if (habit) { const [at, f, n, out] = habit; f.normalize(); n.normalize(); to({ p: wristFor(at, f, n), q: handTurn(s, f, n), curl: .3, out }, ease(play)); }
       if (w && this.grip > 0) to(w, this.grip);
     }
     b.solve();
     this.model.position.copy(this.pos); this.model.rotation.y = this.yaw;
+    if (surf) { const arc = Math.sin(Math.PI * surf); this.model.position.copy(this.out(V(.5 * arc, CART.y * surf + .15 * arc, CART.push * surf))); } // round the side of the handle
     // whatever is held follows
     const spin = this.yaw;
     if (this.trolley) { const c = this.trolley; c.pos.x = this.pos.x + Math.sin(spin) * CART.push; c.pos.z = this.pos.z + Math.cos(spin) * CART.push; c.yaw = wrap(spin + Math.PI); c.v = this.speed; }
@@ -407,9 +426,9 @@ export class Worker {
   }
   /** Standing about with empty hands: relaxed, and now and then one of their habits. In the lift there's no room for those. */
   idle(dt) {
-    const free = !this.box && !this.rig && !this.trolley && !this.seat && this.speed < .05 && (!this.busy || !!this.still || !!this.trip), fidget = free && !this.trip;
+    const free = !this.box && !this.rig && !this.trolley && !this.seat && this.speed < .05 && !this.aside && (!this.busy || !!this.still || !!this.trip), fidget = free && !this.trip;
     this.calm = damp(this.calm, free ? 1 : 0, free ? 2 : 8, dt); this.left = fidget ? this.left - dt : 0;
-    if (this.left < -this.pause) { this.act = HABITS[Math.floor(Math.random() * HABITS.length)]; this.left = this.act.T * (.8 + Math.random() * .4); this.pause = 3 + Math.random() * 9; }
+    if (this.left < -this.pause) { this.act = this.late && Math.random() < .5 ? DANCE : HABITS[Math.floor(Math.random() * HABITS.length)]; this.left = this.act.T * (.8 + Math.random() * .4); this.pause = 3 + Math.random() * 9; }
     this.play = damp(this.play, this.left > 0 ? 1 : 0, this.left > 0 ? 5 : 8, dt); return this;
   }
 }

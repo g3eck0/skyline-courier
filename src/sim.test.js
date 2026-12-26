@@ -16,7 +16,7 @@ function play(seed, mins) {
   sim.pay = (n, why) => { if (!['building', 'equipment', 'upgrade', 'vehicle', 'room', 'sold', 'wages'].includes(why)) sim.net += n; pay(n, why); };
   for (let t = 0; t < mins * 60; t += .25) {
     sim.tick(.25); bot.busy -= .25; autoplay(sim, bot);
-    for (const m of sim.s.crew) if (['sorter', 'loader', 'warehouse'].includes(m.role)) { // staff work at walking pace too
+    for (const m of sim.s.crew) if (['sorter', 'loader', 'warehouse', 'night'].includes(m.role)) { // staff work at walking pace too
       m.wait = (m.wait || 0) - .25;
       if (m.wait <= 0) { if (m.box) { if (sim.find(m.box)?.job) sim.move(sim.find(m.box)); m.box = null; } const p = sim.chore(m.id, m.role, false, m.at || 0); if (p) m.at = ['store', 'down'].includes(p.job.to) ? 1 : 0; if (p) { m.box = p.id; m.wait = 9; } else m.wait = 1; }
     }
@@ -24,6 +24,13 @@ function play(seed, mins) {
   }
   return { sim, at };
 }
+
+test('the night shift works only from midnight to five, on any job', () => {
+  const sim = make(1, STAFF), s = sim.s; s.packages.length = 0; s.crew = [hand(80, 'sorter'), hand(81, 'night')]; box(sim, 'S', 'strip', 1, 1);
+  for (const h of [5, 12, 23.9]) { at(sim, h); assert.equal(sim.chore(81, 'night'), null); }
+  for (const h of [0, 4.9]) { at(sim, h); assert.equal(sim.chore(80, 'sorter'), null); const p = sim.chore(81, 'night'); assert.equal(p.job.to, 'up'); sim.release(p); }
+  Object.assign(s.packages[0], { where: 'store', n: 0, cell: 0, dock: 0 }); assert.equal(sim.chore(81, 'night', false, 1).job.to, 'down');
+});
 
 const at = (sim, hour) => { sim.s.time = DAY * 9 + ((hour + 6) % 24) * HOUR; };
 test('the crew works from five until midnight, you never stop', () => {
@@ -391,10 +398,10 @@ test('a vehicle told at night to leave at 6am goes by itself, unless that is tak
   }
 });
 
-test('a vehicle hired at night drives in at 6am, and the crew gets its boxes ready', () => {
+test('a vehicle hired at night drives in right away and is loaded, but leaves only when the delivery window is open', () => {
   const sim = make(3, { stage: 1, cash: 5000, time: DAY + 4 * HOUR }), s = sim.s; s.contracts.length = s.packages.length = 0; box(sim, 'S', 'strip', 1, 1); sim.log = [];
-  const n = sim.call('bike', ORDER()), came = () => sim.log.some(e => e.type === 'arrive'); assert.ok(sim.far(s.docks[n]) && !came()); assert.equal(s.packages[0].dock, n);
-  work(sim, 40); assert.equal(s.packages[0].where, 'bay'); while (sim.hour > 12 || sim.hour < 5.95) sim.tick(.25); assert.ok(!came()); while (sim.hour < 6.2) sim.tick(.25); assert.ok(came()); assert.equal(s.docks[n].state, 'ready'); work(sim, 40); assert.equal(sim.at('dock', n).length, 1);
+  const n = sim.call('bike', ORDER()); assert.ok(sim.log.some(e => e.type === 'arrive')); run(sim, 6); assert.equal(s.docks[n].state, 'ready'); work(sim, 40); assert.equal(sim.at('dock', n).length, 1); assert.ok(sim.shut && !sim.send(n));
+  const old = make(3, { stage: 1, docks: [{ id: 1, kind: 'bike', state: 'arriving', t: 400, owned: false }] }); assert.ok(old.s.docks[0].t < 12); // from a save in which it would have come at 6am
 });
 
 test('a save from when days were shorter and ended at 22:00 keeps its hour and its boxes on time', () => {
@@ -486,7 +493,7 @@ test('two parcels are carried by hand, three light boxes or more go on the troll
   const top = CELLS.findIndex((c, i) => high(i)); assert.deepEqual(pair(0, top), [top, 0]); assert.deepEqual(pair(top, 0), [top, 0]); assert.equal(pair(top, top + 1).length, 1); // the lower one of the pair is never up on the top shelf
 });
 test('someone looks for work in every job that has a place', () => {
-  const sim = make(1, { stage: 1, floors: 0, crew: [] }), s = sim.s, roles = () => s.applicants.map(m => m.role).sort(); assert.deepEqual(roles(), ['driver', 'loader', 'sorter', 'warehouse']); const id = s.applicants.find(m => m.role === 'sorter').id;
+  const sim = make(1, { stage: 1, floors: 0, crew: [] }), s = sim.s, roles = () => s.applicants.map(m => m.role).sort(); assert.deepEqual(roles(), ['driver', 'loader', 'night', 'sorter', 'warehouse']); const id = s.applicants.find(m => m.role === 'sorter').id;
   assert.ok(sim.hire(id)); assert.ok(!roles().includes('sorter')); s.cash = 1e5; sim.buyPart('floors'); assert.ok(roles().includes('sales') && roles().includes('manager') && roles().includes('sorter')); sim.payday(); assert.equal(new Set([...s.crew, ...s.applicants].map(m => m.name)).size, s.crew.length + s.applicants.length);
 });
 test('the map follows a vehicle from home past its stops and back, also when it has to take the long way round', () => {

@@ -3,18 +3,18 @@ import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { Worker, STROLL } from './worker.js';
 import { Body, SIDES, handTurn, wristFor, rot, gait, step, hips, armSwing } from './body.js';
-import { standable } from './nav.js';
+import { standable, rigHits, planRig } from './nav.js';
 import { createFx } from './fx.js';
 import { createStreet } from './street.js';
 import { createHolo } from './holo.js';
-import { createTrolleys } from './trolley.js';
+import { createTrolleys, pusher, PUSHED } from './trolley.js';
 import { flash } from './gfx.js';
 import { logo } from './decals.js';
 import { SIZES, DISTRICTS, STAGES, RACKS, CELLS, YARD, arriving, IN, level as skill, area } from './sim.js';
 import { FRONT, KERB, slotAt, GOODS, WAYS, setBelts, GATES, liftYaw, cageX, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, PER_FLOOR, roomAt, LIFT, WAY, REST, HOMEWARD, CORNER, OFFICE, CONSOLE, quay, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { lerp, clamp, damp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
-const COATS = [[.035, .035, .045, .95, .58, .08], [.06, .10, .18, .30, .72, .90], [.84, .32, .05, .70, .74, .80], [.05, .24, .36, .80, .84, .88], [.70, .74, .80, .06, .30, .45], [.20, .23, .30, .86, .50, .10]];
+const COATS = [[.035, .035, .045, .95, .58, .08], [.06, .10, .18, .30, .72, .90], [.84, .32, .05, .70, .74, .80], [.05, .24, .36, .80, .84, .88], [.70, .74, .80, .06, .30, .45], [.20, .23, .30, .86, .50, .10]], NIGHTWEAR = [.15, .06, .32, .50, .92, .18];
 
 export function createStage(gfx, sim, sound) {
   const { scene, models, mats } = gfx, fx = createFx(gfx), boxes = new Map(), workers = new Map(), docks = [], parked = new Map(), leaving = [], upper = new THREE.Group(), shake = { v: 0 };
@@ -27,7 +27,7 @@ export function createStage(gfx, sim, sound) {
   function dressUp(kind, look, head) {
     const o = clone(models[kind]);
     if (kind === 'person') {
-      const c = COATS[look % COATS.length];
+      const c = look === 'night' ? NIGHTWEAR : COATS[look % COATS.length];
       o.traverse(m => {
         if (m.name.startsWith('head_')) m.visible = m.name === 'head_' + head || !!m.isSkinnedMesh && m.name.startsWith('head_' + head);
       });
@@ -87,7 +87,7 @@ export function createStage(gfx, sim, sound) {
       const at = this.spot({ to, n }, b), [i, k] = to === 'bay' ? [0, 2] : [2, 0];
       return ![...boxes.values()].some(o => o !== b && o.where === to && o.n === n && !o.by && Math.abs(o.pos.y - at.y) < b.dims[1] + .05 && Math.abs(o.pos.x - at.x) < (o.dims[i] + b.dims[i]) / 2 && Math.abs(o.pos.z - at.z) < (o.dims[k] + b.dims[k]) / 2); // one on another floor or the upper deck is out of the way
     },
-    layby: me => me.rank >= 100 ? { x: -.6 * (me.rank - 99), z: 10.6 } : level(me.pos) === 1 ? { x: 5 + me.rank % 3 * .6, z: me.rank % 6 > 2 ? 7.8 : 7.1 } : { x: -.6 * (me.rank < 5 ? me.rank + 1 : me.rank - 4), z: me.rank < 5 ? 9.9 : 9.2 }, // by the front of the garage, or beside the racks near the lift down: clear of the lifters' way
+    layby: me => { const r = me.rank % 20; return me.rank >= 100 ? { x: -.6 * (me.rank - 99), z: 10.6 } : level(me.pos) === 1 ? { x: 5 + r % 3 * .6, z: r % 6 > 2 ? 7.8 : 7.1 } : { x: -.6 * (r < 5 ? r + 1 : r - 4), z: r < 5 ? 9.9 : 9.2 }; }, // by the front of the garage, or beside the racks near the lift down: clear of the lifters' way
     /** The way to face to work on something: in at a tail, at the front of a bay or rack, or at the end or a side of a belt. */
     side: (where, n, at, size) => where === 'dock' ? Math.PI / 2 : GOODS[where] ? liftYaw(where, at, size) : (where === 'bay' ? BAY.face[n] : where === 'store' ? RACK_AT[CELLS[n].bay].face : 1) > 0 ? Math.PI : 0,
     take(b, by) { b.by = by; b.settled = false; stow(b, false); sound?.('grab', b.size); if (SIZES[b.size].need) fx.sparks(b.pos.clone().setY(b.pos.y + .3), 10, [.6, 1.8, 2.6], 1.6); },
@@ -378,7 +378,7 @@ export function createStage(gfx, sim, sound) {
   sim.hold = (way, leg) => { if (leg) return sim.at(way).some(p => { const b = boxes.get(p.id); return p.leg === 2 && b && !b.by && ahead(way, b.pos) - span(b)[0] / 2 < GOODS.deep / 2 - GOODS.cage; }); const f = way === 'up' ? 0 : 1, soon = b => sim.find(b?.id)?.job?.spot < 4; return [...workers.values()].some(w => level(w.pos) === f && w.placing?.to === way && (w.cart ? soon(w.target) || w.cart.items.some(soon) : Math.abs(w.pos.z - GOODS[way].z) < 1.6 && ahead(way, w.pos) < GOODS.d / 2 + 1 && (soon(w.target) || !!w.rig))) || sim.at(way).some(p => !p.leg && boxes.has(p.id) && !boxes.get(p.id).settled); }; // or a box is still rolling to its place
   sim.flank = (way, who) => { const w = workers.get(who); return w ? +(w.pos.z > GOODS[way].z) : undefined; };
   sim.lifted = p => !!boxes.get(p.id)?.by;
-  sim.crewOn = (f, who) => [...workers.values()].filter(w => w !== me && w.id !== who && !w.home && w.perch === undefined && (w.target ? ['up', 'store'].includes(w.target.where) || w.target.by && level(w.pos) === 1 ? 1 : 0 : level(w.pos)) === f).length;
+  sim.crewOn = (f, who) => [...workers.values()].filter(w => w !== me && works(w) && w.id !== who && !w.home && w.perch === undefined && (w.target ? ['up', 'store'].includes(w.target.where) || w.target.by && level(w.pos) === 1 ? 1 : 0 : level(w.pos)) === f).length;
   function goods(dt) {
     if (!sim.stage.store) { for (const way of WAYS) doors[way].forEach(o => { o.scale.y = 1; }); return; }
     for (const way of WAYS) {
@@ -399,7 +399,7 @@ export function createStage(gfx, sim, sound) {
   build();
   // pick up where a saved game left off
   for (const p of sim.s.packages) if (p.where !== 'trip') { p.job = null; const b = addBox(p, true); if (p.where !== 'floor') b.fresh = true; if (p.where === 'store') shelve(b, p); }
-  sim.s.docks.forEach((v, n) => { if (v && !sim.far(v)) { docks[n] = makeVehicle({ ...v, n }); docks[n].t = v.state === 'ready' ? 1 : 0; arrivePath(docks[n], docks[n].t); } });
+  sim.s.docks.forEach((v, n) => { if (v) { docks[n] = makeVehicle({ ...v, n }); docks[n].t = v.state === 'ready' ? 1 : 0; arrivePath(docks[n], docks[n].t); } });
   for (const f of sim.s.fleet) if (f.wait !== undefined) park(f, true);
 
   // ---------------------------------------------------------------- each frame
@@ -430,7 +430,7 @@ export function createStage(gfx, sim, sound) {
   }
   const on2 = w => level(w.pos) === 1 ? 1 : 0;
   // ---------------------------------------------------------------- time off: the lounge when there's nothing to do, and home from midnight
-  const spot = ([x, z]) => ({ x, z }), away = () => sim.hour < IN - .4; // they set out in time to be here at five
+  const spot = ([x, z]) => ({ x, z }), works = w => !!w.late !== sim.onShift, away = w => w?.late ? sim.onShift && sim.hour < 23.6 : sim.hour < IN - .4; // they set out in time to be here at five, or at midnight for the night shift
   const put = (w, p) => { w.base = p.y; w.pos.set(p.x, p.y, p.z); w.yaw = p.yaw || 0; w.speed = 0; w.vel.set(0, 0, 0); for (const k in w.feet) { w.feet[k].p.copy(w.pos); w.feet[k].t = 1; } };
   const beam = (w, p) => { put(w, p); fx.sparks(V(p.x, p.y + 1, p.z), 26, [.5, 1.7, 2.4], 2); };
   /** A free place in the lounge, the sofa first, or -1. */
@@ -441,7 +441,7 @@ export function createStage(gfx, sim, sound) {
     const X = roomAt(sim.s.rooms.indexOf('lounge')).x, at = { x: X + r.x, z: r.z }, way = r.way.map(([x, z]) => ({ x: X + x, z })), x = (way[0] || at).x, side = way.at(-1);
     yield* w.follow([{ x: WAY.x, z: WAY.out }, { x, z: WAY.out }, ...way, ...(r.seat ? [] : [at])]);
     yield* w.turn(r.yaw); if (r.seat) yield* w.straight(at, r.yaw, .9);
-    const up = () => (w.called > 1 || !sim.onShift) && join(w, sim.onShift ? w.due || 0 : 0); // they keep their seat until there's a place in the lift
+    const up = () => (w.called > 1 || !works(w)) && join(w, works(w) ? w.due || 0 : 0); // they keep their seat until there's a place in the lift
     yield* (r.seat ? w.sit(up) : w.linger(up));
     if (r.seat) yield* w.straight(side, r.yaw, .9);
     yield* share(w, w.trip.to, [...way.slice(0, r.seat ? -1 : undefined).reverse(), { x, z: WAY.back }, { x: WAY.x, z: WAY.back }]);
@@ -453,15 +453,28 @@ export function createStage(gfx, sim, sound) {
     const at = CORNER[i], hand = w.body.bones.hand_r, mine = pen.clone(); w.perch = 'out' + i; w.called = 0;
     yield* share(w, 0); yield* w.walk({ x: at.x, z: HOMEWARD.edge }); w.base = HOMEWARD.y; yield* w.follow([at]); yield* w.turn(at.yaw);
     mine.quaternion.copy(hand.q).invert(); mine.position.set(.03, -.12, .004).applyQuaternion(mine.quaternion); hand.o.add(mine); // held between two fingers
-    yield* w.vape(4 + Math.random() * 5, () => w.called > 1 || !sim.onShift, p => fx.vapour(p, w.yaw));
+    yield* w.vape(4 + Math.random() * 5, () => w.called > 1 || !works(w), p => fx.vapour(p, w.yaw));
     hand.o.remove(mine); yield* w.follow([{ x: at.x, z: HOMEWARD.edge }]); w.base = 0; w.perch = undefined; w.slack = w.rest = 0;
   }
   /** Out through the garage and away along the pavement, back just before five. gone: they already left. */
   function* night(w, gone) {
     const { far, y } = HOMEWARD, z = HOMEWARD.z[w.rank % 3], pace = () => STROLL / w.walkRate; // all at one speed, so nobody catches up with anyone
     if (!gone) { if (w.gear) yield* w.park(); yield* share(w, 0); const q = world.layby(w); yield* w.walk(q); yield* w.follow([{ x: q.x, z: HOMEWARD.edge }], null, pace()); w.base = y; const go = w.follow([{ x: q.x - .5, z }, { x: far - 9, z }], null, pace()); go.next(); while (w.pos.x > far) go.next(yield); }
-    w.home = true; put(w, { x: far, y, z }); while (away()) yield; yield* w.wait(1 + (w.rank % 100) * 1.4 + (w.rank >= 100 ? .7 : 0));
+    w.home = true; put(w, { x: far, y, z }); while (away(w)) yield; yield* w.wait(1 + (w.rank % 20) * 1.4 + (w.rank >= 100 ? .7 : 0));
     w.home = false; w.yaw = Math.PI / 2; const q = world.layby(w); yield* w.follow([{ x: q.x - .5, z }, { x: q.x, z: 3.7 + FRONT }], null, pace()); w.base = 0; yield* w.walk(q);
+  }
+  /** Nothing to do and a trolley standing there: off for a spin on it, to anywhere it can get to, and back. */
+  function* joyride(w, cart) {
+    w.cart = cart; cart.by = w; w.slack = 0; const solids = world.solids({ pos: w.pos, trolley: cart });
+    for (let i = 0; i < 12; i++) { const q = { x: Math.random() * 10 - 5, z: Math.random() * 12.5 - 3, yaw: Math.floor(Math.random() * 4) * Math.PI / 2 }; if (Math.hypot(q.x - cart.pos.x, q.z - cart.pos.z) > 4 && !rigHits(pusher(q), solids, PUSHED) && (yield* planRig(pusher(cart.at), pusher(q), solids, PUSHED))) { yield* w.shove(cart, q, true); break; } }
+    yield* w.stow();
+  }
+  /** Two of the night shift who come past each other with their hands free. */
+  function highFives(dt) {
+    const list = [...workers.values()].filter(w => w.late && (w.cool = (w.cool || 0) - dt) < 0 && works(w) && !w.home && !w.aside && !w.box && !w.rig && !w.trolley && !w.trip && !w.gazeAt && w.perch === undefined && w.grip < .01 && hoist.by !== w);
+    for (const a of list) for (const b of list) { const d = Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z); if (a.rank >= b.rank || Math.abs(a.pos.y - b.pos.y) > .1 || d < .55 || d > .95) continue;
+      for (const w of [a, b]) w.cool = 20 + Math.random() * 30;
+      a.greet(b, () => { fx.sparks(a.pos.clone().lerp(b.pos, .5).setY(a.pos.y + 1.6), 8, [2.2, 1.8, .6], 1.4); sound?.('clap'); }); b.greet(a); return; }
   }
   let bell = 0;
   /** Everyone in the lounge or out with a vape counts how long there has been a job for them. Each is given one, then all are handed back, so one box doesn't bring them all down. */
@@ -496,15 +509,16 @@ export function createStage(gfx, sim, sound) {
     }
     let i = 0;
     for (const m of sim.s.crew) {
-      if (!['sorter', 'loader', 'warehouse', 'mechanic'].includes(m.role)) continue;
-      let w = workers.get(m.id); if (!w) w = addWorker(m.id, 1 + m.look % 5, ['hood', 'cap', 'helmet'][m.look % 3], m.role === 'warehouse' || m.role === 'mechanic' ? { x: (1 + i) % 5 * .55, y: HALL, z: -1.2, yaw: 2.6 } : { x: 5.9, z: 1.4 + i * .5, yaw: -1.2 }, 1 + i), away() && w.start(night(w, true));
-      i++; const k = skill(m), push = sim.s.upstairs ? 1.08 : 1; w.walkRate = (.95 + .04 * k) * push; w.handRate = (1.3 + .05 * k) * push; // you on the phones keep things moving
-      if (!w.busy && away()) w.start(night(w)); if (!w.busy && m.role === 'mechanic' && sim.onShift && sim.worn) w.start(repair(w, sim.service(m.id), k));
-      if (!w.busy) { w.target = null; const p = sim.chore(m.id, m.role, false, on2(w)); if (p && handy(p) && (p.job.to !== 'dock' || docks[p.job.n]?.ready)) { w.rest = w.slack = 0; begin(w, p); } else { if (p) sim.release(p); w.slack = p ? 0 : (w.slack || 0) + dt; const seat = w.slack > 12 && sim.onShift && !w.gear ? rest() : -1; const out = w.slack > 5 && sim.onShift && !sim.s.storm && !w.gear && Math.random() < dt * .015 ? CORNER.findIndex((_, i) => ![...workers.values()].some(o => o.perch === 'out' + i)) : -1; // about one idle spell in ten, more without a lounge
-        if (w.gear) w.start(w.park()); else if (out >= 0) w.start(vape(w, out)); else if (seat >= 0 && join(w, 2)) w.start(unwind(w, seat)); else if ((w.rest = (w.rest || 0) + 1) > 30 && m.role !== 'warehouse' && m.role !== 'mechanic' && level(w.pos) === 1 && join(w, 0)) { w.rest = 0; w.start(share(w, 0)); } // they're of more use by the docks
+      if (!['sorter', 'loader', 'warehouse', 'mechanic', 'night'].includes(m.role)) continue; const late = m.role === 'night';
+      let w = workers.get(m.id); if (!w) { w = addWorker(m.id, late ? 'night' : 1 + m.look % 5, ['hood', 'cap', 'helmet'][m.look % 3], m.role === 'warehouse' || m.role === 'mechanic' ? { x: (1 + i) % 5 * .55, y: HALL, z: -1.2, yaw: 2.6 } : { x: 5.9, z: 1.4 + i * .5, yaw: -1.2 }, late ? 20 + sim.crew('night').indexOf(m) : 1 + i); w.late = late; if (away(w)) w.start(night(w, true)); }
+      if (!late) i++; const k = skill(m), push = sim.s.upstairs ? 1.08 : 1; w.walkRate = (.95 + .04 * k) * push; w.handRate = (1.3 + .05 * k) * push; // you on the phones keep things moving
+      if (!w.busy && away(w)) w.start(night(w)); if (!w.busy && m.role === 'mechanic' && sim.onShift && sim.worn) w.start(repair(w, sim.service(m.id), k));
+      if (!w.busy) { w.target = null; const p = sim.chore(m.id, m.role, false, on2(w)); if (p && handy(p) && (p.job.to !== 'dock' || docks[p.job.n]?.ready)) { w.rest = w.slack = 0; begin(w, p); } else { if (p) sim.release(p); w.slack = p ? 0 : (w.slack || 0) + dt; const seat = w.slack > 12 && works(w) && !w.gear ? rest() : -1; const out = w.slack > 5 && works(w) && !sim.s.storm && !w.gear && Math.random() < dt * .015 ? CORNER.findIndex((_, i) => ![...workers.values()].some(o => o.perch === 'out' + i)) : -1; // about one idle spell in ten, more without a lounge
+        const spin = late && works(w) && w.slack > 3 && Math.random() < dt * .1 && carts.idle(on2(w));
+        if (w.gear) w.start(w.park()); else if (spin) w.start(joyride(w, spin)); else if (out >= 0) w.start(vape(w, out)); else if (seat >= 0 && join(w, 2)) w.start(unwind(w, seat)); else if ((w.rest = (w.rest || 0) + 1) > 30 && m.role !== 'warehouse' && m.role !== 'mechanic' && level(w.pos) === 1 && join(w, 0)) { w.rest = 0; w.start(share(w, 0)); } // they're of more use by the docks
       else if (w.rest > 60) { const q = world.layby(w); w.rest = 0; if (Math.hypot(w.pos.x - q.x, w.pos.z - q.z) > .3) w.start((function* () { yield* w.walk(q); yield* w.turn(-1.2); })()); } } if (p) sim.learn(m.id, .012); }
     }
-    call(dt);
+    call(dt); highFives(dt);
   }
 
   // ---------------------------------------------------------------- you: whatever your job is, down for orders and rush jobs unless you're holding the automation desk

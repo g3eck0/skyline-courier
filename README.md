@@ -42,15 +42,17 @@ Cold and illegal goods, crates and freight are variations on these. Fixed-term c
 
 ### The day
 
-- A day lasts 24 minutes of play. The delivery window, when people can receive boxes, is 06:00 to 18:00. A vehicle loaded outside it can be told to leave at 6am by itself, and one hired outside it arrives at 6am, with as many of its boxes as fit waiting on the floor bay by its dock.
-- The crew works from 05:00 to midnight, then rides the lift down and walks home. At night only the player's character works, and automation stops. Payday is every 6 hours.
+- A day lasts 24 minutes of play. The delivery window, when people can receive boxes, is 06:00 to 18:00. A vehicle loaded outside it can be told to leave at 6am by itself, and hired vehicles arrive at any hour, so they can be loaded overnight.
+- The crew works from 05:00 to midnight, then rides the lift down and walks home. At night only the player's character and the night shift work, and automation stops. Payday is every 6 hours.
 - Crew with nothing to do rest in the lounge, if there is one. It holds 8 and is always beside the office, where the crew's lift stops. Now and then one steps out to the corner for a vape.
 
 ### Crew and gear
 
-Sorters, warehouse workers, loaders, drivers, mechanics, an operator for the automation desk, sales reps and a manager. Idle people help out elsewhere. The player can take on a job or do whatever needs doing.
+Sorters, warehouse workers, loaders, drivers, mechanics, an operator for the automation desk, sales reps, a manager and the night shift. Idle people help out elsewhere. The player can take on a job or do whatever needs doing.
 
 Two parcels can be carried by hand, one on top of the other. Trolleys take six light boxes and are used for three or more. Whoever is sorting, racking, picking or loading pushes one along, puts each box on and takes it off by hand, and brings it back to its place. They ride the crew's lift with their user, to load drones on the roof, or between the garage and the racks when a goods lift is full. Crates need the grav-clamp and freight needs the freight rig. The first of each comes with one for either floor. After that they're bought one at a time, up to three of each on a floor.
+
+The night shift is up to two people in the Shopfront and four in the Depot, in violet and green. They come in at midnight, leave at 05:00 and do any work on the floor and in the racks, as well as the day crew. They also ride empty trolleys, high five when they pass each other and dance when there's nothing to do.
 
 ### Vehicles and orders
 

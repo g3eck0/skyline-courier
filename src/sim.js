@@ -111,6 +111,7 @@ export const JOBS = {
   operator: { name: 'Automation', one: 'Operator', max: [0, 1, 1], pay: [54, 70, 88, 109, 132], text: 'Runs the automation desk. Better operators react faster. With nobody at the desk, every automation stops.' },
   sales: { name: 'Sales', one: 'Sales rep', max: [0, 1, 2], pay: [48, 62, 78, 97, 118], text: 'Finds more contracts, at better prices, and more fixed-term deals.' },
   manager: { name: 'Management', one: 'Manager', max: [0, 1, 1], pay: [62, 80, 100, 124, 150], text: 'Deals with trouble on the road, gives raises when they are due and, if you allow it, signs contracts when there is room.' },
+  night: { name: 'Night shift', one: 'Night hand', max: [0, 2, 4], pay: [16, 20, 25, 31, 38], text: 'Works from midnight to 05:00, while everyone else is at home, and does whatever needs doing on the floor and in the racks. As good as the day crew, but they do like to have fun.' }, // five hours a day, so less a payday, but more an hour
 };
 export const GRADES = [['Trainee', 0], ['Regular', 2.5], ['Skilled', 4.5], ['Senior', 6.5], ['Expert', 8.5]];
 export const grade = m => GRADES.findLastIndex(g => m.skill >= g[1]);
@@ -185,7 +186,7 @@ export class Sim {
     for (const m of [...s.crew, ...s.applicants]) { if (m.role === 'handler') m.role = n++ % 2 ? 'sorter' : 'loader'; m.knack ||= m.role; }
     for (const m of s.crew) m.wage = Math.min(m.wage, JOBS[m.role].pay.at(-1));
     for (const [i, k] of s.rooms.entries()) if (k && !ROOMS[k]) { s.cash += GONE[k] || 0; s.rooms[i] = null; }
-    for (const v of s.docks) if (v) v.skip ||= [];
+    for (const v of s.docks) if (v) { v.skip ||= []; if (v.state === 'arriving') v.t = Math.min(v.t, arriving(v.kind)); } // anything hired at night used to come at 6am
     this.byLift(); s.racks ||= []; if (s.stage) s.racks[0] = true; s.lifts ||= newLifts(); s.plans ||= [];
     for (const c of s.contracts) c.svc ||= c.rush ? 'rush' : 'same';
     for (const p of s.packages) p.svc ||= s.contracts.find(c => c.id === p.contract)?.svc || 'same';
@@ -230,13 +231,9 @@ export class Sim {
 
   /** Hour of the day, 0 to 24. The company opens at six in the evening. */
   get hour() { return (18 + this.s.time / DAY * 24) % 24; }
-  /** The crew is at work. From midnight they're at home. */
+  /** The day crew is at work. From midnight they're at home, and the night shift is in. */
   get onShift() { return this.hour >= IN - 1e-6; }
   get day() { return Math.max(1, Math.floor(.75 + this.s.time / DAY)); }
-  /** Seconds until the delivery window opens, 0 while it's open. */
-  get opens() { const h = this.hour; return h >= OPEN && h < CLOSE ? 0 : (OPEN - h + 24) % 24 * HOUR; }
-  /** Hired outside the delivery window, and not driving in before it opens. */
-  far(v) { return v?.state === 'arriving' && v.t > arriving(v.kind) + 1e-6; }
   /** The first closing time from a moment on. */
   closing(at) { const c = (CLOSE - 18) * HOUR; return c + DAY * Math.ceil((at - c) / DAY); }
   /** Seconds until a vehicle can leave and still make its last drop before closing: wait, or longer when that means the morning. */
@@ -416,9 +413,9 @@ export class Sim {
     if (to === 'up') return !this.stage.store ? 'No storage yet' : !['floor', 'bay'].includes(from) ? 'Already sorted' : this.cellFor(p) === undefined ? 'The racks are full' : !this.onward('up', p.size, who) ? 'The lift is full' : null;
     if (to === 'store') return from === 'up' ? null : from !== 'floor' || !this.stage.store || heavy(p.size) ? 'Send it up in the lift first' : this.cellFor(p) === undefined ? 'The racks are full' : null; // light ones can also go up by the crew's lift
     if (to === 'down') return from !== 'store' ? 'Not in the racks' : !this.onward('down', p.size, who) ? 'The lift is full' : this.bound(n) + (p.size === 'XL' ? 4 : 1) > (s.docks[n]?.state === 'ready' ? 12 : 6) ? 'The floor bay is full' : null;
-    if (to === 'bay' && from === 'floor') { // ready for a vehicle that comes in the morning, or a priority box without one. That goes in the back row, so it never stands in the way of another
+    if (to === 'bay' && from === 'floor') { // a priority box without a vehicle. It goes in the back row, so it never stands in the way of another
       const spot = this.spotFor('bay', n, p.size), free = this.stage.store && this.hurried(p) && p.dock === undefined;
-      return !free && !this.far(s.docks[n]) && !(this.stage.store && this.hurried(p) && p.dock === n && !s.docks[n]) ? 'Not on its way out' : this.bound(n) + (p.size === 'XL' ? 4 : 1) > 6 || spot === undefined || free && spot > 2 ? 'The floor bay is full' : null;
+      return !free && !(this.stage.store && this.hurried(p) && p.dock === n && !s.docks[n]) ? 'Not on its way out' : this.bound(n) + (p.size === 'XL' ? 4 : 1) > 6 || spot === undefined || free && spot > 2 ? 'The floor bay is full' : null;
     }
     if (to === 'bay') return from !== 'down' && !(from === 'dock' && p.off) ? 'Not on its way out' : this.spotFor('bay', n, p.size) === undefined ? 'The floor bay is full' : null;
     if (from === 'dock') return 'Already loaded';
@@ -526,13 +523,13 @@ export class Sim {
     if (this.cantCall(kind)) return -1;
     const s = this.s, open = this.berths(kind).filter(i => !s.docks[i]), n = dock ?? open.find(i => !this.home(i)) ?? open[0]; if (!open.includes(n)) return -1;
     if (s.plans[n]) { this.unplan(n); s.plans[n] = null; }
-    s.docks[n] = { id: s.nextId++, kind, state: 'arriving', t: this.opens + arriving(kind), owned: false, fleet: null, driver: null, order: order ? { top: null, ...order } : null, skip: [], mine: !!order };
-    this.fill(n); if (!this.far(s.docks[n])) this.emit('arrive', { n, kind });
+    s.docks[n] = { id: s.nextId++, kind, state: 'arriving', t: arriving(kind), owned: false, fleet: null, driver: null, order: order ? { top: null, ...order } : null, skip: [], mine: !!order };
+    this.fill(n); this.emit('arrive', { n, kind });
     return n;
   }
   /** Your vehicle that's back while a hired one is still at its dock. */
   waiter(n) { const f = this.home(n), v = this.s.docks[n]; return f && !f.busy && v && v.fleet !== f.id ? f : null; }
-  /** A dock of yours can take a hired vehicle while its own is out for another hour or more, as long as there's a space on the street for every one of yours that could have to wait. Not at night: the hired one would only come at 6am. */
+  /** A dock of yours can take a hired vehicle while its own is out for another hour or more, as long as there's a space on the street for every one of yours that could have to wait. Not at night: the hired one couldn't leave before 6am. */
   lends(n) { const f = this.home(n); return !!f?.busy && !this.shut && this.backIn(f) > HOUR && this.s.fleet.filter(g => g.bay !== null && this.s.docks[g.bay] && this.s.docks[g.bay].fleet !== g.id).length < WAIT; }
   /** Your vehicles wait at their own dock and come back to it when a run is over, never before. With a hired one still there they park on the street first. */
   comeHome() {
@@ -751,7 +748,7 @@ export class Sim {
   }
   /** The scale for the job and grade. Nobody earns more than the top of it. */
   ask(m) { return Math.round(JOBS[m.role].pay[grade(m)] * (1 - .15 * this.room('lounge'))); }
-  get places() { return 5 + this.s.stage * 4; }
+  get places() { return 5 + this.s.stage * 4 + JOBS.night.max[this.s.stage]; }
   /** The place a job is done in that you don't have yet, or null. */
   unready(role) { const s = this.s; return role === 'operator' && !this.room('dispatch') ? 'Needs an automation desk' : role === 'mechanic' && !this.room('workshop') ? 'Needs a workshop' : ['sales', 'manager'].includes(role) && !s.floors ? 'Needs an office floor' : null; }
   cantTake(role) { const no = this.unready(role); if (no) return no; const max = JOBS[role].max[this.s.stage]; return this.crew(role).length >= max ? `Only ${max} here for now` : null; }
@@ -844,7 +841,7 @@ export class Sim {
   hurried(p) { return p.svc === 'rush' || p.due < this.s.time; }
   /** Next box for someone, claimed for them. at: the floor they're on, so they finish there before taking the lift. rush keeps to boxes that can't wait. */
   chore(who, role = 'loader', rush = false, at = 0) {
-    if (who !== 'you' && !this.onShift) return null;
+    if (who !== 'you' && (role === 'night') === this.onShift) return null;
     const none = r => !this.crew(r).length, out = at && (none('warehouse') || !this.at('down').some(p => p.leg === 2 && !p.job)) ? ['gather', 'load'] : ['load', 'gather']; // a lift can't unload onto a full deck, so with someone else at the racks that comes first
     const jobs = role === 'sorter' ? ['scan', 'load', 'back'] : role === 'warehouse' || role === 'mechanic' ? ['shelve', 'gather', 'load'] : role === 'loader' ? [...out, ...(none('warehouse') ? ['shelve'] : []), 'back', 'scan'] : at ? ['gather', 'shelve', 'load', 'back', 'scan'] : ['load', 'back', 'gather', 'scan', 'shelve'];
     // the 3D layer counts who else is on a floor. Nobody comes down for a box when two are there to take it, and the last one on the ground stays to clear the lift
@@ -889,7 +886,6 @@ export class Sim {
   gather(who, rush) { if (!this.stage.store) return null; const l = this.first(this.at('store').filter(p => p.dock !== undefined), rush); return this.take(l.filter(p => !this.pad(p.dock)), 'down', who) || (this.lifting ? null : this.take(l.filter(p => this.pad(p.dock)), 'dock', who)); }
   load(who, rush) {
     const s = this.s, l = this.first(s.packages.filter(p => p.dock !== undefined && s.docks[p.dock] && (p.where === 'down' || p.where === 'bay' || this.direct(p)) && !(this.pad(p.dock) && this.lifting)), rush), p = this.take(l, 'dock', who); if (p) return p;
-    const early = l.find(p => p.where === 'floor' && !this.claim(p, 'bay', p.dock, who)); if (early) return early;
     // no vehicle for it yet, or not any more: out of the lift and onto the bay. The same for a box that's been taken off the list
     for (const p of this.first(s.packages.filter(p => p.where === 'down' || p.where === 'dock' && p.off), rush)) for (const n of [p.n, ...s.docks.keys()]) if (this.has(n) && !this.pad(n) && !this.claim(p, 'bay', n, who)) return p;
     return null;
@@ -962,7 +958,7 @@ export class Sim {
     if (!s.storm && s.drizzle > 0) s.drizzle -= dt;
     for (const o of [...s.offers]) if ((o.ttl -= dt) <= 0 || o.svc === 'rush' && !this.rushing) { s.offers.splice(s.offers.indexOf(o), 1); s.offerIn = Math.max(s.offerIn, 3); }
     if (s.offers.length < this.board && (s.offerIn -= dt * (1 + .04 * this.skill('sales') + (s.upstairs ? .25 : 0))) <= 0) { s.offers.push(this.makeOffer()); s.offerIn = 14; }
-    s.docks.forEach((v, n) => { const far = this.far(v); if (v?.state === 'arriving' && (v.t -= dt) <= 0) { v.state = 'ready'; this.emit('docked', { n }); } if (far && !this.far(v)) this.emit('arrive', { n, kind: v.kind }); if (v?.go) { if (!this.drops(n).length) v.go = false; else this.send(n); } });
+    s.docks.forEach((v, n) => { if (v?.state === 'arriving' && (v.t -= dt) <= 0) { v.state = 'ready'; this.emit('docked', { n }); } if (v?.go) { if (!this.drops(n).length) v.go = false; else this.send(n); } });
     for (const t of [...s.trips]) {
       if (s.event?.trip === t.id) continue; // waiting for an answer
       t.t += dt;

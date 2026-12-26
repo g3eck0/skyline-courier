@@ -68,8 +68,8 @@ export class Body {
     return { u, w: tip.sub(mid).normalize(), side };
   }
   solve() {
-    // squat only as far as the hands need: least bend that brings both shoulders within reach. No use for something overhead
-    const s = V(), far = b => { this.trunk(b); return Math.max(...SIDES.map(([k]) => this.hands[k].hang ? 0 : this.shoulder(k, s).distanceTo(this.hands[k].p))); };
+    // squat only as far as the hands need: least bend that brings both shoulders within reach. No use for something overhead, nor for a hand that has hardly left the side (near)
+    const s = V(), far = b => { this.trunk(b); return Math.max(...SIDES.map(([k]) => this.hands[k].hang || this.hands[k].near ? 0 : this.shoulder(k, s).distanceTo(this.hands[k].p))); };
     let b = 0;
     if (!this.sit && far(0) > .515 && far(.2) < far(0)) { let lo = 0, hi = 1; for (let i = 0; i < 9; i++) { b = (lo + hi) / 2; if (far(b) > .515) lo = b; else hi = b; } b = hi; }
     this.bend = b;

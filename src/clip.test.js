@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { Worker } from './worker.js';
 import { standable } from './nav.js';
+import { pusher } from './trolley.js';
 import { SIZES, CELLS, RACKS } from './sim.js';
 import { SLOTS, GOODS, liftYaw, BAY, deckSpot, baySpot, cellAt, hallWalls, HALL, RACK_AT, RACK_D, CELL_W, SHELVES, DOCK, RIGS, parkedRig, BEDS, HOME, WALLS, SHELF, HULLS } from './layout.js';
 
@@ -130,4 +131,18 @@ test('nobody passes through a box, feet stay put, hands stay on', () => {
   }
   console.log(rows.join('\n'));
   assert.equal(bad, 0);
+});
+
+test('the night shift rides an empty trolley on its bed and back off it, and two palms meet in a high five', () => {
+  const { me } = stage(1), cart = { pos: { x: 1.8, z: -.6 }, yaw: 0, items: [], get at() { return { x: this.pos.x, z: this.pos.z, yaw: this.yaw }; } }, to = { x: -3, z: 2.8, yaw: Math.PI / 2 }; me.late = true; let rode = 0, off = 0;
+  me.start(me.shove(cart, to, true));
+  for (let t = 0; me.busy && t < 40; t += 1 / 60) { me.update(1 / 60); if (me.surf === 1) { rode++; off = Math.max(off, Math.hypot(me.model.position.x - cart.pos.x, me.model.position.z - cart.pos.z), Math.abs(me.model.position.y - me.pos.y - .5), me.body.stretch); } }
+  assert.ok(!me.busy && rode > 60, `rode ${rode} frames`); assert.ok(off < .06, `off the bed or out of reach by ${off}`); assert.equal(me.surf, 0);
+  const p = pusher(to); assert.ok(Math.hypot(me.pos.x - p.x, me.pos.z - p.z) < .02);
+  for (const far of [.55, .75, .95]) {
+    const other = stage(1).me; other.pos.set(me.pos.x + far * .6, me.pos.y, me.pos.z + far * .8); const yaw = other.yaw; let gap = 9, bend = 0; const palm = w => { w.model.updateMatrixWorld(true); return w.body.bones.hand_r.o.getWorldPosition(new Vector3()); };
+    me.greet(other, () => { gap = -1; }); other.greet(me);
+    for (let t = 0; me.aside && t < 5; t += 1 / 60) { me.update(1 / 60); other.update(1 / 60); bend = Math.max(bend, me.body.bend, other.body.bend); if (gap === -1) gap = palm(me).distanceTo(palm(other)); }
+    assert.ok(gap < .12 && bend < .02, `${far} m: wrists ${gap} apart, bent ${bend}`); assert.ok(!me.aside && !other.aside && me.grip === 0 && Math.abs(other.yaw - yaw) < 1e-6);
+  }
 });

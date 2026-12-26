@@ -19,6 +19,7 @@ const play = {
   tip: (t, streak) => [880, 1320, 1760, 2640].forEach((f, i) => tone(t + i * .05, .2, .04, 'triangle', f * 2 ** (Math.min(10, streak) / 24))), // a good streak rings higher
   award: t => { [392, 523, 659, 784, 1047].forEach((f, i) => { tone(t + i * .1, .5, .05, 'triangle', f); tone(t + i * .1, .5, .02, 'sawtooth', f / 2); }); [523, 659, 784, 1047].forEach(f => tone(t + .55, 1.6, .035, 'triangle', f)); hiss(t + .5, 1.2, .04, 'highpass', 5000, 9000); },
   bad: t => { tone(t, .25, .06, 'square', 190, 110); }, tap: t => tone(t, .05, .03, 'triangle', 900, 700), pick: t => tone(t, .07, .035, 'triangle', 620, 930),
+  clap: t => hiss(t, .07, .16, 'bandpass', 1900, 1100, 1.2),
   build: t => { for (let i = 0; i < 4; i++) hiss(t + i * .11, .07, .10, 'bandpass', 2400, 900, 3); }, stage: t => { [110, 165, 220, 330, 440].forEach((f, i) => tone(t + i * .13, 1.4, .06, 'sawtooth', f)); },
   alarm: t => { for (let i = 0; i < 3; i++) tone(t + i * .22, .16, .055, 'square', 740, 520); }, thunder: t => { // a clap from somewhere else each time
     if (!claps.length) return; const b = ac.createBufferSource(), g = ac.createGain(), p = ac.createStereoPanner(); b.buffer = claps[Math.floor(Math.random() * claps.length)]; b.playbackRate.value = .86 + Math.random() * .22; g.gain.value = .35 + Math.random() * .55; p.pan.value = Math.random() * 1.2 - .6; b.connect(g).connect(p).connect(sky); b.start(t);
