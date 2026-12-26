@@ -1027,8 +1027,13 @@ export class Sim {
     const each = o => o.pay / o.items.length, o = s.offers.filter(o => (!o.shady || s.set.shady) && !this.blocked(o) && (o.svc !== 'rush' || this.handyDock)).sort((a, b) => each(b) - each(a))[0];
     if (o) { this.accept(o.id); this.emit('signed', { client: o.client }); this.learn(m.id, .06); }
   }
-  /** None of your own vehicles is there to take a load: they're all out for delivery, or a drone needs a service. */
-  get allOut() { return this.s.fleet.every(f => f.busy || this.unfit(f.bay)); }
+  /** One of your own is in and has something to do: it's being loaded, or its order asks for boxes that are here. Not when it can't leave, or nobody has given it an order. */
+  useful(f) {
+    const n = f.bay, v = this.s.docks[n], r = this.s.rules[n]; if (f.busy || n === null) return false; if (v?.fleet !== f.id) return true; // it's waiting on the street, or just coming in
+    const o = v.order || !v.mine && r?.on && r; return this.willing(n) && (this.meant(n).length > 0 || !!o && this.takes(v.kind, o, n).length > 0);
+  }
+  /** None of your own vehicles can take anything: they're out, can't leave or have nothing to do. */
+  get allOut() { return !this.s.fleet.some(f => this.useful(f)); }
   /** The desk may hire for this dock. */
   hires(n) { const r = this.rule(n), o = this.s.plans[n]; return this.has(n) && !this.pad(n) && r.on && !!r.call && (!this.home(n) || this.lends(n) && (!o?.set || !!o.desk)) && (r.call !== 'spare' || this.allOut); }
   /** Whether the desk keeps a box for your vehicle that's out: only if it's back within half an hour, and never a priority box, unless nothing else could take it any sooner. */

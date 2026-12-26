@@ -514,7 +514,10 @@ test('a box that is late becomes a priority box', () => {
 });
 test('the desk can hire only while all your own vehicles are out', () => {
   const sim = make(1, { ...STAFF, yard: 2, cash: 5000 }), s = sim.s; sim.accept = () => false; s.packages.length = 0; s.boss = 'loader'; s.crew.push(hand(900, 'operator'), hand(901, 'driver')); assert.ok(sim.buyVehicle('bike')); run(sim, 6);
-  Object.assign(sim.rule(0), { on: true, call: 'spare', zones: ['strip'] }); for (let k = 0; k < 9; k++) box(sim, 'S', 'strip', 1.5, .6); run(sim, 12); assert.equal(s.docks[0], null); // yours is in
+  Object.assign(sim.rule(0), { on: true, call: 'spare', zones: ['strip'] }); Object.assign(sim.rule(1), { on: true, zones: ['strip'] }); for (let k = 0; k < 9; k++) box(sim, 'S', 'strip', 1.5, .6); run(sim, 12); assert.equal(s.docks[0], null); // yours is in
+  const own = s.docks[1], f = s.fleet[0]; assert.equal(sim.allOut, false); own.driver = null; assert.equal(sim.allOut, true); own.driver = 901; // nobody to drive it
+  sim.order(1, ORDER('docks')); assert.equal(sim.allOut, true); sim.order(1, ORDER()); assert.equal(sim.allOut, false); sim.order(1, null); assert.equal(sim.allOut, true); // nothing here for it, or nobody told it to load
+  sim.order(1, ORDER()); s.docks[1] = null; assert.equal(sim.useful(f), true); // it's on the street
   s.docks[1] = null; s.fleet[0].busy = true; run(sim, 12); assert.ok(s.docks[0] && !s.docks[0].owned);
 });
 test('the desk hires what delivers soonest, for a single box too, and fills your own vehicles first', () => {
