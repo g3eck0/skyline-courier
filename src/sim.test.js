@@ -500,6 +500,13 @@ test('a dock lends itself to a hired vehicle while its own is out, and its own w
   assert.equal([1, 2, 3, 4, 5].filter(n => s.docks[n]).length, 3); for (const t of s.trips) t.t = t.secs; run(sim, 2); assert.deepEqual(s.fleet.map(g => g.wait).filter(k => k !== undefined).sort(), [0, 1, 2]); assert.equal(s.docks.filter(v => v?.owned).length, 2);
   const w = s.fleet.find(g => g.wait === 1); assert.ok(sim.sellVehicle(w.id)); assert.ok(sim.log.some(e => e.type === 'unpark' && e.id === w.id));
 });
+test('you can hire for any empty dock, also when your own is nearly back, and the desk only when it is not', () => {
+  const sim = make(1, { ...STAFF, yard: 2, cash: 1e5 }), s = sim.s; sim.accept = () => false; s.packages.length = 0; s.boss = 'loader'; assert.ok(sim.buyVehicle('bike')); run(sim, 6); const [f] = s.fleet, n = f.bay;
+  assert.equal(sim.call('van', ORDER(), n), -1); assert.equal(s.docks[n].fleet, f.id); // it's standing there
+  s.docks[n] = null; f.busy = true; s.trips.push({ id: 7000, kind: 'bike', owned: true, fleet: f.id, driver: null, t: 0, secs: 20, km: 1, cost: 0, load: 0, stops: [], hold: 0 });
+  const list = [box(sim, 'S', 'strip', 1.5, .6), box(sim, 'S', 'strip', 1.5, .6)]; sim.order(n, ORDER()); assert.deepEqual(sim.meant(n), list); assert.equal(sim.quote('van', ORDER(), n).load.length, 2); // what was picked for yours goes with the hired one
+  assert.equal(sim.lends(n), false); assert.equal(sim.call('van', ORDER(), n), n); assert.deepEqual(sim.meant(n), list); assert.equal(s.plans[n], null);
+});
 test('a save from when the yard had three docks keeps its drones on the roof', () => {
   const old = { ...newSave(), stage: 2, yard: 3, pads: 2, rooms: ['workshop', null, 'office'], docks: [null, { id: 5, kind: 'van', state: 'ready', t: 0, owned: true, fleet: 8, order: null, skip: [] }, null, { id: 6, kind: 'drone', state: 'ready', t: 0, owned: true, fleet: 9, order: null, skip: [] }, null],
     fleet: [{ id: 8, kind: 'van', bay: 1, wear: 0 }, { id: 9, kind: 'drone', bay: 3, wear: 0 }], rules: [null, { on: true }, null, { on: true, what: 'rush' }], plans: [null, null, null, null, { set: true, what: 'all', zones: ['strip'], skip: [] }],

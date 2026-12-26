@@ -574,8 +574,8 @@ export class Sim {
     const sort = l => l.sort((a, b) => this.hurried(b) - this.hurried(a) || Math.round((a.due - b.due) / HOUR) || (b.where === 'bay') - (a.where === 'bay') || z(a) - z(b) || a.id - b.id), first = sort(free.filter(p => this.wants(o, p)));
     return o.top ? [...first, ...sort(free.filter(p => !this.wants(o, p) && (o.top !== 'zone' || o.zones.includes(p.d))))] : first;
   }
-  /** What a kind of vehicle would take of an order at a dock, on top of what's already meant for it. */
-  takes(kind, o, n) { const load = this.slot(n) ? this.meant(n) : [], add = []; for (const p of this.pool(o, n)) if (!load.includes(p) && fits(kind, p.size) && holds(kind, [...load, p])) { load.push(p); add.push(p); } return add; }
+  /** What a kind of vehicle would take of an order at a dock, on top of what's already meant for it. fresh: a hired one, which takes over what was picked for yours. */
+  takes(kind, o, n, fresh) { const load = this.slot(n) && !fresh ? this.meant(n) : [], add = []; for (const p of this.pool(o, n)) if (!load.includes(p) && fits(kind, p.size) && holds(kind, [...load, p])) { load.push(p); add.push(p); } return add; }
   /** Everything meant for the vehicle at a dock, aboard or not. */
   meant(n) { return this.s.packages.filter(p => p.dock === n && p.where !== 'trip' && !p.off); }
   /** Boxes still to come aboard, or to come off. */
@@ -616,7 +616,7 @@ export class Sim {
   get unmanned() { return !this.room('dispatch') || this.crew('operator').length || this.duty === 'operator' ? 0 : this.s.rules.filter((r, n) => r?.on && this.has(n)).length; }
   /** What a kind of vehicle would take, cost and earn: { load, left, vol, cost, secs, km, extra }. */
   quote(kind, o, n) {
-    const all = this.pool(o, n), load = this.tour(this.takes(kind, o, n)); if (!load.length) return { load, left: all.length };
+    const all = this.pool(o, n), load = this.tour(this.takes(kind, o, n, true)); if (!load.length) return { load, left: all.length };
     const r = this.route(kind, load, { kind }); return { ...r, load, left: all.length - load.length, vol: volume(load), extra: this.extra(load, r.stops, 20 + load.length * 6) };
   }
   /** What's aboard, in the order it's delivered. */
