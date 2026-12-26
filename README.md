@@ -38,7 +38,11 @@ Whatever the job, the crew takes the box that is due soonest first. There are sh
 | Same day | closing time today, or tomorrow if signed late in the day | 1.1x | tips for speed |
 | 2-hour rush | two hours | 1.7x | biggest tips, half pay if late |
 
-Cold and illegal goods, crates and freight are variations on these. Fixed-term contracts bring a batch every day. As soon as a box can't be there on time any more the way things are planned, a message says so and why. The reason stays under the contract and with the box. A manager who is allowed to sign contracts signs nothing while any box is late, and illegal goods only if the player allows that too (off by default). The player still can.
+Cold and illegal goods, crates and freight are variations on these. Fixed-term contracts bring a batch every day. As soon as a box can't be there on time any more the way things are planned, a message says so and why. The reason stays under the contract and with the box.
+
+With a manager and an automation operator both at work, a box that is late and still in the building becomes management's problem. A warning says so, and the manager walks over to the automation desk and signs nothing until late boxes are delivered. There every late box gets a way out: a vehicle at a dock with room for it, else one hired for them, else room is made in one at a dock by having boxes that can wait taken off again. Everyone moves late boxes first, whatever their job, nothing else is put on that vehicle, and it's sent as soon as they're aboard.
+
+A manager who is allowed to sign contracts signs nothing while any box is late, and illegal goods only if the player allows that too (off by default). The player still can.
 
 ### The day
 

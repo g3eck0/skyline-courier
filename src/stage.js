@@ -562,12 +562,21 @@ export function createStage(gfx, sim, sound) {
   function* clockIn(w) { while ([...desks.values()].some(o => o !== w && Math.hypot(o.pos.x - w.post.x, o.pos.z - w.post.z) < .6 && o.pos.y > TOP - .6)) yield; yield* share(w, 2); // once whoever had it on the other shift has left
     const { way, x, y, z, yaw } = w.post; if (way) { yield* w.follow([...way.map(spot), { x, z }]); yield* w.turn(yaw); } else beam(w, { x, y: top + y, z, yaw }); w.seated = true; }
   function* clockOut(w) { w.seated = false; while (!join(w, 0)) yield; const { way, lane } = w.post; if (!way) beam(w, { x: LIFT.x, y: TOP, z: -2 }); yield* share(w, 0, way ? (lane || way).map(spot).reverse() : []); yield* night(w); }
+  /** The manager, over at the automation desk beside the operator until the late boxes are out. By the right-hand screen, clear of the chair. */
+  function* visit(w) {
+    const c = console(), at = { x: c.x + 2, z: c.z }, foot = c.y - top < 1 && !c.front, { post } = w, way = post.way.map(spot); w.seated = false;
+    if (foot) { yield* w.follow([...[...way].reverse(), { x: WAY.x, z: WAY.out }, { x: at.x, z: WAY.out }, at]); yield* w.turn(Math.PI); } else beam(w, { ...at, y: c.y, yaw: Math.PI });
+    w.over = true; yield* w.desk(CONSOLE.top, () => !sim.rescuing || away(w)); w.over = false;
+    if (foot) { yield* w.follow([{ x: at.x, z: WAY.back }, { x: WAY.x, z: WAY.back }, ...way, { x: post.x, z: post.z }]); yield* w.turn(post.yaw); } else beam(w, { ...post, y: top + post.y }); w.seated = true;
+  }
+  sim.visiting = () => { const w = desks.get(sim.crew('manager')[0]?.id); return !w || !!w.over; };
   function office() {
     let j = 0; for (const late of [false, true]) for (const role of ['sales', 'manager', 'operator']) sim.crew(role, late).forEach((m, i) => {
       const c = role === 'operator' && console(), by = c && c.y - top < 1 && !c.front, run = z => [[WAY.x, z], [c.x, z]], at = c ? { x: c.x, z: c.z, y: c.y - top, yaw: Math.PI, way: by && run(WAY.out), lane: by && run(WAY.back) } : OFFICE[role]?.[i]; if (!at) return; const rank = 100 + j++; let w = desks.get(m.id);
       if (!w) { w = new Worker(m.id, dressUp('person', late ? 'night' : 1 + m.look % 5, ['hood', 'cap', 'helmet'][m.look % 3]), world, { x: at.x, z: at.z, y: top + at.y, yaw: at.yaw }); desks.set(m.id, w); w.late = late; w.rank = rank; w.seated = works(w) && !away(w); if (!w.seated) w.start(night(w, true)); } w.rank = rank; w.post = { yaw: 0, ...at };
       if (w.seated && (w.pos.x !== at.x || w.pos.z !== at.z)) put(w, { ...w.post, y: top + at.y });
-      if (!w.busy) w.start(!w.seated ? clockIn(w) : away(w) ? clockOut(w) : w.desk(role === 'operator' ? CONSOLE.top : OFFICE.desk, () => away(w)));
+      const called = () => role === 'manager' && works(w) && sim.rescuing;
+      if (!w.busy) w.start(!w.seated ? clockIn(w) : away(w) ? clockOut(w) : called() ? visit(w) : w.desk(role === 'operator' ? CONSOLE.top : OFFICE.desk, () => away(w) || called()));
     });
     for (const id of [...desks.keys()]) if (!sim.s.crew.some(m => m.id === id && ['sales', 'manager', 'operator'].includes(m.role))) removeWorker(id);
   }

@@ -113,7 +113,7 @@ export const JOBS = {
   mechanic: { name: 'Maintenance', one: 'Mechanic', max: [0, 1, 2], pay: [54, 70, 88, 109, 132], text: 'Goes up to the roof to service worn drones. Helps in the racks in between.' },
   operator: { name: 'Automation', one: 'Operator', max: [0, 1, 1], pay: [54, 70, 88, 109, 132], text: 'Runs the automation desk. Better operators react faster. With nobody at the desk, every automation stops.' },
   sales: { name: 'Sales', one: 'Sales rep', max: [0, 1, 2], pay: [48, 62, 78, 97, 118], text: 'Finds more contracts, at better prices, and more fixed-term deals.' },
-  manager: { name: 'Management', one: 'Manager', max: [0, 1, 1], pay: [62, 80, 100, 124, 150], text: 'Deals with trouble on the road, gives raises when they are due and, if you allow it, signs contracts when there is room.' },
+  manager: { name: 'Management', one: 'Manager', max: [0, 1, 1], pay: [62, 80, 100, 124, 150], text: 'Deals with trouble on the road, gives raises when they are due and, if you allow it, signs contracts when there is room. When a box is late, goes over to the automation operator and gets a vehicle for it.' },
 };
 /** What a job pays by grade, for someone with that role. */
 export const scale = m => JOBS[m.role].pay;
@@ -438,7 +438,7 @@ export class Sim {
     if (from === 'dock') return 'Already loaded';
     const v = s.docks[n];
     if (!v || v.state !== 'ready') return 'No vehicle there yet'; if (this.unfit(n)) return this.unfit(n);
-    if (this.at('dock', n).some(q => q.off)) return 'Unloading first';
+    if (this.at('dock', n).some(q => q.off)) return 'Unloading first'; if (!this.hurried(p) && this.dashing(n)) return 'Leaving with late boxes';
     if (from === 'store' && !this.pad(n) && heavy(p.size)) return 'Send it down in the lift first';
     if (!fits(v.kind, p.size)) return `Too big for a ${CARRIERS[v.kind].name.toLowerCase()}`;
     return holds(v.kind, [...this.at('dock', n), ...s.packages.filter(q => q.job?.to === 'dock' && q.job.n === n), p]) ? null : 'It would not fit';
@@ -650,17 +650,19 @@ export class Sim {
   }
   /** Keep p.risk up to date, and say so once for each contract. What made a box late stays known once it is. */
   foresee() {
-    const s = this.s; for (const p of s.packages) if (s.time <= p.due) { const why = this.risk(p); if (why) p.risk = why; else delete p.risk; } else p.risk ||= 'Time ran out';
+    const s = this.s, late = this.rescuing; if (late && !s.alarm) { s.alarm = { told: false }; this.emit('late', { n: this.overdue.length }); } else if (!late && s.alarm) { const { told } = s.alarm; s.alarm = null; if (told && !this.overdue.length) this.emit('calm'); }
+    for (const p of s.packages) if (s.time <= p.due) { const why = this.risk(p); if (why) p.risk = why; else delete p.risk; } else p.risk ||= 'Time ran out';
     for (const c of s.contracts) { if (c.warned) continue; const list = s.packages.filter(p => p.contract === c.id && p.risk && s.time <= p.due); if (list.length) { c.warned = true; this.emit('risk', { client: c.client, n: list.length, of: c.left, why: list[0].risk }); } }
   }
   /** The desk's reason to send this vehicle now, by the dock's rules, or null. */
   reason(n) {
     if (!this.running || this.cantSend(n)) return null; const r = this.rule(n), why = this.waiting(n);
+    if (this.s.docks[n].urgent && this.drops(n).some(p => this.late(p)) && !this.rest(n).some(p => this.late(p))) return 'late';
     if (this.waiter(n) && !this.s.docks[n].mine && !this.rest(n).length) return 'home'; // your own wants its dock back
     return r.late && this.tight(n) ? 'late' : r.at !== null && Math.floor(this.hour) === r.at ? 'time' : r.full && why === 'full' ? 'full' : r.empty && why ? 'empty' : null;
   }
   /** The desk will send this one by itself, so there's no need to ask. */
-  handled(n, why) { const r = this.rule(n); return (this.running || !this.onShift && this.room('dispatch') > 0 && this.crew('operator', false).length > 0) && (r.empty || r.full && why === 'full'); }
+  handled(n, why) { const r = this.rule(n); return (this.running || !this.onShift && this.room('dispatch') > 0 && this.crew('operator', false).length > 0) && (r.empty || r.full && why === 'full' || this.running && !!this.s.docks[n].urgent); }
   dismiss(n) {
     const v = this.s.docks[n];
     if (!v || v.owned || this.at('dock', n).length || this.s.packages.some(p => p.job?.to === 'dock' && p.job.n === n)) return false;
@@ -903,9 +905,10 @@ export class Sim {
     if (who !== 'you' && !this.works(this.mate(who))) return null;
     const none = r => !this.crew(r).length, out = at && (none('warehouse') || !this.at('down').some(p => p.leg === 2 && !p.job)) ? ['gather', 'load'] : ['load', 'gather']; // a lift can't unload onto a full deck, so with someone else at the racks that comes first
     const jobs = role === 'sorter' ? ['scan', 'load', 'back'] : role === 'warehouse' || role === 'mechanic' ? ['shelve', 'gather', 'load'] : role === 'loader' ? [...out, 'back', 'ready', 'prep'] : at ? ['gather', 'shelve', 'load', 'back', 'scan'] : ['load', 'back', 'gather', 'scan', 'shelve'];
+    const hot = !this.s.alarm?.told ? [] : at ? ['gather', 'load'] : ['load', 'gather']; // management wants the late ones out: everyone's first job, whatever they normally do
     // the 3D layer counts who else is on a floor. Nobody comes down for a box when two are there to take it, and the last one on the ground stays to clear the lift
-    const n = f => this.crewOn(f, who), skip = who === 'you' || !this.crewOn ? [] : at ? n(0) > 1 ? ['load', 'back', 'scan', 'ready'] : [] : role === 'loader' && !n(0) && n(1) ? ['gather'] : [];
-    for (const j of [...jobs, 'tote']) if (!skip.includes(j)) { const p = this[j](who, rush, role !== 'loader'); if (p) return p; } return null;
+    const n = f => this.crewOn(f, who), skip = who === 'you' || !this.crewOn ? [] : at ? n(0) > 1 ? ['load', 'back', 'scan', 'ready'] : [] : (role === 'loader' || hot.length) && !n(0) && n(1) ? ['gather'] : [];
+    for (const [j, r] of [...hot.map(j => [j, true]), ...[...jobs, 'tote'].map(j => [j, rush])]) if (!skip.includes(j)) { const p = this[j](who, r, role !== 'loader'); if (p) return p; } return null;
   }
   /** How many of a machine there are on floor f: 0 is the garage, 1 the racks. */
   rigs(k, f) { return !this.s.equip[k] || f && !this.stage.store ? 0 : this.s[k + f]; }
@@ -959,7 +962,7 @@ export class Sim {
   load(who, rush) {
     const s = this.s, l = this.first(s.packages.filter(p => p.dock !== undefined && s.docks[p.dock] && (p.where === 'down' || p.where === 'bay' || this.direct(p)) && !(this.pad(p.dock) && this.lifting)), rush), p = this.take(l, 'dock', who); if (p) return p;
     // no vehicle for it yet, or not any more: out of the lift and onto the bay. The same for a box that's been taken off the list
-    for (const p of this.first(s.packages.filter(p => p.where === 'down' || p.where === 'dock' && p.off), rush)) for (const n of [p.n, ...s.docks.keys()]) if (this.has(n) && !this.pad(n) && !this.claim(p, 'bay', n, who)) return p;
+    for (const p of this.first(s.packages.filter(p => p.where === 'down' || p.where === 'dock' && p.off)).filter(p => !rush || p.off || this.hurried(p))) for (const n of [p.n, ...s.docks.keys()]) if (this.has(n) && !this.pad(n) && !this.claim(p, 'bay', n, who)) return p;
     return null;
   }
   /** Left on a bay by the last vehicle and not wanted by the one there now, or in the way of a box that is wanted. */
@@ -986,12 +989,38 @@ export class Sim {
   get handyDock() { return this.s.docks.some((v, n) => this.has(n) && !this.pad(n) && (v ? v.state === 'ready' && volume(this.meant(n)) < CARRIERS[v.kind].cap - 2 : !this.home(n))); }
   /** Something you've promised is overdue and not delivered yet. */
   get behind() { return this.s.packages.some(p => p.due < this.s.time); }
-  /** A manager signs what fits, once nothing is late, pays what's due and settles trouble on the road. When you cover the job you only sign. */
+  late(p) { return p.due < this.s.time; }
+  /** Late, and not on its way yet. */
+  get overdue() { return this.s.packages.filter(p => this.late(p) && p.where !== 'trip'); }
+  /** The manager drops everything to get late boxes out, together with the operator at the automation desk. It takes both. */
+  get rescuing() { return this.room('dispatch') > 0 && this.crew('manager').length > 0 && this.crew('operator').length > 0 && this.overdue.length > 0; }
+  /** The vehicle at a dock can leave with a late box: nothing keeps it here. */
+  willing(n) { const v = this.s.docks[n]; return !!v && (!v.owned || this.able(n)) && !this.unfit(n) && !(CARRIERS[v.kind].air && this.s.storm > 0); }
+  /** It's about to leave with late boxes, so nothing else is put aboard. */
+  dashing(n) { return !!this.s.docks[n]?.urgent && this.running && !this.shut && this.meant(n).some(p => this.late(p)); }
+  /** A way out for every late box: a vehicle that's here and has room, else one hired for them, else room made in one that's here. */
+  arrange() {
+    const s = this.s, docks = [...s.docks.keys()], open = () => this.overdue.filter(p => p.where !== 'dock' && p.job?.to !== 'dock' && !(p.dock !== undefined && this.willing(p.dock))).sort((a, b) => a.due - b.due);
+    const there = p => docks.filter(n => this.willing(n) && !s.docks[n].skip.includes(p.id)), put = (n, p) => { const v = s.docks[n], { mine } = v; if (!this.add(n, p)) return false; v.mine = mine; return true; }; // one you took off yourself isn't put back
+    for (const p of open()) there(p).some(n => put(n, p));
+    for (const n of docks.filter(n => this.has(n) && !this.pad(n) && !s.docks[n] && (!this.home(n) || this.lends(n))).sort((a, b) => !!this.home(a) - !!this.home(b))) {
+      const list = open(); if (!list.length) break; for (const p of list) delete p.dock; // from a vehicle that can't take it now
+      const o = { what: 'rush', zones: [...new Set(list.map(p => p.d))], top: null }, a = this.advise(o, n, 'best'); if (a && this.call(a.kind, o, n) >= 0) this.emit('rescue', { n, kind: a.kind });
+    }
+    for (const p of open()) {
+      const spare = n => this.meant(n).filter(q => !this.late(q)), n = there(p).filter(n => fits(s.docks[n].kind, p.size) && holds(s.docks[n].kind, [...this.meant(n).filter(q => this.late(q)), p])).sort((a, b) => volume(spare(a).filter(q => q.where === 'dock')) - volume(spare(b).filter(q => q.where === 'dock')))[0]; if (n === undefined) continue;
+      let out = false; while (this.cantAdd(n, p)) { const q = spare(n).sort((a, b) => (a.where === 'dock') - (b.where === 'dock') || b.due - a.due).find(q => !this.cantRemove(n, q)); if (!q) break; out ||= q.where === 'dock'; this.remove(n, q); } // what isn't aboard yet first, then what can wait longest
+      put(n, p); if (out) this.emit('unload', { n, kind: s.docks[n].kind });
+    }
+    for (const p of this.overdue) if (s.docks[p.dock]) s.docks[p.dock].urgent = true;
+  }
+  /** A manager signs what fits, once nothing is late, pays what's due and settles trouble on the road. Late boxes come before pay and contracts. When you cover the job you only sign. visiting, set by the 3D layer: the manager has got to the automation desk. */
   manage(dt) {
     const s = this.s, own = this.crew('manager')[0], m = own || (this.duty === 'manager' && s.upstairs && s.set.sign && BOSS); if (!m) return;
     if ((s.desk = (s.desk || 0) - dt) > 0) return;
     s.desk = 12 - .7 * level(m);
     if (own && s.event) { this.answer(s.event.fee < Math.max(60, s.cash * .2) ? 'pay' : 'reroute'); this.learn(m.id, .1); return; }
+    if (own && this.rescuing) { if (this.visiting?.() === false) { s.desk = .5; return; } s.desk = 4; if (s.alarm && !s.alarm.told) { s.alarm.told = true; this.emit('told'); this.learn(m.id, .1); } this.arrange(); return; }
     const due = own && s.crew.find(c => c.wage < this.ask(c)); if (due && s.cash > 300) { this.raise(due.id); this.emit('raised', { name: due.name, wage: due.wage }); return; }
     if (!s.set.sign || this.behind || this.at('floor').length > this.stage.slots * .4) return;
     const each = o => o.pay / o.items.length, o = s.offers.filter(o => (!o.shady || s.set.shady) && !this.blocked(o) && (o.svc !== 'rush' || this.handyDock)).sort((a, b) => each(b) - each(a))[0];

@@ -71,6 +71,18 @@ test('a manager signs nothing while a box is late', () => {
   assert.ok(go()); p.due = s.time + 500; assert.ok(!go());
 });
 
+test('late boxes: the manager and the operator find them a vehicle, make room if they have to, and everyone hurries', () => {
+  const fresh = (roles = ['manager', 'operator']) => { const sim = depot({ rooms: ['dispatch', null, 'office'], floors: 1, yard: 2, cash: 5000 }), s = sim.s; at(sim, 10); s.weatherIn = 1e9; s.boss = 'loader'; roles.forEach((r, i) => s.crew.push(hand(900 + i, r))); return { sim, s, late: (over) => box(sim, 'S', 'strip', 1, 1, { due: s.time - 1, ...over }), types: () => sim.log.splice(0).map(e => e.type) }; };
+  const go = sim => { sim.s.desk = 0; sim.manage(.1); };
+  for (const roles of [['manager'], ['operator']]) { const { sim, s, late, types } = fresh(roles); late(); sim.foresee(); go(sim); assert.ok(!s.alarm && !types().includes('late') && s.docks.every(v => !v)); } // it takes both
+  { const { sim, s, late, types } = fresh(), p = late(); let there = false; sim.visiting = () => there; sim.foresee(); assert.deepEqual(types().filter(k => k === 'late'), ['late']); go(sim); assert.ok(s.docks.every(v => !v)); assert.equal(s.alarm.told, false); // still walking over
+    there = true; go(sim); assert.equal(s.alarm.told, true); const v = s.docks[p.dock]; assert.ok(v.urgent); assert.equal(v.order.what, 'rush'); assert.ok(types().includes('rescue')); go(sim); assert.equal(s.docks.filter(Boolean).length, 1); // one is enough
+    const { dock: n } = p, slow = box(sim, 'S', 'strip', 1, 1); run(sim, 6); assert.equal(sim.add(n, slow), true); assert.match(sim.cant(slow, 'dock', n), /late boxes/); const q = sim.chore(1, 'sorter'); assert.equal(q, p); sim.move(p); assert.equal(sim.reason(n), 'late'); assert.ok(sim.handled(n, 'rush')); run(sim, 6); assert.equal(p.where, 'trip'); assert.equal(s.alarm, null); assert.ok(types().includes('calm')); assert.equal(slow.dock, undefined); }
+  { const { sim, s, late, types } = fresh(), full = (n, k) => { s.docks[n] = { id: 70 + n, kind: 'bike', state: 'ready', t: 0, order: ORDER('docks'), skip: [], mine: true }; for (let i = 0; i < k; i++) box(sim, 'S', 'docks', 1, 1, { where: 'dock', n, dock: n, col: i % 2, due: s.time + 5e3 + i }); }; full(0, 4); full(1, 4);
+    const p = late(); sim.foresee(); go(sim); assert.ok(types().includes('unload')); const n = p.dock, off = sim.at('dock', n).filter(q => q.off); assert.equal(off.length, 1); assert.equal(sim.at('dock', 1 - n).filter(q => q.off).length, 0);
+    const a = sim.chore(1, 'sorter'); assert.equal(a, off[0]); assert.equal(a.job.to, 'bay'); sim.move(a); const b = sim.chore(1, 'sorter'); assert.equal(b, p); sim.move(b); assert.equal(sim.reason(n), 'late'); assert.ok(sim.send(n)); }
+});
+
 test('a manager signs illegal contracts only if you allow it', () => {
   const sim = make(1, STAFF), s = sim.s; at(sim, 10); s.packages.length = 0; s.crew.push({ id: 91, name: 'm', role: 'manager', trait: 'steady', skill: 3, mood: 80, wage: 500 }); s.set.sign = true; assert.equal(s.set.shady, false);
   s.offers = [{ id: 99, client: 'x', shady: true, items: [{ size: 'S', d: 'strip', x: 1, y: 1, kg: 5, pay: 60 }], pay: 60, svc: 'same', ttl: 99 }]; const go = () => { s.desk = 0; sim.manage(.1); return s.offers.some(o => o.id === 99); };
