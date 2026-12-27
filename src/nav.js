@@ -6,6 +6,24 @@ export const near2 = (o, x, z) => { const c = Math.cos(o.yaw || 0), s = Math.sin
 /** With a yaw: to bend down there as well, which takes room for the knees on either side. */
 export const standable = (p, solids, r = .27) => !solids.some(o => near2(o, p.x, p.z) < r || p.yaw !== undefined && touches(p.x + Math.sin(p.yaw) * .1, p.z + Math.cos(p.yaw) * .1, .5, .2, p.yaw, o));
 
+/** Someone r wide can walk straight from a to b. */
+export const lineClear = (a, b, solids, r) => { const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / .12); for (let i = 1; i < n; i++) if (!standable({ x: a.x + (b.x - a.x) * i / n, z: a.z + (b.z - a.z) * i / n }, solids, r)) return false; return true; };
+/** Walking along (ux, uz) with d metres to go to the next corner: how fast to step aside (metres a second, to the left if positive) and what's left of the pace, so that people pass each other without stopping. Both give half the room, each to their own right when they meet head on. Whoever is at work, or has a machine or trolley in hand, stays on their line and is walked round. */
+export function dodge(me, people, fixed, ux, uz, d) {
+  let side = 0, pace = 1, near = null, soon = 1.5, gap = 9; const v = Math.max(me.speed, .8);
+  for (const w of people) {
+    const big = w.rig || w.trolley, reach = big ? .75 : 0;
+    const dx = w.pos.x + Math.sin(w.yaw) * reach - me.pos.x, dz = w.pos.z + Math.cos(w.yaw) * reach - me.pos.z, far = Math.hypot(dx, dz), ahead = dx * ux + dz * uz, need = big ? .95 : w.box || me.box ? .7 : .62; if (far > 3.6 || ahead < -.05 || ahead > d + need) continue;
+    const rx = ux * v - w.vel.x, rz = uz * v - w.vel.z, t = Math.max(0, (dx * rx + dz * rz) / (rx * rx + rz * rz || 1)); if (t > 1.5) continue; // when they'd be closest, and how far apart then
+    const mx = dx - rx * t, mz = dz - rz * t, miss = Math.hypot(mx, mz); if (miss >= need) continue;
+    const left = mx * uz - mz * ux, hard = (need - miss) / Math.max(t, .3); /* the other's own step aside is in vel, so between them they make up just what's missing */ side += (left > .06 ? -1 : left < -.06 ? 1 : -1) * hard;
+    if (t < soon) { soon = t; near = w; gap = miss; } const same = (w.vel.x * ux + w.vel.z * uz) / (w.speed || 1); if (same > .7 && w.speed > .05 && (ahead > .04 || me.rank > w.rank)) pace = Math.min(pace, Math.max(.1, Math.min(1, (far - .3) / .45))); // behind someone going the same way
+    if (w.speed > .05 && !big && me.rank > w.rank && Math.abs(same) < .7) pace = Math.min(pace, .6); // crossing: the later arrival lets the other go first
+  }
+  if (!near) return null; side = Math.max(-1.1, Math.min(1.1, side)); const solids = fixed(), open = s => [[.05, .12], [.35, .2]].every(([f, k]) => standable({ x: me.pos.x + uz * s * k + ux * Math.min(f, d), z: me.pos.z - ux * s * k + uz * Math.min(f, d) }, solids, me.box ? .27 : .24));
+  if (!open(Math.sign(side))) { if (open(-Math.sign(side))) side = -side; else { side = 0; if (soon < .7 && gap < .4 && !(me.push > 0) && (near.speed < .05 || near.rig || near.trolley || near.rank < me.rank)) pace = 0; } } // no room on either side: one of the two waits
+  return { side, pace };
+}
 /** solids: [{ x, z, hx, hz, yaw }]. Returns waypoints after `from`, ending exactly at `to`, or null. */
 export function findPath(from, to, solids, r) {
   const hit = (x, z, m = r) => solids.some(o => near2(o, x, z) < m);

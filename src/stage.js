@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { Worker, STROLL } from './worker.js';
 import { Body, SIDES, handTurn, wristFor, rot, gait, step, hips, armSwing } from './body.js';
-import { standable, rigHits, planRig } from './nav.js';
+import { standable, rigHits, planRig, dodge, lineClear } from './nav.js';
 import { settle } from './landing.js';
 import { createFx } from './fx.js';
 import { createStreet } from './street.js';
@@ -73,9 +73,13 @@ export function createStage(gfx, sim, sound) {
       if (me.push > 0) return false; // waited long enough
       const free = me.pos.y > TOP - .3 || me.pos.z > 8.4 || me.trip, ax = Math.sin(Math.atan2(me.vel.x, me.vel.z)), az = Math.cos(Math.atan2(me.vel.x, me.vel.z));
       if (carts.rolling(me, ax, az)) return true;
-      for (const w of workers.values()) { if (w === me || w.still || w.home || Math.abs(w.pos.y - me.pos.y) > .5) continue; const dx = w.pos.x - me.pos.x, dz = w.pos.z - me.pos.z, along = free && w.speed > .05 && w.vel.x * ax + w.vel.z * az > 0, ahead = dx * ax + dz * az; if (along ? ahead < 0 || ahead < .02 && w.rank > me.rank : w.rank > me.rank) continue; const big = w.rig || me.rig || w.trolley || me.trolley, both = w.box && me.box; if (Math.hypot(dx, dz) < (big ? 1.7 : both ? 1.25 : .85) && ahead >= 0 && Math.abs(dx * az - dz * ax) < (big ? .85 : both ? .75 : me.pos.y > TOP - .3 && me.pos.z > .5 ? .38 : .56)) return true; } // a lifter needs more room
+      for (const w of workers.values()) { if (w === me || w.still || w.home || Math.abs(w.pos.y - me.pos.y) > .5) continue; const dx = w.pos.x - me.pos.x, dz = w.pos.z - me.pos.z, along = free && w.speed > .05 && w.vel.x * ax + w.vel.z * az > 0, ahead = dx * ax + dz * az; if (along ? ahead < 0 || ahead < .02 && w.rank > me.rank : w.rank > me.rank) continue; const big = w.rig || me.rig || w.trolley || me.trolley; if ((me.rig || me.trolley) && !w.rig && !w.trolley && w.speed > .05 && Math.hypot(dx, dz) > .95) continue; /* they walk round it */ const both = w.box && me.box; if (Math.hypot(dx, dz) < (big ? 1.7 : both ? 1.25 : .85) && ahead >= 0 && Math.abs(dx * az - dz * ax) < (big ? .85 : both ? .75 : me.pos.y > TOP - .3 && me.pos.z > .5 ? .38 : .56)) return true; } // a lifter needs more room
       return false;
     },
+    /** How to step aside for the others on the way along (ux, uz) with d metres to the next corner, or null. */
+    dodge(me, ux, uz, d) { return dodge(me, [...workers.values()].filter(w => w !== me && !w.home && !(w.trip && me.trip) && Math.abs(w.pos.y - me.pos.y) < .5), () => this.solids(me), ux, uz, d); },
+    /** Nothing fixed between someone and a point. */
+    open(me, to) { return !!lineClear(me.pos, to, this.solids(me), .25); },
     clear({ to, n }, b, me) { // two can work side by side when each keeps to its own column, and only once the last box has rolled on
       if (GOODS[to]) { // at a belt everyone keeps a row clear of the next one. Freight comes on at the end, one at a time, and nothing is put down in its way
         const big = !!SIZES[b.size].need, at = this.spot({ to, n }, b), place = sim.find(b.id)?.job?.spot, here = o => o !== b && o.where === to && !o.by && Math.abs(o.pos.y - at.y) < .5, [w, d] = big ? [b.dims[0], b.dims[2]] : [b.dims[2], b.dims[0]], row = i => Math.floor(i / 2);

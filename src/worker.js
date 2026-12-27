@@ -68,24 +68,25 @@ export class Worker {
         if (!path) { path = findPath(this.pos, to, this.world.solids(this), .29); tight = !!path; } // squeezing through: short steps
         if (!path) { if ((stuck += yield) > 3) path = findPath(this.pos, to, this.world.solids(this).filter(o => !o.moves && !o.cart), .29) || [to]; } // shut in by people or trolleys: past those, never through a rack or belt
       }
-      if (!(yield* this.follow(path, face, tight ? 1.4 : STROLL, tries < 6 && !stuck))) return;
+      if (!(yield* this.follow(path, face, tight ? 1.4 : STROLL, tries < 6 && !stuck, !!this.world.dodge && !this.trolley && !this.rig && !stuck))) return;
     }
   }
-  /** Walk through a list of points, slowing for sharp corners. wary: stop and return true when a trolley has come to stand in the way. */
-  *follow(path, face = null, pace = STROLL, wary = false) {
-    const top = pace * this.walkRate * (this.rig?.load ? .72 : this.box ? .86 : 1);
+  /** Walk through a list of points, slowing for sharp corners. wary: stop and return true when a trolley has come to stand in the way. nimble: step aside for people, and return true when that led somewhere the path can't be picked up from. */
+  *follow(path, face = null, pace = STROLL, wary = false, nimble = false) {
+    const top = pace * this.walkRate * (this.rig?.load ? .72 : this.box ? .86 : 1); let sway = 0, off = false; // sway: how fast they're stepping aside. off: they've left the line
     for (let i = 0; i < path.length; i++) {
       const p = path[i], last = i === path.length - 1, from = i ? path[i - 1] : this.pos.clone(), next = path[i + 1], rest = path.slice(i + 1).reduce((n, q, k) => n + Math.hypot(q.x - path[i + k].x, q.z - path[i + k].z), 0); // slows down over the last metre, however many corners are in it
       const sharp = next && Math.abs(wrap(Math.atan2(next.x - p.x, next.z - p.z) - Math.atan2(p.x - from.x, p.z - from.z))) > .5; // slow for corners, or the leading foot clips them
       for (;;) {
         const dt = yield, dx = p.x - this.pos.x, dz = p.z - this.pos.z, d = Math.hypot(dx, dz);
-        if (d < (last ? .006 : .06)) break;
+        if (d < (last ? .006 : .06) || off && !last && d < .45 && this.world.open(this, next)) break;
+        const way = nimble && d > .08 ? this.world.dodge(this, dx / d, dz / d, d) : null; sway = damp(sway, way ? way.side * Math.min(1, d / .5) : 0, way ? 9 : 6, dt); if (Math.abs(sway) > .04) off = true; else if (off && !way) { off = false; if (!this.world.open(this, p)) return true; }
         if (wary && d > .3 && this.world.barred?.(this, dx / d, dz / d, Math.min(d, .5))) { this.speed = 0; this.vel.set(0, 0, 0); return true; }
-        const goal = this.world.yields(this) ? 0 : Math.min(top, .10 + (d + rest) * 2.6, sharp ? .5 + d * 2.6 : top);
+        const goal = (nimble ? way?.pace ?? 1 : this.world.yields(this) ? 0 : 1) * Math.min(top, .10 + (d + rest) * 2.6, sharp ? .5 + d * 2.6 : top);
         this.speed = damp(this.speed, goal, goal < this.speed ? 22 : 7, dt);
         const go = Math.min(d, this.speed * dt), want = face === null ? Math.atan2(dx, dz) : face;
-        this.vel.set(dx / d, 0, dz / d).multiplyScalar(this.speed);
-        this.pos.x += dx / d * go; this.pos.z += dz / d * go;
+        this.vel.set(dx / d, 0, dz / d).multiplyScalar(this.speed); this.vel.x += dz / d * sway; this.vel.z -= dx / d * sway;
+        this.pos.x += dx / d * go + dz / d * sway * dt; this.pos.z += dz / d * go - dx / d * sway * dt;
         const near = last && d < .25 && face === null; // don't spin on the spot over the last few centimetres
         if (!near) this.yaw += wrap(want - this.yaw) * (1 - Math.exp(-(this.rig ? 5 : 11) * dt));
       }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCity } from './city.js';
-import { Sim, newSave, autoplay, SIZES, STAGES, SHIFT, AWARDS, JOBS, DAY, level, RACKS, CELLS, HOUR, CARRIERS, DISTRICTS, holds, volume, area, HIRE, TODAY } from './sim.js';
+import { Sim, newSave, autoplay, SIZES, STAGES, SHIFT, AWARDS, JOBS, DAY, level, RACKS, CELLS, HOUR, CARRIERS, DISTRICTS, holds, volume, area, HIRE, TODAY, NEAR } from './sim.js';
 import { pack, BEDS } from './layout.js';
 
 import { seeded } from './testing.js';
@@ -247,6 +247,12 @@ test('a dock can send at a set hour, or before a box would be late', () => {
   s.docks[0] = { id: 77, kind: 'bike', state: 'ready', t: 0, order: ORDER(), skip: [], mine: true }; assert.equal(sim.reason(0), null); sim.rule(0).at = Math.floor(sim.hour); assert.equal(sim.reason(0), 'time'); sim.rule(0).at = null;
   sim.rule(0).late = true; assert.equal(sim.reason(0), null); while (!sim.reason(0)) s.time += 1; const left = p.due - s.time - sim.route('bike', [p]).stops[0]; assert.equal(sim.reason(0), 'late'); assert.ok(left > 30 && left < 40, `${left}`);
 });
+test('any one of the reasons to send is enough, and when it is time nobody sets out with another box', () => {
+  const at = over => { const sim = make(1, { ...STAFF, cash: 5000 }), s = sim.s; sim.accept = () => false; s.packages.length = 0; s.crew.push(hand(900, 'operator')); Object.assign(sim.rule(0), { full: false, late: false, empty: false, ...over }); s.docks[0] = { id: 77, kind: 'bike', state: 'ready', t: 0, order: { ...ORDER(), top: 'full' }, skip: [], mine: true }; box(sim, 'S', 'strip', 1.5, .6, { where: 'dock', dock: 0, n: 0, due: over.due ?? s.time + 9e4 }); return sim; };
+  assert.equal(at({ empty: true }).reason(0), 'empty'); assert.equal(at({ full: true, late: true }).reason(0), null); assert.equal(at({ full: true, late: true, due: EIGHT + 60 }).reason(0), 'late'); // told to fill up, or already too late: it goes all the same
+  const sim = at({ full: true }), s = sim.s; sim.rule(0).at = Math.floor(sim.hour); const [a, b] = [1, 2].map(() => box(sim, 'S', 'strip', 1, 1, { dock: 0, where: 'bay', n: 0, spot: 0, due: s.time + 9e4 })); b.spot = 1;
+  assert.equal(sim.claim(a, 'dock', 0), null); assert.equal(sim.reason(0), null); s.look = 0; s.think = 99; sim.tick(.25); assert.match(sim.cant(b, 'dock', 0), /About to leave/); sim.move(a); assert.equal(sim.reason(0), 'time');
+});
 test('the standing order goes to every vehicle at that dock, but leaves yours alone', () => {
   const sim = make(1, { ...STAFF, cash: 5000 }), s = sim.s; s.packages.length = 0; s.crew.push(hand(900, 'operator')); Object.assign(sim.rule(0), { on: true, what: 'same', zones: ['strip'], top: 'zone' }); Object.assign(sim.rule(1), { on: true });
   sim.call('bike', null, 0); run(sim, 12); assert.deepEqual(s.docks[0].order, { what: 'same', zones: ['strip'], top: 'zone' });
@@ -391,8 +397,19 @@ test('load until full: any box that comes in goes along, and it does not ask to 
     assert.equal(sim.at('dock', n).length, top ? CARRIERS.bike.cap : 1); assert.equal(sim.waiting(n), top ? 'full' : 'rush');
   }
   const sim = make(1, { ...STAFF, cash: 5000 }), s = sim.s; sim.accept = () => false; s.packages.length = 0; s.boss = 'loader'; s.crew.push(hand(900, 'operator')); // the desk does it too
-  Object.assign(sim.rule(1), { on: true, call: 'bike', zones: ['strip'], top: 'full', empty: true }); box(sim, 'S', 'strip', 1, 1, { due: s.time + 4 * HOUR }); work(sim, 30); assert.equal(sim.at('dock', 1).length, 1); assert.equal(s.trips.length, 0);
+  Object.assign(sim.rule(1), { on: true, call: 'bike', zones: ['strip'], empty: true }); sim.choose(1, { what: 'all', zones: ['strip'], top: 'full' }); assert.equal(sim.rule(1).empty, false); box(sim, 'S', 'strip', 1, 1, { due: s.time + 4 * HOUR }); work(sim, 30); assert.equal(sim.at('dock', 1).length, 1); assert.equal(s.trips.length, 0);
   for (let i = 0; i < 3; i++) box(sim, 'S', 'stacks', 1, 1, { due: s.time + 6 * HOUR }); work(sim, 30); assert.equal(s.trips.length, 1); assert.equal(sim.at('trip').length, 4);
+});
+test('a contract goes on one vehicle: what fits, boxes nobody is meant to take first, and only its own', () => {
+  const sim = depot(), s = sim.s, add = (size, contract) => box(sim, size, 'strip', 1, 1, { contract, due: s.time + 9e4 }), l = ['M', 'M', 'M', 'M'].map(z => add(z, 7)), other = add('S', 8); s.contracts.push({ id: 7, client: 'x', svc: 'std', got: 0, left: 4, clean: true, due: s.time + 9e4, secs: 9e4 });
+  const van = sim.call('van', null); assert.ok(van >= 0); sim.add(van, l[0]); assert.deepEqual(sim.picks(7, 'van', van), l.slice(1)); const fresh = sim.picks(7, 'bike'); assert.equal(fresh[0], l[1]); assert.ok(sim.fare('bike', fresh).cost > 0);
+  assert.ok(volume(fresh) <= CARRIERS.bike.cap); const n = sim.call('bike', null); sim.picks(7, 'bike', n).forEach(p => assert.ok(sim.add(n, p))); assert.equal(sim.meant(n).length, fresh.length); assert.equal(other.dock, undefined);
+  run(sim, 6); l[0].job = null; for (let p; (p = sim.load('you'));) sim.move(p); assert.ok(sim.at('dock', n).every(p => p.contract === 7)); assert.ok(!sim.picks(7, 'van', van).some(p => p.where === 'dock')); assert.ok(sim.send(n)); assert.ok(!sim.picks(7, 'van', van).some(p => p.where === 'trip'));
+});
+test('a box that is nearly due and on no vehicle list becomes a priority box, and a vehicle waiting for those takes it', () => {
+  const sim = depot(), s = sim.s, n = sim.call('van', { what: 'rush', zones: ['strip'] }), m = sim.call('van', null), add = due => box(sim, 'S', 'strip', 1, 1, { svc: 'std', due: s.time + due, where: 'store', n: 0 }), soon = add(NEAR + 5), later = add(NEAR + 900), listed = add(NEAR + 5); sim.add(m, listed);
+  run(sim, 3); assert.ok(!sim.hurried(soon)); assert.equal(soon.dock, undefined); run(sim, 5); assert.ok(sim.hurried(soon)); assert.equal(soon.dock, n); assert.ok(!sim.hurried(later)); assert.equal(later.dock, undefined); assert.ok(!sim.hurried(listed)); assert.equal(listed.dock, m);
+  sim.remove(m, listed); run(sim, 2.5); assert.equal(listed.dock, n); // taken off a list it counts too
 });
 test('sorters scan every box: to the bay of the dock that wants it, to the same-day area if it is due today, else up', () => {
   const sim = depot(), s = sim.s, n = sim.call('van', ORDER('strip')), a = box(sim, 'S', 'strip', 1, 1, { due: s.time + 9e5 }), b = box(sim, 'M', 'docks', 1, 1, { due: sim.today + 1 }), c = box(sim, 'S', 'docks', 1, 1, { due: s.time + 9e5 }); run(sim, 1.5); s.crew.push(hand(1, 'sorter'));

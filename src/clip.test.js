@@ -6,7 +6,7 @@ import { Vector3, Group } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { Worker } from './worker.js';
-import { standable } from './nav.js';
+import { standable, dodge, lineClear } from './nav.js';
 import { pusher } from './trolley.js';
 import { SIZES, CELLS, RACKS } from './sim.js';
 import { litter } from './testing.js';
@@ -39,7 +39,7 @@ function stage(floor = 0, owned = 1) { // owned: how many lifters of each kind
 }
 const put = (w, size, x, z, yaw = 0, y = 0, where = 'floor', n = 0) => { const b = { where, n, size, dims: SIZES[size].dims, pos: new Vector3(x, y, z), yaw }; w.boxes.push(b); return b; };
 
-const v = new Vector3();
+const v = new Vector3(), SPOT = { x: 4.5, z: 7 }; // open floor
 function depth(me, boxes) { // deepest vertex inside a box, and which mesh it belongs to
   let worst = { d: 0 };
   me.model.updateMatrixWorld(true);
@@ -154,5 +154,14 @@ test('the night shift rides an empty trolley on its bed and back off it, and two
     me.greet(other, () => { gap = -1; }); other.greet(me);
     for (let t = 0; me.aside && t < 5; t += 1 / 60) { me.update(1 / 60); other.update(1 / 60); bend = Math.max(bend, me.body.bend, other.body.bend); if (gap === -1) gap = palm(me).distanceTo(palm(other)); }
     assert.ok(gap < .12 && bend < .02, `${far} m: wrists ${gap} apart, bent ${bend}`); assert.ok(!me.aside && !other.aside && me.grip === 0 && Math.abs(other.yaw - yaw) < 1e-6);
+  }
+});
+test('two people who meet both step aside and walk on without touching or stopping', () => {
+  for (const [name, from, to] of [['head on', [-2, 0], [2, 0]], ['a little off', [-2, .15], [2, .15]], ['crossing', [0, -2], [0, 2]]]) {
+    const { world, me } = stage(), other = stage().me, both = [me, other], at = ([x, z]) => ({ x: SPOT.x + x, z: SPOT.z + z }), aside = [0, 0]; other.world = world; me.rank = 0; other.rank = 1;
+    world.dodge = (w, ux, uz, d) => dodge(w, both.filter(o => o !== w), () => world.solids(w), ux, uz, d); world.open = (w, p) => lineClear(w.pos, p, world.solids(w), .25);
+    Object.assign(me.pos, at([2, 0])); Object.assign(other.pos, at(from)); me.start(me.walk(at([-2, 0]))); other.start(other.walk(at(to))); let gap = 9, still = 0, t = 0;
+    for (; both.some(w => w.busy) && t < 20; t += 1 / 60) { both.forEach((w, i) => { w.update(1 / 60); aside[i] = Math.max(aside[i], Math.abs(i && name === 'crossing' ? w.pos.x - SPOT.x : w.pos.z - SPOT.z - (i ? from[1] : 0))); if (t > .3 && t < 1.6 && w.speed < .05) still += 1 / 60; }); gap = Math.min(gap, Math.hypot(me.pos.x - other.pos.x, me.pos.z - other.pos.z)); }
+    assert.ok(t < 20 && gap > .45, `${name}: came within ${gap} m`); assert.equal(still, 0, `${name}: stood still`); if (name !== 'crossing') assert.ok(Math.min(...aside) > .1, `${name}: stepped aside ${aside}`);
   }
 });
