@@ -3,7 +3,7 @@ import { Vector3, Quaternion, MathUtils } from 'three';
 import { Body, SIDES, rot, handTurn, wristFor, gait, step, hips, armSwing } from './body.js';
 import { findPath, planRig, rigClear, rigHits, RIG } from './nav.js';
 import { SIZES } from './sim.js';
-import { quay, CART, GOODS, liftYaw } from './layout.js';
+import { quay, CART, liftYaw } from './layout.js';
 import { pusher, PUSHED } from './trolley.js';
 
 const V = (x, y, z) => new Vector3(x, y, z), { damp, clamp, lerp } = MathUtils;
@@ -41,7 +41,7 @@ export class Worker {
     this.want = { l: null, r: null };
     this.stack = null;                     // { box, on }: a second box standing on the one they carry, or are about to
     this.calm = 0; this.play = 0; this.act = HABITS[0]; this.left = 0; this.pause = 2 + Math.random() * 6; // idling: how relaxed they stand, how far they are into a habit, which one, seconds left of it, and until the next
-    this.late = false; this.surf = 0; this.aside = null; // late: on the night shift. surf: 0 behind their trolley, 1 standing on it. aside: something short that whatever they're doing waits for
+    this.late = false; this.surf = 0; this.aside = this.aim = null; // late: on the night shift. surf: 0 behind their trolley, 1 standing on it. aside: something short that whatever they're doing waits for
     this.spread = .115; this.gazeAt = null;
     this.feet = {};
     for (const [k, s] of SIDES) this.feet[k] = { p: this.out(V(s * .115, .085, 0)), yaw: this.yaw + s * .12, y: 0, pitch: 0, t: 1, from: V(), fromYaw: 0 };
@@ -104,12 +104,14 @@ export class Worker {
       this.want[k] = { p: wristFor(at, f, n, gap + .012 * high), q: handTurn(k, f, n), curl: .06, out: .55 };
     }
   }
+  /** Feet either side of the box and done turning, or a knee swings into something on the way down. */
+  *apart(T) { yield* this.wait(.16 * T); for (let t = 0, still = 0; still < 2 && t < .6;) { t += yield; still = SIDES.some(([s]) => this.feet[s].t < 1) ? 0 : still + 1; } }
   /** How quick their hands are. With a trolley beside them it's all at waist height. */
   get pace() { return this.handRate * (this.cart ? 1.25 : 1); }
   *pickUp(box, from, out = 0, taken) { // from: where its centre is, body space. out: it stands on a shelf, so lift it just clear and step back this far before bringing it in
     const d = box.dims, clear = .20, T = 1 / this.pace;
     this.gazeAt = from.clone(); this.spread = Math.max(.17, d[0] / 2 - .02); this.body.kneeWant = clamp(d[0] * 1.25, .4, .8);
-    if (from.y < .4) yield* this.wait(.16 * T);
+    if (from.y < .4) yield* this.apart(T);
     yield* this.wait(.42 * T, t => { this.palms(from, d, .05 - .02 * t, clear, .05 * (1 - t)); this.grip = ease(t); });
     yield* this.wait(.24 * T, t => this.palms(from, d, .03, clear * (1 - ease(t))));
     yield* this.wait(.10 * T, t => this.palms(from, d, .03 * (1 - t)));
@@ -123,7 +125,7 @@ export class Worker {
   *putDown(to, inn = 0, laid) { // to: body space centre. inn: how far to step up to a shelf, with the box already at its height
     const box = this.box, d = box.dims, T = 1 / this.pace, a = this.boxAt.clone(), over = V(0, Math.max(to.y + .07, Math.min(a.y, to.y + .16)), to.z), clear = .20;
     const low = to.y < .7; this.gazeAt = to.clone(); this.spread = low ? Math.max(.17, d[0] / 2 - .02) : .16; this.body.kneeWant = low ? clamp(d[0] * 1.25, .4, .8) : .15; // knees either side of it
-    if (to.y < .4 && !inn) yield* this.wait(.16 * T); // feet apart before it comes down between them
+    if (low || to.y > 1.7) yield* this.apart(T); // before it comes down between them, or they stretch
     if (inn) { over.y = to.y + (low ? .36 : .045); // over the knees while stepping in to the bottom shelf
       yield* this.wait((.34 + .3 * Math.abs(over.y - a.y)) * T, t => { const e = ease(t); this.boxAt.set(0, lerp(a.y, over.y, ease(clamp(e * 1.25, 0, 1))), lerp(a.z, over.z, ease(clamp(e * 1.6 - .6, 0, 1)))); this.palms(this.boxAt, d); }); const a_ = this.yaw; yield* this.straight({ x: this.pos.x + Math.sin(a_) * inn, z: this.pos.z + Math.cos(a_) * inn }, a_, 1.0); }
     else yield* this.wait(.40 * T, t => { const e = ease(t); this.boxAt.set(0, lerp(a.y, over.y, ease(clamp(e * 1.6 - .6, 0, 1))), lerp(a.z, over.z, ease(clamp(e * 1.25, 0, 1)))); this.palms(this.boxAt, d); });
@@ -226,20 +228,26 @@ export class Worker {
       for (let t = 0, k = 0; t < 1.3;) { const dt = yield; t += dt; if ((k -= dt) < 0) { k = .07; puff(this.out(V(0, 1.55, .17))); } }
     }
   }
-  /** Stand about until stop() says so. */
-  *linger(stop) { this.still = true; while (!stop()) yield; this.still = false; }
 
   // ------------------------------------------------------------ whole jobs
-  /** Where to stand for a box that's lifted by hand, and which way to face. On a bay or rack that's always the front and at a belt the side it's on, else whichever side is easier to get to. */
+  /** Where to stand for a box that's lifted by hand, and which way to face. On a bay or rack that's always the front and at a belt its open side, else whichever side is easier to get to. */
   reach(box, extra = 0) {
     const w = this.world, off = REACH + box.dims[2] / 2 + extra, c = box.pos, loose = box.where === 'floor' && !box.by; let best = null;
     for (const yaw of loose ? [box.yaw, box.yaw + Math.PI] : [w.side(box.where, box.n, c, box.size)]) { const at = { x: c.x - Math.sin(yaw) * off, z: c.z - Math.cos(yaw) * off }, len = Math.hypot(at.x - this.pos.x, at.z - this.pos.z) + (loose && !w.standable({ ...at, yaw }, box, this) ? 50 : 0); if (!best || len < best.len) best = { at, yaw, len }; }
     return best;
   }
+  /** The scanner, held out at a box in the right hand. In front of it: how far that is, height: how high its middle. */
+  aimAt({ far, height }) { const p = V(-.16, 1.2, .3), f = V(0, height, far).sub(p).normalize(), n = V(1, 0, 0); return { p: wristFor(p, f, n), q: handTurn('r', f, n), curl: .5, out: .4 }; }
+  /** Scan a box that's still to be sorted, from where they stand. With a lifter the other hand stays on it. */
+  *scan(box) {
+    const w = this.world; if (box.where !== 'floor' || !w.scanner) return; const c = box.pos, at = this.in(c.clone()); this.aim = { far: Math.max(.35, at.z), height: c.y - this.base + box.dims[1] / 2, k: 0 };
+    const go = (T, a, b) => this.wait(T / this.pace, t => { this.aim.k = lerp(a, b, ease(t)); if (!this.rig) { this.want.l = null; this.want.r = this.aimAt(this.aim); this.grip = this.aim.k; } });
+    this.gazeAt = V(0, this.aim.height, this.aim.far); yield* go(.3, 0, 1); const done = w.scanner(this, box); yield* this.wait(.55, done); done(); yield* go(.25, 1, 0); this.gazeAt = null; this.aim = null;
+  }
   /** from: where it stands, if it's on top of another box. */
   *fetch(box, from = box) {
     const low = from.where === 'up' || from.where === 'down' ? .05 : 0, { at, yaw } = this.reach(from, low), rack = from.where === 'store', loose = from.where === 'floor'; // room for the knees
-    yield* this.go(at, yaw);
+    yield* this.go(at, yaw); yield* this.scan(box);
     yield* this.pickUp(box, V(0, box.pos.y - this.base + box.dims[1] / 2, REACH + low + box.dims[2] / 2), rack ? .42 : 0);
     if (!loose && !rack && !this.cart) yield* this.back(.25);
   }
@@ -290,18 +298,18 @@ export class Worker {
   }
   /** Move several light boxes with a trolley, which they push there and load and unload by hand. jobs: [{ box, dest }], all the same way. */
   *haul(jobs, cart) {
-    const w = this.world, { where } = jobs[0].box, { to, n } = jobs[0].dest, lift = where === 'up' || where === 'down', side = (way, p) => p.z > GOODS[way].z, turn = lift && side(where, jobs[0].box.pos), here = lift ? [...jobs].sort((a, b) => (side(where, a.box.pos) !== turn) - (side(where, b.box.pos) !== turn)) : [...jobs].reverse(); // what's laid on last comes off first, and a deck is filled from the back
+    const w = this.world, { where } = jobs[0].box, { to, n } = jobs[0].dest, lift = where === 'up' || where === 'down', here = lift || to === 'up' ? jobs : [...jobs].reverse(); // what's laid on last comes off first, and a deck or bay is filled from the back
     if (this.rig) yield* this.park(); this.cart = cart; if (w.level(this.pos) !== cart.floor) yield* w.travel(this, cart.floor); // only theirs from here on: parking puts away a trolley too
     if (lift) { while (w.taken(this, where)) yield; this.airing = where; }
     for (const [k, { box }] of here.entries()) {
-      this.target = box; if (!lift) yield* this.shove(cart, cart.near(here.slice(k).map(j => j.box), this)); else { if (!k || side(where, box.pos) !== side(where, here[k - 1].box.pos)) yield* this.shove(cart, cart.along(where, here.slice(k).map(j => j.box.pos).filter(p => side(where, p) === side(where, box.pos)))); for (let t = 0; t < 8 && !w.ready(box);) t += yield; } // one side of the belt, then the other. It rolls up once the one before it is off
+      this.target = box; if (!lift) yield* this.shove(cart, cart.near(here.slice(k).map(j => j.box), this)); else { if (!k) yield* this.shove(cart, cart.along(where, here.map(j => j.box.pos))); yield* this.rolled(box); }
       yield* this.fetch(box); yield* this.putDown(yield* this.atCart(cart, k, box), 0, () => cart.items.push(box));
     }
-    this.airing = null; const left = [...here].reverse(), there = w.floorOf(jobs[0].dest), rack = to === 'store'; let last; if (there !== cart.floor) yield* w.ferry(this, cart, there);
-    if (!rack) { yield* this.room(left.map(j => j.box), to === 'down' && 'cart'); while (w.taken(this, to, n)) yield; this.placing = { to, n, cart }; if (to === 'dock') yield* this.shove(cart, quay(to, n)); else this.airing = to; }
+    this.airing = null; const left = [...here].reverse(), there = w.floorOf(jobs[0].dest), rack = to === 'store' || to === 'bay'; if (there !== cart.floor) yield* w.ferry(this, cart, there);
+    if (!rack) { yield* this.room(left.map(j => j.box), to === 'down' && 'cart'); while (w.taken(this, to, n)) yield; this.placing = { to, n, cart }; if (to === 'dock') yield* this.shove(cart, quay(to, n)); else this.airing = to; } else if (to === 'bay') this.placing = { to, n };
     for (const [i, { box, dest }] of left.entries()) {
-      this.target = box; if (rack) yield* this.shove(cart, cart.near(left.slice(i).map(j => ({ ...j.box, pos: w.spot(j.dest, j.box), where: 'store', n: j.dest.n, by: null })), this));
-      else if (to !== 'dock') { const spots = left.slice(i).map(j => w.spot(j.dest, j.box)), here = side(to, spots[0]); if (!i || here !== last) yield* this.shove(cart, cart.along(to, spots.filter(p => side(to, p) === here))); last = here; }
+      this.target = box; if (rack) yield* this.shove(cart, cart.near(left.slice(i).map(j => ({ ...j.box, pos: w.spot(j.dest, j.box), where: to, n: j.dest.n, by: null })), this));
+      else if (to !== 'dock' && !i) yield* this.shove(cart, cart.along(to, left.map(j => w.spot(j.dest, j.box))));
       yield* this.pickUp(box, yield* this.atCart(cart, left.length - 1 - i, box, w.spot(dest, box)), 0, () => cart.items.pop());
       for (let t = 0; t < 8 && !w.clear(dest, box, this);) t += yield; yield* this.place(box, dest);
     }
@@ -310,12 +318,12 @@ export class Worker {
   } // they keep it for as long as there's more to move with it
   /** Fetch a box and put it where the rules said. Returns when the box is down. top: { box, dest } of a second small one, carried on top of it. */
   *carry(box, dest, top) {
-    if (this.cart) yield* this.stow(); const w = this.world, need = SIZES[box.size].need, d = box.dims, loose = box.where === 'floor', rack = box.where === 'store', floor = w.level(box.pos), bay = need && w.rigs[floor][need];
+    if (this.cart) yield* this.stow(); const w = this.world, need = SIZES[box.size].need, d = box.dims, loose = box.where === 'floor', rack = box.where === 'store', floor = w.level(box.pos), bay = need && w.rigs[floor][need], belt = to => to === 'up' || to === 'down';
     if (this.rig && this.rig.bay !== bay) yield* this.park(); // the gear stays on its own floor
     if (w.level(this.pos) !== floor) yield* w.travel(this, floor);
     if (!need) {
-      if (top) { this.target = top.box; yield* this.fetch(top.box); this.target = box; for (let t = 0; t < 8 && w.ready && ['up', 'down'].includes(box.where) && !w.ready(box);) t += yield; yield* this.pile(box); }
-      yield* this.fetch(box); yield* this.room(top ? [box, top.box] : [box], dest.to); const f = w.floorOf?.(dest) ?? floor; if (f < 3 && f !== floor) yield* w.travel(this, f); yield* this.turnFor(dest, box); const roof = w.aloft?.(dest); if (roof) yield* w.rise(this, dest.n);
+      if (top) { this.target = top.box; yield* this.rolled(top.box); yield* this.fetch(top.box); this.target = box; yield* this.rolled(box); yield* this.pile(box); }
+      yield* this.rolled(box); yield* this.fetch(box); yield* this.room(top ? [box, top.box] : [box], dest.to); const f = w.floorOf?.(dest) ?? floor; if (f < 3 && f !== floor) yield* w.travel(this, f); yield* this.turnFor(dest, box); const roof = w.aloft?.(dest); if (roof) yield* w.rise(this, dest.n);
       yield* this.place(box, dest, roof, top && (() => {})); // still theirs until the one on top is off
       if (top) { yield* this.fetch(top.box, { ...top.box, where: dest.to, n: dest.n }); w.drop(box, this); this.target = top.box; yield* this.turnFor(top.dest, top.box); yield* this.place(top.box, top.dest); }
       this.placing = null; if (roof) yield* w.descend(this, dest.n); return;
@@ -334,22 +342,24 @@ export class Worker {
     // come in from behind the stand point with the clamp already facing the load
     const away = m => ({ ...this.behind({ ...best.at, yaw: best.yaw }, m), yaw: best.yaw }), y0 = c.y - this.base;
     yield* this.raise(1.0);
-    yield* this.drive(away(.12)); yield* this.straight(best.at, best.yaw);
+    yield* this.drive(away(.12)); yield* this.scan(box); yield* this.straight(best.at, best.yaw);
     yield* this.raise(y0);
     yield* this.room([box]); // a heavy one isn't picked up until it has a place: with one in the clamp there's nowhere to wait. Not asked for any sooner, or the lift stands empty meanwhile
     w.take(box, this); this.box = box; this.rig.load = true;
     yield* this.wait(.18);
-    if (!loose) { yield* this.raise(y0 + (rack ? .03 : .08)); yield* this.straight(away(d[2] + (rack ? .16 : .3)), best.yaw); } // straight back out before it goes up: there may be a shelf over it
+    if (!loose) { yield* this.raise(y0 + (rack ? .03 : .08)); yield* this.straight(away(belt(box.where) ? .12 : d[2] + (rack ? .16 : .3)), best.yaw); } // straight back out before it goes up: there may be a shelf over it. Not over a belt, and behind that there's little room
     yield* this.raise(HIGH);
     yield* this.turnFor(dest, box);
     const spot = w.spot(dest, box), yaw = w.side(dest.to, dest.n, spot, box.size), shelf = dest.to === 'store', stand = { ...this.behind({ ...spot, yaw }, off), yaw }, y = spot.y - this.base;
-    // line up outside, bring the load to the height of the bed, then push it straight in
-    yield* this.drive({ ...this.behind(stand, d[2] + (dest.to === 'dock' ? .40 : .12)), yaw }); yield* this.raise(y + (shelf ? .03 : .08)); yield* this.straight(stand, yaw, 1.5);
+    // line up outside, bring the load to the height of the bed, then push it straight in. On a belt it comes down from above
+    yield* this.drive({ ...this.behind(stand, belt(dest.to) ? .12 : d[2] + (dest.to === 'dock' ? .40 : .12)), yaw }); yield* this.raise(y + (shelf ? .03 : .08)); yield* this.straight(stand, yaw, 1.5);
     yield* this.raise(y + .004);
     this.box = null; this.rig.load = false; w.drop(box, this);
     yield* this.back(.45); yield* this.raise(1.0);
     this.placing = null;
   }
+  /** Wait until a box on a belt has rolled to where it can be reached: over to this side, once the one before it is off. */
+  *rolled(box) { const w = this.world; for (let t = 0; t < 8 && w.ready && ['up', 'down'].includes(box.where) && !w.ready(box);) t += yield; }
   /** Wait for places on a goods lift. to: by hand they wait near it, out of the way of the racks. */
   *room(boxes, to) { const w = this.world; if (!w.seat || w.seat(boxes)) return; const at = to && w.queue(this, to); if (at) { if (this.cart) yield* this.shove(this.cart, { x: at.x + CART.push, z: at.z, yaw: -Math.PI / 2 }); else { yield* this.walk(at); yield* this.turn(liftYaw(to)); } this.still = true; } while (!w.seat(boxes)) yield; this.still = false; this.waits = null; }
   /** Wait until there's room to put it there. */
@@ -406,7 +416,7 @@ export class Worker {
     b.look.copy(rot(this.gp, this.gy));
 
     if (this.box && !this.rig) this.palms(this.boxAt, this.box.dims);
-    if (this.rig) this.onBar(); else if (surf) this.balance(); else if (this.trolley) this.onBar(CART.bar);
+    if (this.rig) { this.onBar(); if (this.aim) { const a = this.aimAt(this.aim), r = this.want.r; r.p.lerp(a.p, this.aim.k); r.q.slerp(a.q, this.aim.k); } } else if (surf) this.balance(); else if (this.trolley) this.onBar(CART.bar);
     for (const [s, x] of SIDES) {
       const swing = armSwing(this.phase, pace, x, this.gait * ahead), f = swing.f, n = V(-x, 0, .15).normalize();
       const p = b.shoulder(s, V()).add(swing.p), q = handTurn(s, f, n), h = b.hands[s], w = this.want[s];

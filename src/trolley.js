@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rigHits, standable } from './nav.js';
-import { CARTS, CART, PENS, GOODS, alongside, quay } from './layout.js';
+import { CARTS, CART, PENS, GOODS, alongside, quay, bayAreas } from './layout.js';
 
 // ways that have to stay open on either floor: out of the lift
 const OPEN = [[{ x: 6.1, z: -3.2 }], [{ x: 5.9, z: -3.0 }]];
@@ -41,7 +41,7 @@ export function createTrolleys({ scene, mats, weld }, world, people, heights) {
       /** A place within a step or two of the next box, and handy for the ones after it, with room to push it there and to work at each. Null when it's fine where it is. */
       near(boxes, w) {
         const stands = boxes.map(b => w.reach(b, b.where === 'store' ? .42 : 0).at), far = p => Math.hypot(p.x - stands[0].x, p.z - stands[0].z); if (far(pos) < 2.4 && stands.every(s => Math.hypot(pos.x - s.x, pos.z - s.z) > .85)) return null;
-        const solids = world.solids({ pos: { y: heights[c.floor] }, trolley: c }); let best = null, low = 1e9;
+        const solids = [...world.solids({ pos: { y: heights[c.floor] }, trolley: c }), ...(c.floor ? [] : bayAreas())]; let best = null, low = 1e9; // never where boxes are put down
         for (let x = stands[0].x - 3; x <= stands[0].x + 3; x += .3) for (let z = stands[0].z - 3; z <= stands[0].z + 3; z += .3) {
           const p = { x, z }, d = far(p); if (d < .95 || !c.floor && PENS.some(p => x > p.x0 - .4 && x < p.x1 + .4 && z > p.z0 - .4 && z < p.z1 + .4) || OPEN[c.floor].some(s => Math.hypot(s.x - x, s.z - z) < 1.25) || stands.some(s => Math.hypot(s.x - x, s.z - z) < .9)) continue;
           const score = d + (stands.length > 1 ? stands.slice(1).reduce((a, s) => a + Math.hypot(s.x - x, s.z - z), 0) / (stands.length - 1) * .6 : 0) + Math.hypot(x - pos.x, z - pos.z) * .08; if (score >= low) continue;
@@ -49,10 +49,10 @@ export function createTrolleys({ scene, mats, weld }, world, people, heights) {
         }
         return best; // with nowhere to stand it stays where it is, and the walk is longer
       },
-      /** Where it stands to work at places on one side of a belt: alongside, or at the end if something is in the way there. */
+      /** Where it stands to work at places on a belt: alongside, nearer the lift if a rack is in the way there, or else at the end. */
       along(way, places) {
-        const q = alongside(way, +(places[0].z > GOODS[way].z), places.reduce((n, p) => n + p.x, 0) / places.length), solids = world.solids({ pos: { y: heights[c.floor] }, trolley: c }).filter(o => !o.moves);
-        return rigHits(pusher(q), solids, PUSHED) ? quay(way) : q;
+        const solids = world.solids({ pos: { y: heights[c.floor] }, trolley: c }).filter(o => !o.moves);
+        return [alongside(way, places.reduce((n, p) => n + p.z, 0) / places.length), alongside(way, GOODS[way].from)].find(q => !rigHits(pusher(q), solids, PUSHED)) || quay(way);
       },
       /** Nobody has it any more, and it's in its place. */
       free() { c.by = c.lift = null; c.v = 0; c.floor = c.base; pos.x = home.x; pos.z = home.z; c.yaw = home.yaw; },

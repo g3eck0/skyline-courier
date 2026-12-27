@@ -12,7 +12,7 @@ import { createTrolleys, pusher, PUSHED } from './trolley.js';
 import { flash } from './gfx.js';
 import { logo } from './decals.js';
 import { SIZES, DISTRICTS, STAGES, RACKS, CELLS, YARD, HIRE as HIRE_CO, arriving, IN, OUT, level as skill, area } from './sim.js';
-import { FRONT, KERB, GOODS, WAYS, setBelts, GATES, liftYaw, cageX, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, PER_FLOOR, roomAt, LIFT, WAY, REST, HOMEWARD, CORNER, OFFICE, CONSOLE, quay, alongside, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
+import { FRONT, KERB, GOODS, WAYS, setBelts, GATES, liftYaw, cageZ, BAY, QUEUE, deckSpot, baySpot, DOCK, PADS, DECK, berth, RIGS, parkedRig, BEDS, WALLS, SHELF, HULLS, HOME, FLOOR_H, UNITS, floorsOf, PER_FLOOR, roomAt, LIFT, WAY, REST, HOMEWARD, CORNER, OFFICE, CONSOLE, quay, alongside, CART, MOUTH, ROOF, perch, pack, RACK_AT, CELL_W, RACK_D, SHELVES, HALL, cellAt, hallWalls } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { lerp, clamp, damp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const COATS = [[.035, .035, .045, .95, .58, .08], [.06, .10, .18, .30, .72, .90], [.84, .32, .05, .70, .74, .80], [.05, .24, .36, .80, .84, .88], [.70, .74, .80, .06, .30, .45], [.20, .23, .30, .86, .50, .10]], NIGHTWEAR = [.15, .06, .32, .50, .92, .18];
@@ -20,7 +20,7 @@ const COATS = [[.035, .035, .045, .95, .58, .08], [.06, .10, .18, .30, .72, .90]
 export function createStage(gfx, sim, sound) {
   const { scene, models, mats } = gfx, fx = createFx(gfx), boxes = new Map(), workers = new Map(), docks = [], parked = new Map(), leaving = [], upper = new THREE.Group(), shake = { v: 0 };
   scene.add(models.base, models.dress, models.city, upper);
-  const cages = {}, doors = {}, atLift = (o, way, y, row = 0) => { const { z, dir } = GOODS[way]; o.position.set(dir * (4.91 - GOODS.edge + row * GOODS.row), y, z); o.rotation.y = dir * Math.PI / 2; return o; }; // the models face the camera, with the lift's end of the belt 4.91 behind their origin
+  const cages = {}, doors = {}, atLift = (o, way, y, row = 0) => { const { x, from, dir } = GOODS[way]; o.position.set(x, y, from + dir * (4.91 + row * GOODS.row)); o.rotation.y = dir > 0 ? 0 : Math.PI; return o; }; // the models face the camera, with the lift's end of the belt 4.91 behind their origin
   for (const way of WAYS) { scene.add(cages[way] = atLift(models.goods_cage.clone(), way, 0)); doors[way] = [0, 1].map(f => { const o = atLift(models.goods_shutter.clone(), way, f * HALL + 1.95); scene.add(o); return o; }); }
   const tagMats = Object.fromEntries(DISTRICTS.map(d => [d.id, new THREE.MeshStandardMaterial({ color: d.color, emissive: d.color, emissiveIntensity: .12, roughness: .4 })]));
 
@@ -62,7 +62,7 @@ export function createStage(gfx, sim, sound) {
       const f = me.pos && level(me.pos) === 1 ? 1 : 0, out = f ? [...hall] : me.rig ? [...WALLS, SHELF] : [...WALLS];
       if (!f) for (const b of boxes.values()) if (b.landed && (b.where === 'floor' || b.where === 'bay') && !b.by && b !== skip) out.push({ x: b.pos.x, z: b.pos.z, hx: b.dims[0] / 2, hz: b.dims[2] / 2, yaw: b.yaw, top: b.dims[1] });
       for (const c of carts.on(f)) if (c !== me.trolley) out.push(c.solid());
-      if (sim.stage.store) for (const way of WAYS) out.push({ x: GOODS[way].x, z: GOODS[way].z, hx: GOODS.d / 2, hz: GOODS.w / 2, top: 1.4 });
+      if (sim.stage.store) for (const way of WAYS) out.push({ x: GOODS[way].x, z: GOODS[way].z, hx: GOODS.w / 2, hz: GOODS.d / 2, top: 1.4 });
       for (const bay of Object.values(rigs[f])) for (const r of bay.parked) out.push(...parkedRig(r.home));
       for (const w of workers.values()) if (w !== me && (!w.busy || w.still) && level(w.pos) === f && w.pos.x < 20) out.push({ x: w.pos.x, z: w.pos.z, hx: .16, hz: .16, top: 1.8, moves: true }); // people with nothing to do
       if (!f) docks.forEach((v, n) => { if (!v || sim.pad(n)) return; out.push({ x: DOCK.x + 1.5, z: DOCK.z[n], hx: 1.5, hz: 1.0, top: 0 }); const [a, l, w, top] = HULLS[v.kind]; if (me.rig || me.trolley) out.push({ x: DOCK.x + a + l / 2, z: DOCK.z[n], hx: l / 2, hz: w, top }); });
@@ -77,9 +77,9 @@ export function createStage(gfx, sim, sound) {
       return false;
     },
     clear({ to, n }, b, me) { // two can work side by side when each keeps to its own column, and only once the last box has rolled on
-      if (GOODS[to]) { // at a belt everyone keeps a row clear of the next one on their side. Freight comes on at the end, one at a time, and nothing is put down in its way
-        const big = !!SIZES[b.size].need, at = this.spot({ to, n }, b), place = sim.find(b.id)?.job?.spot, here = o => o !== b && o.where === to && !o.by && Math.abs(o.pos.y - at.y) < .5, [w, d] = big ? [b.dims[2], b.dims[0]] : [b.dims[0], b.dims[2]];
-        for (const w of workers.values()) if (w !== me && w.placing?.to === to && w.target) { const heavy = !!SIZES[w.target.size].need; if (big ? heavy || w.placing.cart : !heavy && Math.abs(sim.find(w.target.id)?.job?.spot - place) === 2) return false; }
+      if (GOODS[to]) { // at a belt everyone keeps a row clear of the next one. Freight comes on at the end, one at a time, and nothing is put down in its way
+        const big = !!SIZES[b.size].need, at = this.spot({ to, n }, b), place = sim.find(b.id)?.job?.spot, here = o => o !== b && o.where === to && !o.by && Math.abs(o.pos.y - at.y) < .5, [w, d] = big ? [b.dims[0], b.dims[2]] : [b.dims[2], b.dims[0]], row = i => Math.floor(i / 2);
+        for (const w of workers.values()) if (w !== me && w.placing?.to === to && w.target) { const heavy = !!SIZES[w.target.size].need; if (big ? heavy || w.placing.cart : !heavy && Math.abs(row(sim.find(w.target.id)?.job?.spot) - row(place)) < 2) return false; }
         return ![...boxes.values()].some(o => here(o) && (!big && !!SIZES[o.size].need && !o.settled || Math.abs(o.pos.x - at.x) < (span(o)[0] + w) / 2 && Math.abs(o.pos.z - at.z) < (span(o)[1] + d) / 2));
       }
       const bed = to === 'dock' ? BEDS[docks[n].kind] : { wide: 1.2, off: .33 }, half = q => q.dims[0] * 2 + .05 <= bed.wide, col = q => { const j = sim.find(q.id)?.job; return j?.col ?? (j ? j.spot % (to === 'bay' ? 3 : 2) : undefined); };
@@ -88,12 +88,12 @@ export function createStage(gfx, sim, sound) {
       const at = this.spot({ to, n }, b), [i, k] = to === 'bay' ? [0, 2] : [2, 0];
       return ![...boxes.values()].some(o => o !== b && o.where === to && o.n === n && !o.by && Math.abs(o.pos.y - at.y) < b.dims[1] + .05 && Math.abs(o.pos.x - at.x) < (o.dims[i] + b.dims[i]) / 2 && Math.abs(o.pos.z - at.z) < (o.dims[k] + b.dims[k]) / 2); // one on another floor or the upper deck is out of the way
     },
-    layby: me => { const r = me.rank % 20; return me.rank >= 100 ? { x: -.6 * (me.rank - 99), z: 10.6 } : level(me.pos) === 1 ? { x: 5 + r % 3 * .6, z: r % 6 > 2 ? 7.8 : 7.1 } : { x: -.6 * (r < 5 ? r + 1 : r - 4), z: r < 5 ? 9.9 : 9.2 }; }, // by the front of the garage, or beside the racks near the lift down: clear of the lifters' way
-    /** The way to face to work on something: in at a tail, at the front of a bay or rack, or at the end or a side of a belt. */
-    side: (where, n, at, size) => where === 'dock' ? Math.PI / 2 : GOODS[where] ? liftYaw(where, at, size) : (where === 'bay' ? BAY.face[n] : where === 'store' ? RACK_AT[CELLS[n].bay].face : 1) > 0 ? Math.PI : 0,
+    layby: me => { const r = me.rank % 20; return me.rank >= 100 ? { x: -.6 * (me.rank - 99), z: 11.2 } : level(me.pos) === 1 ? { x: 5 + r % 3 * .6, z: r % 6 > 2 ? 7.8 : 7.1 } : { x: -1.9 - .6 * (r % 5), z: r < 5 ? 10.6 : 10 }; }, // by the front of the garage, or beside the racks near the lift down: clear of the lifters' way
+    /** The way to face to work on something: in at a tail, at the front of a bay or rack, or at the end or the open side of a belt. */
+    side: (where, n, at, size) => where === 'dock' ? Math.PI / 2 : GOODS[where] ? liftYaw(where, size) : (where === 'bay' ? BAY.face[n] : where === 'store' ? RACK_AT[CELLS[n].bay].face : 1) > 0 ? Math.PI : 0,
     take(b, by) { b.by = by; b.settled = false; stow(b, false); sound?.('grab', b.size); if (SIZES[b.size].need) fx.sparks(b.pos.clone().setY(b.pos.y + .3), 10, [.6, 1.8, 2.6], 1.6); },
     drop(b) { b.by = null; b.where = b.dest.to; b.n = b.dest.n; const p = sim.find(b.id); if (p?.job) sim.move(p); b.col = p?.col; if (b.where === 'store') { stow(b, true); paint(); } sound?.('drop', b.size); },
-    spot({ to, n }, b) { const d = b.dims[2] / 2 + .02; if (to !== 'dock') { const s = sim.find(b.id).job?.spot, q = to === 'store' ? cellAt(n, b.size) : to === 'bay' ? baySpot(n, b.size, s) : deckSpot(to, to === 'up' ? 0 : 1, b.size, s, true); // freight is set down at the end and rolls on
+    spot({ to, n }, b) { const d = b.dims[2] / 2 + .02; if (to !== 'dock') { const s = sim.find(b.id).job?.spot, q = to === 'store' ? cellAt(n, b.size) : to === 'bay' ? baySpot(n, b.size, s) : deckSpot(to, to === 'up' ? 0 : 1, b.size, s, true); // it rolls on from there
       return V(q.x, q.y, q.z); } const bed = BEDS[docks[n].kind], on = sim.at('dock', n), q = pack([...on.map(p => p.size), b.size], bed.off, bed.wide, [...on.map(p => p.col), sim.find(b.id).job.col], bed.top).at(-1); const o = berth(sim, n); return V(o.x + Math.min(d, Math.max(d - .075, bed.len - q.s)), o.y + bed.y, o.z + q.off); },
     aloft: d => d.to === 'dock' && sim.pad(d.n), rise, descend, ferry,
     floorOf: d => d.to === 'dock' ? sim.pad(d.n) ? 3 : 0 : d.to === 'store' || d.to === 'down' ? 1 : 0,
@@ -101,11 +101,17 @@ export function createStage(gfx, sim, sound) {
     /** A place to stand and wait for a goods lift, or null. */
     queue(me, to) { const l = QUEUE[to] || [], i = l.findIndex((_, k) => ![...workers.values()].some(w => w !== me && w.waits === to + k)); if (i < 0) return null; me.waits = to + i; return { x: l[i][0], z: l[i][1] }; },
     /** Someone else is at that lift or vehicle with a trolley, or on the way there. */
-    taken: (me, to, n) => [...workers.values()].some(w => w !== me && (w.airing === to || w.placing?.cart && w.placing.to === to && (to !== 'dock' || w.placing.n === n))) || (GOODS[to] ? [quay(to), alongside(to, 0), alongside(to, 1)] : [quay(to, n)]).some(q => carts.at(me, q, to === 'dock' ? sim.pad(n) ? 3 : 0 : level(me.pos))),
-    /** A box on a belt has rolled up to the front, where someone can take it. */
-    ready: b => { const p = sim.find(b.id); return !!p && handy(p); },
+    taken: (me, to, n) => [...workers.values()].some(w => w !== me && (w.airing === to || w.placing?.cart && w.placing.to === to && (to !== 'dock' || w.placing.n === n))) || (GOODS[to] ? [quay(to), alongside(to), alongside(to, GOODS[to].from), alongside(to, GOODS[to].z + GOODS[to].dir * GOODS.d / 2)] : [quay(to, n)]).some(q => carts.at(me, q, to === 'dock' ? sim.pad(n) ? 3 : 0 : level(me.pos))),
+    /** A box on a belt has rolled to the end or the open side, where someone can take it. */
+    ready: b => { const p = sim.find(b.id); return !!p && handy(p) && (!['up', 'down'].includes(p.where) || !!SIZES[p.size].need || p.spot % 2 === 1); },
+    /** Once there are racks to sort for: a scanner in w's hand and its line across the box. Returns what moves the line, from 0 to 1, and without a number puts both away. */
+    get scanner() { return sim.stage.store ? (w, b) => {
+      const hand = w.body.bones.hand_r, mine = gun.clone(), line = beam_.clone(), [x, h, d] = b.dims; mine.quaternion.copy(hand.q).invert().multiply(new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), V(.16, w.aim.height - 1.2, w.aim.far - .3).normalize())); hand.o.add(mine); line.scale.x = x; b.o.add(line); sound?.('scan');
+      return w.shown = t => { if (t === undefined) { hand.o.remove(mine); b.o.remove(line); w.shown = null; } else line.position.set(0, h + .004, (t - .5) * d); };
+    } : null; },
     barred: (w, dx, dz, d) => carts.barred(w, dx, dz, d), carting: w => carts.on(level(w.pos)).some(c => c.by),
   };
+  const gun = new THREE.Group(), beam_ = new THREE.Mesh(new THREE.BoxGeometry(1, .012, .03), mats.glow_red); for (const [mat, w, h, d, y, z] of [['paint_dark', .05, .055, .15, .03, .05], ['rust_yellow', .054, .02, .09, .05, .04], ['glow_red', .036, .024, .01, .03, .128]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats[mat]); m.position.set(0, y, z); gun.add(m); }
   const carts = createTrolleys(gfx, world, workers, stops);
 
   function addWorker(id, look, head, at, rank) { const w = new Worker(id, dressUp('person', look, head), world, at); w.rank = rank; workers.set(id, w); return w; }
@@ -341,6 +347,7 @@ export function createStage(gfx, sim, sound) {
     for (let f = 0; f < Math.min(n, 2); f++) for (const way of WAYS) for (const name of ['goods_shaft', ...(sim.stage.store ? ['goods_deck', 'goods_' + way] : [])]) atLift(put(name, f, l => l >= f), way, f * (name === 'goods_deck' ? HALL : FLOOR_H));
     if (sim.stage.store) for (let f = 0; f < 2; f++) for (const way of WAYS) for (let k = 1; k <= sim.rows - 3; k++) atLift(put('goods_more', f, l => l >= f), way, f * HALL, k - 1);
     for (let i = 0; i < sim.s.yard; i++) put('bay_' + i, 0, () => true);
+    if (sim.stage.store) put('bay_today', 0, () => true);
     for (let f = 0; f < n; f++) {
       const here = l => l >= f; if (f < n - 1) put('lid', f, l => l > f);
       if (f === 1) { put('hall', f, here); sim.s.racks.forEach((on, i) => { if (on) { put('rack_' + i, f, here, RACK_AT[i].x, HALL - FLOOR_H, RACK_AT[i].z); label(i, here); } }); }
@@ -376,13 +383,12 @@ export function createStage(gfx, sim, sound) {
   /** Boxes on the racks cost nothing in the shadow and puddle passes, where nobody would see them. */
   function stow(b, on) { if (!!b.stowed === on) return; b.stowed = on; (on ? shelved : scene).add(b.o); b.o.traverse(m => { if (m.isMesh) m.castShadow = !on && m.receiveShadow; }); }
   function shelve(b, p) { stow(b, true); const c = cellAt(p.n, b.size); b.pos.set(c.x, c.y, c.z); b.yaw = 0; b.landed = true; b.where = 'store'; b.n = p.n; }
-  /** How far in front of the middle of a lift's belt something is. */
   /** How much room a box takes along x and z, square to the building. */
   function span(b) { const s = Math.abs(Math.sin(b.yaw)), c = Math.abs(Math.cos(b.yaw)), [w, , d] = b.dims; return [w * c + d * s, w * s + d * c]; }
-  const ahead = (way, p) => (p.x - GOODS[way].x) * GOODS[way].dir;
+  /** How far in front of the middle of a lift's belt something is. */
+  const ahead = (way, p) => (p.z - GOODS[way].z) * GOODS[way].dir;
   /** A lift has to wait: someone is putting boxes on its belt (leg 0), or boxes are still rolling out of it (leg 2). */
-  sim.hold = (way, leg) => { if (leg) return sim.at(way).some(p => { const b = boxes.get(p.id); return p.leg === 2 && b && !b.by && ahead(way, b.pos) - span(b)[0] / 2 < GOODS.deep / 2 - GOODS.cage; }); const f = way === 'up' ? 0 : 1, soon = b => sim.find(b?.id)?.job?.spot < 4; return [...workers.values()].some(w => level(w.pos) === f && w.placing?.to === way && (w.cart ? soon(w.target) || w.cart.items.some(soon) : Math.abs(w.pos.z - GOODS[way].z) < 1.6 && ahead(way, w.pos) < GOODS.d / 2 + 1 && (soon(w.target) || !!w.rig))) || sim.at(way).some(p => !p.leg && boxes.has(p.id) && !boxes.get(p.id).settled); }; // or a box is still rolling to its place
-  sim.flank = (way, who) => { const w = workers.get(who); return w ? +(w.pos.z > GOODS[way].z) : undefined; };
+  sim.hold = (way, leg) => { if (leg) return sim.at(way).some(p => { const b = boxes.get(p.id); return p.leg === 2 && b && !b.by && ahead(way, b.pos) - span(b)[1] / 2 < GOODS.deep / 2 - GOODS.cage; }); const f = way === 'up' ? 0 : 1, soon = b => sim.find(b?.id)?.job?.spot < 4; return [...workers.values()].some(w => level(w.pos) === f && w.placing?.to === way && (w.cart ? soon(w.target) || w.cart.items.some(soon) : Math.abs(w.pos.x - GOODS[way].x) < 1.6 && ahead(way, w.pos) < GOODS.d / 2 + 1 && (soon(w.target) || !!w.rig))) || sim.at(way).some(p => !p.leg && boxes.has(p.id) && !boxes.get(p.id).settled); }; // or a box is still rolling to its place
   sim.lifted = p => !!boxes.get(p.id)?.by;
   sim.crewOn = (f, who) => [...workers.values()].filter(w => w !== me && works(w) && w.id !== who && !w.home && w.perch === undefined && (w.target ? ['up', 'store'].includes(w.target.where) || w.target.by && level(w.pos) === 1 ? 1 : 0 : level(w.pos)) === f).length;
   function goods(dt) {
@@ -391,14 +397,21 @@ export function createStage(gfx, sim, sound) {
       const l = sim.s.lifts[way], from = way === 'up' ? 0 : 1, y = f => f * HALL, t = l.t, k = l.away ? ease(smoothstep(t, .12, .95)) : ease(smoothstep(t, .22, .78)), h = l.away ? lerp(y(1 - from), y(from), k) : lerp(y(from), y(1 - from), k), out = l.away ? 0 : ease(smoothstep(t, 0, .2)) - ease(smoothstep(t, .8, 1));
       cages[way].position.y = h;
       doors[way].forEach((o, f) => { const open = Math.abs(h - y(f)) < .02 && (l.away ? f !== from && t < .1 : true); o.scale.y = 1 - .93 * (o.userData.open = damp(o.userData.open || 0, open ? 1 : 0, 12, dt)); });
-      const list = sim.at(way).map(p => [p, boxes.get(p.id)]).filter(([, b]) => b && !b.by), near = [...boxes.values()].filter(b => Math.abs(b.pos.z - GOODS[way].z) < 1.3 && ahead(way, b.pos) < GOODS.d / 2 + .5);
+      const list = sim.at(way).map(p => [p, boxes.get(p.id)]).filter(([, b]) => b && !b.by), near = [...boxes.values()].filter(b => Math.abs(b.pos.x - GOODS[way].x) < 1.3 && ahead(way, b.pos) < GOODS.d / 2 + .5), goal = new Map();
       for (const [p, b] of list) {
-        b.where = way; b.yaw = SIZES[b.size].need ? Math.PI / 2 : Math.cos(b.yaw) < 0 ? Math.PI : 0; b.landed = true;
-        if (p.leg === 1) { const q = deckSpot(way, from, b.size, p.spot); b.pos.set(lerp(q.x, cageX(way, b.size, p.spot), out), h + GOODS.y, q.z); b.settled = false; continue; }
+        b.where = way; b.yaw = SIZES[b.size].need ? Math.cos(b.yaw) < 0 ? Math.PI : 0 : Math.sin(b.yaw) < 0 ? -Math.PI / 2 : Math.PI / 2; b.landed = true;
+        if (p.leg === 1) { const q = deckSpot(way, from, b.size, p.spot); b.pos.set(q.x, h + GOODS.y, lerp(q.z, cageZ(way, b.size, p.spot), out)); b.settled = false; continue; }
         const f = p.leg ? 1 - from : from, q = deckSpot(way, f, b.size, p.spot);
         if (b.fresh) { b.pos.set(q.x, q.y, q.z); b.fresh = false; }
-        const step = clamp(q.x - b.pos.x, -1.7 * dt, 1.7 * dt), x = b.pos.x + step, stop = step && near.some(o => o !== b && Math.abs(o.pos.y - q.y) < .8 && Math.abs(o.pos.z - b.pos.z) < (span(o)[1] + span(b)[1]) / 2 && Math.abs(o.pos.x - x) < (span(o)[0] + span(b)[0]) / 2 + .015 && (o.pos.x - b.pos.x) * step > 0); // never through the one ahead, or one being lifted off
-        b.pos.set(stop ? b.pos.x : x, q.y, q.z); b.settled = Math.abs(b.pos.x - q.x) < .01;
+        goal.set(b, q);
+      }
+      // never through another one, or one being lifted off. Two that end up in the same column keep their order, also while one of them is still in the other column: else it could never get past
+      for (const [b, q] of goal) {
+        const [w, d] = span(b), meets = (o, x, z, way_) => o !== b && Math.abs(o.pos.y - q.y) < .8 && Math.abs(o.pos.z - z) < (span(o)[1] + d) / 2 + .015 && (way_ || Math.abs(o.pos.x - x) < (span(o)[0] + w) / 2);
+        const dx = clamp(q.x - b.pos.x, -1.7 * dt, 1.7 * dt), dz = clamp(q.z - b.pos.z, -1.7 * dt, 1.7 * dt), col = p => Math.sign(p.x - GOODS[way].x), before = o => { const g = goal.get(o); return !!g && col(g) === col(q) && (g.z - q.z) * dz > 0; };
+        if (dx && ahead(way, b.pos) - d / 2 > -GOODS.d / 2 - .01 && !near.some(o => (o.pos.x - b.pos.x) * dx > 0 && meets(o, b.pos.x + dx, b.pos.z))) b.pos.x += dx; // across only once it's all on the belt
+        if (dz && !near.some(o => (o.pos.z - b.pos.z) * dz > 0 && meets(o, b.pos.x, b.pos.z + dz, before(o)))) b.pos.z += dz;
+        b.pos.y = q.y; b.settled = Math.abs(b.pos.x - q.x) < .01 && Math.abs(b.pos.z - q.z) < .01;
       }
     }
   }
@@ -420,10 +433,11 @@ export function createStage(gfx, sim, sound) {
     cheer: () => { for (const [x, rgb] of [[-1.6, [2.4, 1.3, .3]], [-.5, [2.4, 1.9, .6]], [.5, [.4, 2, 1.7]], [1.6, [.6, 1.6, 2.6]]]) fx.sparks(me.pos.clone().add(V(x, 1.3, .3)), 40, rgb, 4.2); },
     job: e => { removeWorker(e.id); }, placed: () => {}, lift: () => sound?.('lift'), quit: e => removeWorker(e.id), fired: e => removeWorker(e.id),
   };
-  function removeWorker(id) { const gone = workers.get(id) || desks.get(id); if (gone) leave(gone); if (gone && hoist.by === gone) free(); const d = desks.get(id); if (d) { scene.remove(d.model); desks.delete(id); } const w = workers.get(id); if (!w) return; for (const bay of bays) if (bay.by === w) bay.by = null; if (w.rig) { const { all } = w.rig.bay; scene.remove(w.rig.model); all.splice(all.indexOf(w.rig), 1); } w.trolley = null; for (const c of carts.all.flat()) if (c.by === w) { c.items.length = 0; c.free(); } w.stack = null; for (const b of boxes.values()) if (b.by === w) spill(b); scene.remove(w.model); workers.delete(id); }
+  function removeWorker(id) { const gone = workers.get(id) || desks.get(id); if (gone) leave(gone); if (gone && hoist.by === gone) free(); const d = desks.get(id); if (d) { scene.remove(d.model); desks.delete(id); } const w = workers.get(id); if (!w) return; w.shown?.(); for (const bay of bays) if (bay.by === w) bay.by = null; if (w.rig) { const { all } = w.rig.bay; scene.remove(w.rig.model); all.splice(all.indexOf(w.rig), 1); } w.trolley = null; for (const c of carts.all.flat()) if (c.by === w) { c.items.length = 0; c.free(); } w.stack = null; for (const b of boxes.values()) if (b.by === w) spill(b); scene.remove(w.model); workers.delete(id); }
   function spill(b) { const p = sim.find(b.id); b.by = null; if (!p) return; p.job = null; sim.toFloor(p); const s = lies(p); b.where = 'floor'; b.n = p.n; b.landed = true; b.pos.set(s.x, 0, s.z); b.yaw = s.yaw; }
 
   const handy = p => { const b = boxes.get(p.id); return !!b?.landed && !b.by && (!['up', 'down', 'dock'].includes(p.where) || !!b.settled && (p.where === 'dock' || !SIZES[p.size].need || sim.covers(p).includes(sim.rows * 2 - 1))); }; // freight on a belt only at the end: the ones behind are about to roll up
+  sim.far = (p, who) => { const w = who === 'you' ? me : workers.get(who), b = boxes.get(p.id); return w && b ? Math.hypot(b.pos.x - w.pos.x, b.pos.z - w.pos.z) : 0; };
   sim.handy = handy; // work waits until a box has landed, or rolled to where it can be reached
   function begin(w, p, solo) { // solo: a box you picked yourself is carried by hand
     const f = p.where === 'up' || p.where === 'store' ? 1 : 0, cart = !solo && (w.cart ? w.cart.base === f && w.cart : carts.idle(f)), jobs = (solo ? [p] : sim.more(p, w.id, !!cart)).map(q => { const box = boxes.get(q.id); return { box, dest: box.dest = { ...q.job } }; }), { box, dest } = jobs.at(-1); w.target = box;
@@ -439,18 +453,17 @@ export function createStage(gfx, sim, sound) {
   const spot = ([x, z]) => ({ x, z }), works = w => sim.works({ night: w.late }), away = w => !works(w) && !(sim.hour >= (w.late ? OUT : IN) - .4 && sim.hour < (w.late ? OUT : IN)); // they set out in time to be here when their shift starts
   const put = (w, p) => { w.base = p.y; w.pos.set(p.x, p.y, p.z); w.yaw = p.yaw || 0; w.speed = 0; w.vel.set(0, 0, 0); for (const k in w.feet) { w.feet[k].p.copy(w.pos); w.feet[k].t = 1; } };
   const beam = (w, p) => { put(w, p); fx.sparks(V(p.x, p.y + 1, p.z), 26, [.5, 1.7, 2.4], 2); };
-  /** A free place in the lounge, the sofa first, or -1. Nobody goes up around a change of shift, when the lift is needed. */
-  function rest() { if (!sim.room('lounge') || !sim.s.floors) return -1; const list = REST.map((_, i) => i).filter(i => ![...workers.values()].some(w => w.perch === i)), sofa = list.filter(i => REST[i].seat), l = sofa.length ? sofa : list; return l.length ? l[Math.floor(Math.random() * l.length)] : -1; }
+  /** A free seat in the lounge, or -1. Nobody goes up around a change of shift, when the lift is needed. */
+  function rest() { if (!sim.room('lounge') || !sim.s.floors) return -1; return REST.findIndex((_, i) => ![...workers.values()].some(w => w.perch === i)); }
   /** Up to the lounge until there's work (called counts the seconds there has been some) or the day is over. */
   function* unwind(w, i) {
     w.perch = i; w.called = 0; const r = REST[i]; yield* share(w, 2);
-    const X = roomAt(sim.s.rooms.indexOf('lounge')).x, at = { x: X + r.x, z: r.z }, way = r.way.map(([x, z]) => ({ x: X + x, z })), x = (way[0] || at).x, side = way.at(-1);
-    yield* w.follow([{ x: WAY.x, z: WAY.out }, { x, z: WAY.out }, ...way, ...(r.seat ? [] : [at])]);
-    yield* w.turn(r.yaw); if (r.seat) yield* w.straight(at, r.yaw, .9);
+    const X = roomAt(sim.s.rooms.indexOf('lounge')).x, at = { x: X + r.x, z: r.z }, way = r.way.map(([x, z]) => ({ x: X + x, z })), x = way[0].x, side = way.at(-1);
+    yield* w.follow([{ x: WAY.x, z: WAY.out }, { x, z: WAY.out }, ...way]);
+    yield* w.turn(r.yaw); yield* w.straight(at, r.yaw, .9);
     const up = () => (w.called > 1 || !works(w)) && join(w, works(w) ? w.due || 0 : 0); // they keep their seat until there's a place in the lift
-    yield* (r.seat ? w.sit(up) : w.linger(up));
-    if (r.seat) yield* w.straight(side, r.yaw, .9);
-    yield* share(w, w.trip.to, [...way.slice(0, r.seat ? -1 : undefined).reverse(), { x, z: WAY.back }, { x: WAY.x, z: WAY.back }]);
+    yield* w.sit(up); yield* w.straight(side, r.yaw, .9);
+    yield* share(w, w.trip.to, [...way.slice(0, -1).reverse(), { x, z: WAY.back }, { x: WAY.x, z: WAY.back }]);
     w.perch = undefined; w.slack = 0;
   }
   const pen = new THREE.Group(); pen.add(new THREE.Mesh(new THREE.BoxGeometry(.12, .022, .022), mats.paint_dark), new THREE.Mesh(new THREE.BoxGeometry(.012, .024, .024), mats.glow_cyan)); pen.children[1].position.x = -.055;
@@ -495,7 +508,7 @@ export function createStage(gfx, sim, sound) {
   function staff(dt) {
     me.walkRate = 1.4 + .1 * sim.up('boots'); me.handRate = 1.7 * (1 + .12 * sim.up('grip'));
     const idle = !me.busy, busy = !!(me.box || me.rig || me.target || me.cart); sim.s.hands = busy || level(me.pos) > 0;
-    if (sim.away !== gone) { gone = sim.away; if (gone) { leave(me); if (hoist.by === me) free(); me.busy = null; me.at = null; me.base = 0; me.pos.set(40, 0, 40); } else { me.busy = null; me.pos.set(6.9, 0, 1.3); me.yaw = -1.6; for (const k in me.feet) { me.feet[k].p.copy(me.pos); me.feet[k].t = 1; } } } // off on a delivery, and back at the kerb
+    if (sim.away !== gone) { gone = sim.away; if (gone) { leave(me); if (hoist.by === me) free(); me.shown?.(); me.aim = me.busy = null; me.at = null; me.base = 0; me.pos.set(40, 0, 40); } else { me.busy = null; me.pos.set(6.9, 0, 1.3); me.yaw = -1.6; for (const k in me.feet) { me.feet[k].p.copy(me.pos); me.feet[k].t = 1; } } } // off on a delivery, and back at the kerb
     const want = place(); sim.s.upstairs = me.at === 'office' && me.seated && want === me.at; sim.s.atDesk = !!me.at && me.at !== 'office' && me.seated && want === me.at;
     if (gone) { /* nothing to do here */ }
     else if (idle && me.at) { me.target = null; if (want === me.at) me.start(sit(me.at)); else me.start(goDown()); }

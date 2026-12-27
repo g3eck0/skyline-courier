@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCity } from './city.js';
-import { Sim, newSave, autoplay, SIZES, STAGES, SHIFT, AWARDS, JOBS, DAY, level, RACKS, CELLS, HOUR, CARRIERS, DISTRICTS, holds, volume, area, HIRE } from './sim.js';
+import { Sim, newSave, autoplay, SIZES, STAGES, SHIFT, AWARDS, JOBS, DAY, level, RACKS, CELLS, HOUR, CARRIERS, DISTRICTS, holds, volume, area, HIRE, TODAY } from './sim.js';
 import { pack, BEDS } from './layout.js';
 
 import { seeded } from './testing.js';
@@ -329,7 +329,7 @@ test('your own vehicle can be given its next order while it is out', () => {
 });
 test('a lift puts its boxes on the far belt as long as there is room, and only waits when six stand there', () => {
   const sim = depot(), s = sim.s, put = (size, leg, spot) => Object.assign(box(sim, size, 'strip', 1, 1), { where: 'down', leg, spot, dock: 0, n: 0 }), spots = () => sim.at('down').filter(p => p.leg === 2).flatMap(p => sim.covers(p)).sort().join('');
-  const old = put('S', 2, 0), l = [0, 1, 2, 3].map(i => put('M', 0, i)); run(sim, 12); assert.equal(old.spot, 4); assert.ok(l.every(p => p.leg === 2)); assert.equal(spots(), '02345'); // one left over doesn't hold up the next four
+  const old = put('S', 2, 0), l = [0, 1, 2, 3].map(i => put('M', 0, i)); run(sim, 12);  assert.ok(l.every(p => p.leg === 2)); assert.equal(old.spot, 5); assert.equal(spots(), '12345'); // one left over doesn't hold up the next four
   const more = [0, 1, 2].map(i => put('S', 0, i)); run(sim, 12); assert.equal(more.filter(p => p.leg === 2).length, 1); assert.equal(spots(), '012345'); assert.equal(s.lifts.down.away, false);
   s.packages = s.packages.filter(p => p !== old && p !== l[2]); run(sim, 6); assert.ok(more.every(p => p.leg === 2)); assert.equal(spots(), '012345');
   s.packages = [put('L', 2, 4), put('XL', 0, 0)]; run(sim, 12); assert.equal(spots(), '012345'); assert.equal(s.packages[1].leg, 2);
@@ -376,13 +376,13 @@ test('a priority box never goes to the racks: it waits on the floor bay of an em
   const sim = depot(), s = sim.s, rush = d => box(sim, 'S', d, 1, 1, { svc: 'rush', due: s.time + 5e3, secs: 5e3 }), n = sim.call('bike', ORDER('docks')); run(sim, 6);
   const l = Array.from({ length: 8 }, (_, i) => rush(i % 2 ? 'strip' : 'stacks')), other = 1 - n; assert.match(sim.cant(l[0], 'up', 0), /Priority/); assert.match(sim.cant(l[0], 'store', 0), /Priority/);
   sim.move(sim.scan('you')); assert.ok(l.some(p => p.where === 'bay' && p.n === other)); // the one without a vehicle
-  for (let p; (p = sim.scan('you') || sim.tote('you'));) sim.move(p); assert.equal(sim.at('bay').length, 6); assert.equal(sim.at('floor').length, 2); // a full bay leaves the rest where they are
+  for (let p; (p = sim.scan('you') || sim.tote('you'));) sim.move(p); assert.equal(sim.at('bay', 0).length + sim.at('bay', 1).length, 6); assert.equal(TODAY.reduce((k, n) => k + sim.at('bay', n).length, 0), 2); // a full bay leaves the rest for the same-day area
   assert.ok(sim.at('bay').every(p => !sim.before(p))); const d = l.find(p => p.where === 'bay' && p.n === other).d;
   sim.order(n, ORDER(d)); for (let p; (p = sim.load('you'));) sim.move(p); assert.ok(sim.at('dock', n).length > 0 && sim.at('dock', n).every(p => p.d === d)); assert.equal(sim.at('store').length, 0);
 });
 test('the crew takes the box that is due soonest first, whichever came first or is promised to a vehicle', () => {
   const sim = depot(), add = (due, over) => box(sim, 'S', 'strip', 1, 1, { due, ...over }), c = add(3e4), a = add(1e4), b = add(2e4); for (const p of [a, b, c]) { assert.equal(sim.scan('w'), p); sim.move(p); }
-  const up = (due, spot, over) => add(due, { where: 'up', leg: 2, spot, ...over }), late = up(3e4, 0, { dock: 0 }), soon = up(1e4, 1); late.cell = 0; soon.cell = 1; assert.equal(sim.shelve('x'), soon); assert.equal(sim.shelve('y'), late);
+  const up = (due, spot, over) => add(due, { where: 'up', leg: 2, spot, ...over }), late = up(3e4, 3, { dock: 0 }), soon = up(1e4, 1); late.cell = 0; soon.cell = 1; assert.equal(sim.shelve('x'), soon); assert.equal(sim.shelve('y'), late);
 });
 test('load until full: any box that comes in goes along, and it does not ask to leave before it is full or has to', () => {
   for (const top of [null, 'full']) {
@@ -394,10 +394,23 @@ test('load until full: any box that comes in goes along, and it does not ask to 
   Object.assign(sim.rule(1), { on: true, call: 'bike', zones: ['strip'], top: 'full', empty: true }); box(sim, 'S', 'strip', 1, 1, { due: s.time + 4 * HOUR }); work(sim, 30); assert.equal(sim.at('dock', 1).length, 1); assert.equal(s.trips.length, 0);
   for (let i = 0; i < 3; i++) box(sim, 'S', 'stacks', 1, 1, { due: s.time + 6 * HOUR }); work(sim, 30); assert.equal(s.trips.length, 1); assert.equal(sim.at('trip').length, 4);
 });
+test('sorters scan every box: to the bay of the dock that wants it, to the same-day area if it is due today, else up', () => {
+  const sim = depot(), s = sim.s, n = sim.call('van', ORDER('strip')), a = box(sim, 'S', 'strip', 1, 1, { due: s.time + 9e5 }), b = box(sim, 'M', 'docks', 1, 1, { due: sim.today + 1 }), c = box(sim, 'S', 'docks', 1, 1, { due: s.time + 9e5 }); run(sim, 1.5); s.crew.push(hand(1, 'sorter'));
+  assert.equal(sim.load(9, false, false), null); assert.equal(sim.ready(9, false, false), null); s.crew.push(hand(2, 'loader')); assert.equal(sim.chore(2, 'loader'), a); sim.release(a); // the loaders leave them to the sorter, unless they have nothing else to do
+  for (const [p, to, at] of [[b, 'bay', TODAY], [a, 'bay', [n]], [c, 'up']].sort((x, y) => x[0].due - y[0].due)) { assert.equal(sim.scan(1), p); assert.equal(p.job.to, to); if (at) assert.ok(at.includes(p.job.n)); sim.move(p); }
+  s.docks[n].order = ORDER('strip', 'docks'); run(sim, 1.5); assert.equal(b.dock, n); s.docks[n].t = 0; run(sim, 5); for (let p; (p = sim.load(9, false, false));) sim.move(p); assert.ok([a, b].every(p => p.where === 'dock' && p.n === n)); // both ready for the loaders
+  const big = box(sim, 'L', 'stacks', 1, 1, { due: sim.today + 1 }); assert.match(sim.cant(big, 'bay', TODAY[1]) || '', /./); assert.equal(sim.scan(1), big); assert.equal(big.job.n, TODAY[0]); sim.move(big); assert.equal(big.where, 'bay');
+});
+test('a sorter takes the closest box, whatever it is, and a trolley for the racks leaves out what is due today', () => {
+  const sim = depot(), s = sim.s, add = (gap, over) => box(sim, 'S', 'strip', 1, 1, { due: s.time + 9e5, gap, ...over }), far = add(9, { svc: 'rush', due: s.time + 5e3 }), l = [3, 1, 2].map(g => add(g)), today = add(1.5, { due: sim.today }); sim.far = p => p.gap;
+  const p = sim.scan(1); assert.equal(p, l[1]); assert.deepEqual(sim.more(p, 1).map(q => q.gap), [1, 2, 3]); assert.equal(sim.scan(2), today); assert.ok(TODAY.includes(today.job.n)); assert.equal(sim.scan(3), far); assert.equal(far.job.to, 'bay');
+  const m = 1 - far.job.n, van = sim.call('van', ORDER('docks'), m), load = [5, 4, 6, 7].map(g => add(g, { d: 'docks' })); run(sim, 1.5); assert.equal(van, m); const first = sim.scan(4), list = sim.more(first, 4); // for one dock together, the back row first
+  assert.equal(first, load[1]); assert.deepEqual(list.map(q => [q.gap, q.job.to, q.job.n, q.job.spot]), [4, 5, 6, 7].map((g, i) => [g, 'bay', m, i]));
+});
 test('any box skips the racks when a vehicle at a dock is asking for it', () => {
   const sim = depot(), s = sim.s, n = sim.call('bike', ORDER('strip')); run(sim, 6); assert.equal(s.docks[n].state, 'ready');
   const p = box(sim, 'S', 'strip', 1, 1), other = box(sim, 'S', 'docks', 1, 1); run(sim, 1.5); assert.equal(p.dock, n); assert.equal(other.dock, undefined);
-  assert.equal(sim.scan('a'), other); assert.equal(other.job.to, 'up'); assert.equal(sim.scan('b'), null); assert.equal(sim.load('b'), p); assert.equal(p.job.to, 'dock'); sim.move(p);
+  assert.equal(sim.load('b'), p); assert.equal(p.job.to, 'dock'); sim.move(p); assert.equal(sim.scan('a'), other); assert.equal(other.job.to, 'up');
   s.docks[n].order = ORDER('strip', 'docks'); run(sim, 1.5); assert.equal(other.dock, undefined); // already on its way up
   p.svc = 'rush'; const late = box(sim, 'S', 'strip', 1, 1); run(sim, 1.5); assert.equal(late.dock, undefined); // nothing more once a rush box is aboard
 });
@@ -611,14 +624,17 @@ test('floors have six units: a save from when they had three keeps each unit on 
   assert.equal(sim.room('server'), 1); assert.ok(sim.setRoom(3, 'server')); assert.equal(sim.room('server'), 1.5); assert.ok(!sim.setRoom(4, 'server')); assert.ok(!sim.setRoom(4, 'dispatch')); assert.ok(sim.beside(3).includes(0) && !sim.beside(3).includes(6));
 });
 
-test('light boxes go on and off a belt in any order, freight only at its end, and longer belts hold more', () => {
+test('light boxes go on and off a belt at its open side, freight at its end, and longer belts hold more', () => {
   const sim = depot(), s = sim.s; s.packages.length = 0; for (const n of s.docks.keys()) s.docks[n] = null; sim.hold = () => false; s.cash = 1e5; s.equip.grav = true;
-  const put = (size, spot, extra) => Object.assign(box(sim, size, 'strip', 1, 1, { where: 'up', n: 0 }), { leg: 2, spot, ...extra }), big = put('XL', 0), a = put('S', 4), b = put('M', 5);
-  assert.equal(sim.cant(big, 'store', 0), 'Behind another box'); assert.ok(!sim.cant(a, 'store', 0)); assert.ok(!sim.claim(b, 'store', 0, 1));
-  s.packages = s.packages.filter(p => p !== a); sim.roll('up', 2); assert.deepEqual([b.spot, big.spot], [5, 0]); // someone is coming for that one
+  const put = (size, spot, extra) => Object.assign(box(sim, size, 'strip', 1, 1, { where: 'up', n: 0 }), { leg: 2, spot, ...extra }), big = put('XL', 0), a = put('S', 5), b = put('M', 4);
+  assert.equal(sim.cant(big, 'store', 0), 'Behind another box'); assert.equal(sim.cant(b, 'store', 0), 'Behind another box'); assert.ok(!sim.claim(a, 'store', 0, 1));
+  a.job.cart = true; assert.ok(!sim.claim(b, 'store', 0, 1)); sim.roll('up', 2); assert.deepEqual([a.spot, b.spot, big.spot], [5, 4, 0]); // on one trolley both can go
+  s.packages = s.packages.filter(p => p !== a); sim.roll('up', 2); assert.deepEqual([b.spot, big.spot], [5, 0]); // it comes over to this side, but stays in its row: someone is coming for it
   s.packages.length = 0; const load = n => Array.from({ length: n }, () => box(sim, 'S', 'strip')), fit = l => l.filter(p => !sim.claim(p, 'up', 0, 'you')).length;
   assert.equal(fit(load(16)), 10); assert.ok(sim.buyPart('belt')); s.packages.length = 0; assert.equal(fit(load(16)), 12); assert.equal(sim.rows, 4);
-  const l = s.packages.filter(p => p.job).slice(0, 4); sim.flank = () => 1; for (const p of s.packages) if (!l.includes(p)) p.job = null; assert.ok(sim.seat(l)); assert.deepEqual(l.map(p => p.job.spot), [1, 3, 5, 7]); // all on the side they stand on
+  s.stage = 2; s.racks[1] = true; for (let i = 0; i < 3; i++) assert.ok(sim.buyPart('belt')); assert.equal(sim.rows, 7); assert.ok(!sim.buyPart('belt')); s.packages.length = 0; assert.equal(fit(load(20)), 18);
+  const l = s.packages.filter(p => p.job).slice(0, 4), [c, d, e, f] = l; for (const p of s.packages) if (!l.includes(p)) p.job = null; assert.ok(sim.seat(l)); assert.deepEqual(l.map(p => p.job.spot), [0, 1, 2, 3]); // the far place of a row first
+  sim.move(d); assert.deepEqual([d.spot, c.job.spot], [0, 1]); sim.roll('up', 0); sim.move(f); sim.roll('up', 0); assert.deepEqual([f.spot, e.job.spot], [2, 3]); sim.move(e); sim.move(c); assert.deepEqual([c.spot, e.spot], [1, 3]); // whoever comes first gets it
 });
 
 test('a load lands in one drop area, the emptier one, and only spills over when it has to', () => {

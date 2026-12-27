@@ -397,9 +397,9 @@ def open_top(o, area, z):
 # how much deeper the building is than one row of units. The street begins after it. Must match FRONT in src/layout.js
 FRONT = 8.4
 GATES = .5, -6.9  # the two doors to the alley, one into each drop area. Must match GATES in src/layout.js
-# goods lifts in the middle of the building: x where each belt starts, y of its middle, and which way along x it runs. Must match GOODS in src/layout.js
-GOODS = (.55, -2.35, -1), (-.55, -5.65, 1)
-SHAFTS = [tuple(sorted((x - d * .02, x - d * 2.0))) + (y - .84, y + .84) for x, y, d in GOODS]
+# goods lifts in the middle of the building: x of the middle of each belt, y where it starts, and which way along y it runs. People work at the side away from the other lift. Must match GOODS in src/layout.js
+GOODS = (-.86, -6.32, 1), (.86, -3.4, -1)
+SHAFTS = [(x - .84, x + .84) + tuple(sorted((y - d * .02, y - d * 2.0))) for x, y, d in GOODS]
 CREW = (5.26, 6.92, 4.35, 5.3)  # the crew's lift
 
 
@@ -451,9 +451,7 @@ def base():
         for k in range(n):
             for s in (-1, 1):
                 m.box(x0 + (k + .5) * (x1 - x0) / n, y + s * .13, .001, .36, .07, .005, mat, 0, rot=-s * .8)
-    arrows(-5.5, -3.0, -2.35, 'glow_cyan'); arrows(3.0, 7.0, -5.65, 'glow_amber')  # in to the lift up, and from the lift down out to the docks
-    for y in (-3.25, -4.55):  # the walkway between the lifts, from the drop zone to the docks
-        m.box(0, y, 0, 5.0, .05, .004, 'paint_line', 0)
+    arrows(-5.5, -2.4, -2.95, 'glow_cyan'); arrows(2.4, 7.0, -3.6, 'glow_amber')  # in to the lift up, and from the lift down out to the docks
     for y in DOCKS:
         for s in (-1, 1):
             m.box(10.6, y + s * 1.25, -.004, 6, .09, .004, 'paint_line', 0)
@@ -510,9 +508,6 @@ def base():
     for k, x in enumerate((-6.3, -3.9, -1.5, .9, 3.3)):
         m.box(x, 4.96, 0, .1, .1, 3.4, 'plate_dark', .01)
     m.box(-2.9, 4.86, 1.35, 1.3, .26, .9, 'rust_red', .02); m.box(-2.9, 4.72, 1.43, 1.14, .02, .62, 'glow_screen', 0); m.box(-2.9, 4.715, 2.09, 1.14, .02, .12, 'glow_amber', 0); m.text('CONTRACTS', -2.9, 4.70, 2.15, .10, 'paint_black', .006)  # the contracts board
-    # charging posts for the lifting gear, against the lift shafts
-    for x, y, s in ((-.4, -1.13, 1), (.4, -1.13, 1), (-.6, -4.98, -1), (.2, -4.98, -1)):
-        m.box(x, y, 0, .46, .14, .62, 'plate_dark', .03); m.box(x, y + s * .075, .3, .22, .02, .14, 'glow_screen', 0); m.box(x, y - s * .075, .5, .36, .02, .04, 'glow_cyan', 0)
     # alley to the left
     m.box(-13.2, 3 - FRONT / 2, -.15, 1.2, 24 + FRONT, 13, 'brick', 0)
     for z in (4.6, 8.2, 11.8):
@@ -1076,7 +1071,7 @@ def sign():
 
 
 # the rack hall on the first floor. Places must match RACKS and SHELVES in src/layout.js
-RACKS = ((-6.3, 4.5, 5, 3, 'A'), (-6.3, 1.0, 5, 3, 'B'), (-6.3, 0, 4, 2, 'C'), (3.95, 1.0, 3, 3, 'D'), (-6.3, -9.5, 4, 2, 'E'), (2.7, 0, 4, 2, 'COLD'), (4.1, -2.45, 3, 3, 'F'), (-6.3, -5.65, 3, 3, 'G'), (-1.9, -9.5, 4, 3, 'H'), (2.5, -9.5, 4, 3, 'I'))
+RACKS = ((-6.3, 4.5, 5, 3, 'A'), (-6.3, 1.0, 5, 3, 'B'), (-6.3, 0, 4, 2, 'C'), (3.95, 1.0, 3, 3, 'D'), (-6.3, -9.5, 4, 2, 'E'), (3.1, 0, 4, 2, 'COLD'), (4.1, -2.45, 3, 3, 'F'), (-6.3, -5.65, 3, 3, 'G'), (3.1, -6.0, 4, 3, 'H'), (3.1, -9.5, 4, 3, 'I'))
 SHELVES = (.14, 1.18, 1.76)
 
 
@@ -1088,17 +1083,16 @@ def hall():
         w = n * 1.1; c = x + w / 2 - .55
         for q in (-1, 1):
             m.box(c, y + q * .52, .06, w, .05, .004, 'paint_line', 0); m.box(c + q * w / 2, y, .06, .05, 1.08, .004, 'paint_line', 0)
-    for x, y, w in ((-4.0, 2.75, 5.6), (4.9, 2.75, 3.8), (0, -3.9, 13.4), (0, -7.8, 13.4)):  # the wide aisles for lifting gear
+    for x, y, w in ((-4.0, 2.75, 5.6), (4.9, 2.75, 3.8), (-4.4, -3.9, 4.8), (4.4, -4.2, 4.8), (-4.4, -7.6, 4.8), (4.4, -7.75, 4.8)):  # the wide aisles for lifting gear
         m.box(x, y, .06, w, .06, .004, 'paint_yellow', 0)
         for k in range(round(w / .9)):
             for s in (-1, 1):
                 m.box(x - w / 2 + .45 + k * .9, y + s * .16, .06, .4, .05, .005, 'paint_line', 0, rot=s * .6)
     for x, y, d in GOODS:  # keep clear before the belts
-        for q in (-1, 1):  # people work along both sides
-            m.box(x + d * 1.75, y + q * .82, .06, 3.5, .06, .004, 'paint_yellow', 0)
-        for s in range(4):
+        m.box(x - d * .82, y + d * 2.45, .06, .06, 4.9, .004, 'paint_yellow', 0)  # people work along the open side
+        for s in range(3):
             for q in (-1, 1):  # chevrons: away from the lift up, towards the lift down
-                m.box(x + d * (3.8 + s * .5), y + q * .13, .06, .36, .07, .005, 'glow_cyan' if d < 0 else 'glow_amber', 0, rot=q * .8)
+                m.box(x + q * .13, y + d * (5.2 + s * .5), .06, .07, .36, .005, 'glow_cyan' if d > 0 else 'glow_amber', 0, rot=q * .8)
     for x in (.5, 1.5, 3.6, 4.5):  # charging posts for the gear kept up here
         m.box(x, 4.9, .06, .46, .16, .62, 'plate_dark', .03); m.box(x, 4.815, .36, .22, .02, .14, 'glow_screen', 0); m.box(x, 4.985, .56, .36, .02, .04, 'glow_cyan', 0); m.box(x, 4.13, .06, .62 if x > 2 else .5, 1.2, .004, 'paint_black', 0)
     return m.finish('hall')
@@ -1182,7 +1176,7 @@ def goods():
         m.box(0, 5.09, -1.92 + k * .148, 1.48, .035, .14, 'shutter', .012)
     m.box(0, 5.07, -1.92, 1.48, .05, .06, 'rust_yellow', .01)
     m.finish('goods_shutter')
-    for n, (y, face) in enumerate(((4.5, -1), (.6, 1), (-.15, -1), (-4.3, 1), (-7.0, -1), (-11.0, 1))):  # a floor bay before each dock; y is the middle of its back row, face the way out
+    for n, (y, face) in enumerate(((3.9, -1), (.1, 1), (-1.7, -1), (-5.5, 1), (-7.25, -1), (-11.05, 1))):  # a floor bay before each dock; y is the middle of its back row, face the way out
         m = Mesh(); x0, x1, a, b = 2.95, 5.2, y - face * .35, y + face * 1.05; lo, hi = min(a, b), max(a, b)
         for q in (lo, hi):
             m.box((x0 + x1) / 2, q, .001, x1 - x0 + .06, .06, .004, 'paint_yellow', 0)
@@ -1195,6 +1189,16 @@ def goods():
             m.box(q, b, .002, .24, .06, .006, 'glow_amber', 0)
         m.at = Matrix.Translation((x1 + .24, (lo + hi) / 2, .004)) @ Matrix.Rotation(-pi / 2, 4, 'X'); m.text(str(n + 1), 0, 0, 0, .42, 'paint_yellow', .003); m.at = Matrix()
         m.finish(f'bay_{n}')
+    m = Mesh(); x0, x1 = .4, 2.65  # the same-day area: two rows back to back, behind the lift down. Must match BAY.today in src/layout.js
+    for q in (-.7, .7):
+        m.box((x0 + x1) / 2, q, .001, x1 - x0 + .06, .06, .004, 'glow_cyan', 0)
+    for q in (x0, x1):
+        m.box(q, 0, .001, .06, 1.4, .004, 'glow_cyan', 0)
+    for k in range(1, 3):
+        m.box(x0 + k * .75, 0, .001, .02, 1.3, .003, 'paint_line', 0)
+    m.box((x0 + x1) / 2, 0, .001, x1 - x0 - .1, .02, .003, 'paint_line', 0)
+    m.at = Matrix.Translation(((x0 + x1) / 2, .92, .004)) @ Matrix.Rotation(-pi / 2, 4, 'X'); m.text('SAME DAY', 0, 0, 0, .26, 'paint_yellow', .003); m.at = Matrix()
+    m.finish('bay_today')
 
 
 def roof():

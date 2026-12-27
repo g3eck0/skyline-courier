@@ -11,21 +11,21 @@ import { pusher } from './trolley.js';
 import { SIZES, CELLS, RACKS } from './sim.js';
 import { litter } from './testing.js';
 import { shutIn } from './landing.js';
-import { GOODS, liftYaw, BAY, deckSpot, baySpot, cellAt, hallWalls, HALL, RACK_AT, RACK_D, CELL_W, SHELVES, DOCK, RIGS, parkedRig, BEDS, HOME, WALLS, SHELF, HULLS } from './layout.js';
+import { GOODS, setBelts, liftYaw, BAY, deckSpot, baySpot, cellAt, hallWalls, HALL, RACK_AT, RACK_D, CELL_W, SHELVES, DOCK, RIGS, parkedRig, BEDS, HOME, WALLS, SHELF, HULLS } from './layout.js';
 
-globalThis.self ??= globalThis;
+globalThis.self ??= globalThis; setBelts(+process.env.ROWS || 7); // the longest belts leave the least room
 const file = readFileSync(new URL('../assets/world.glb', import.meta.url));
 const { scene } = await new GLTFLoader().parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '');
 const person = scene.children.find(o => o.name === 'person');
 person.traverse(o => { if (o.name.startsWith('head_') && o.name !== 'head_crop') o.visible = false; });
 
 function lifter(k) { const model = clone(scene.getObjectByName(k)); model.position.set(0, 0, 0); return { model, mast: model.getObjectByName(k + '_mast') }; }
-const up = p => p.y > 3 ? 1 : 0, DECKS = Object.values(GOODS).filter(g => g.x !== undefined).map(g => ({ x: g.x, z: g.z, hx: GOODS.d / 2, hz: GOODS.w / 2, top: 1.4 })), hall = hallWalls(RACKS.map(() => true));
+const up = p => p.y > 3 ? 1 : 0, DECKS = Object.values(GOODS).filter(g => g.x !== undefined).map(g => ({ x: g.x, z: g.z, hx: GOODS.w / 2, hz: GOODS.d / 2, top: 1.4 })), hall = hallWalls(RACKS.map(() => true));
 /** The building without its lifts moving. floor: where the worker starts. */
 function stage(floor = 0, owned = 1) { // owned: how many lifters of each kind
   const root = new Group(), boxes = [];
   const world = {
-    boxes, van: false, level: up, side: (where, n, at, size) => where === 'dock' ? Math.PI / 2 : GOODS[where] ? liftYaw(where, at, size) : (where === 'bay' ? BAY.face[n] : where === 'store' ? RACK_AT[CELLS[n].bay].face : 1) > 0 ? Math.PI : 0,
+    boxes, van: false, level: up, side: (where, n, at, size) => where === 'dock' ? Math.PI / 2 : GOODS[where] ? liftYaw(where, size) : (where === 'bay' ? BAY.face[n] : where === 'store' ? RACK_AT[CELLS[n].bay].face : 1) > 0 ? Math.PI : 0,
     solids: (me, skip) => [...(floor ? hall : WALLS), ...DECKS, ...Object.values(world.rigs[floor]).flatMap(b => b.parked.flatMap(r => parkedRig(r.home))), ...(me.rig && !floor ? [SHELF] : []), ...(world.van ? [{ x: DOCK.x + HULLS.van[0] + HULLS.van[1] / 2, z: DOCK.z[1], hx: HULLS.van[1] / 2, hz: HULLS.van[2], top: 9 }] : []), ...boxes.filter(b => !b.by && b.pos.y < .2 && b !== skip).map(b => ({ x: b.pos.x, z: b.pos.z, hx: b.dims[0] / 2, hz: b.dims[2] / 2, yaw: b.yaw, top: b.dims[1] }))],
     standable: (at, box) => standable(at, world.solids({}, box)), yields: () => false, take(b, by) { b.by = by; }, drop(b) { b.by = null; b.pos.copy(b.goal); b.where = 'done'; },
     spot(d, b) { const s = d.to === 'dock' ? { x: DOCK.x + b.dims[2] / 2 + .02, y: BEDS[d.kind].y, z: DOCK.z[1] } : d.to === 'store' ? cellAt(d.n, b.size) : d.to === 'bay' ? baySpot(d.n, b.size, d.spot || 0) : deckSpot(d.to, floor, b.size, d.spot || 0, true); b.goal = new Vector3(s.x, s.y, s.z); return s; },
@@ -97,7 +97,7 @@ test('a lifter and its load never go through walls, racks, decks, boxes or the v
   const bad = []; let slowest = 0;
   let turn = 0; const run = (name, size, floor, from, dest, slot, boxes = FLOORS[0]) => {
     const owned = turn++ % 3 + 1, { world, me } = stage(floor, owned), parked = Object.values(RIGS[floor]).flatMap(homes => homes.slice(0, owned)), others = () => parked.filter(p => p !== me.rig.home).map(({ x, z, yaw }) => { const s = Math.cos(yaw), a = z + .02 * s, b = z + .62 * s; return [x - .36, x + .36, floor * HALL, floor * HALL + 1.2, Math.min(a, b), Math.max(a, b)]; }); if (!floor) { world.van = true; crowd(world, boxes, slot); }
-    const b = put(world, size, from.x, from.z, from.yaw ?? (GOODS[from.where] && SIZES[size].need ? Math.PI / 2 : 0), from.y || 0, from.where, from.n); let worst = { d: 0 }, t = 0;
+    const b = put(world, size, from.x, from.z, from.yaw ?? (GOODS[from.where] && !SIZES[size].need ? Math.PI / 2 : 0), from.y || 0, from.where, from.n); let worst = { d: 0 }, t = 0;
     me.target = b; me.start((function* () { yield* me.carry(b, dest); yield* me.park(); })());
     while (me.busy && t < 60) { me.update(1 / 30); t += 1 / 30; if (me.rig && Math.round(t * 30) % 2 === 0) { const h = hits(me, world, [...FIXED[floor], ...(floor ? [] : VAN), ...others()]); if (h.d > worst.d) worst = { ...h, t: +t.toFixed(1) }; } }
     slowest = Math.max(slowest, t); if (worst.d > .03 || me.busy) bad.push(`${size} ${name}: ${JSON.stringify(worst)} ${t.toFixed(0)} s`);
@@ -117,18 +117,18 @@ test('nobody passes through a box, feet stay put, hands stay on', () => {
   let bad = 0;
   const run = (size, floor, from, dest, slot, boxes = FLOORS[0]) => {
     const { world, me } = stage(floor); if (!floor) crowd(world, boxes, slot);
-    const b = put(world, size, from.x, from.z, from.yaw ?? (GOODS[from.where] && SIZES[size].need ? Math.PI / 2 : 0), from.y || 0, from.where, from.n), r = perform(me, world, b, dest);
+    const b = put(world, size, from.x, from.z, from.yaw ?? (GOODS[from.where] && !SIZES[size].need ? Math.PI / 2 : 0), from.y || 0, from.where, from.n), r = perform(me, world, b, dest);
     rows.push(`${size.padEnd(2)} ${from.where || 'floor'}${from.n ?? ''} to ${dest.kind || dest.to + (dest.n ?? '')} ${r.secs.toFixed(1)} s, deepest ${(r.worst.d * 100).toFixed(1)} cm ${JSON.stringify(r.worst)}, foot slide ${(r.slide * 100).toFixed(1)} cm, reach short by ${(r.stretch * 100).toFixed(1)} cm`);
     if (r.worst.d > .012 || r.slide > .01 || r.stretch > .012) bad++;
   };
   FLOORS.slice(0, 2).forEach(f => f.forEach((p, i) => run(p.size, 0, p, i % 2 ? { to: 'up' } : { to: 'dock', kind: SIZES[p.size].need || i % 4 ? 'van' : 'bike' }, i, f)));
   for (const size of ['S', 'M', 'L', 'XL']) { // off the lift, onto a bay and off it again
     run(size, 0, { ...deckSpot('down', 0, size, 2, true), where: 'down' }, { to: 'bay', n: 1 }); run(size, 0, { ...baySpot(0, size, 0), where: 'bay', n: 0 }, { to: 'dock', kind: 'van' });
-    run(size, 1, { ...deckSpot('up', 1, size, 2, true), where: 'up' }, { to: 'down', n: 0 }); run(size, 0, FLOORS[0].find(p => p.size === size) || { x: -3.8, z: 5.1 }, { to: 'bay', n: 1 }); // what loaders take straight from one lift to the other, or from the floor to a bay
+    run(size, 1, { ...deckSpot('up', 1, size, 2, true), where: 'up' }, { to: 'down', n: 0 }); run(size, 0, FLOORS[0].find(p => p.size === size) || { x: -3.8, z: 5.1 }, { to: 'bay', n: 1 }, FLOORS[0].findIndex(p => p.size === size)); // what loaders take straight from one lift to the other, or from the floor to a bay
     for (const n of SIZES[size].need ? [2, 17] : [2, 7, 12, 17, 32, 36]) { run(size, 1, { ...deckSpot('up', 1, size, 2, true), where: 'up' }, { to: 'store', n }); run(size, 1, { ...cellAt(n, size), where: 'store', n }, { to: 'down', n: 0 }); } // every shelf height, both ways round
   }
   for (const [floor, a, b, da, db] of [ // two parcels at once: a goes on top of b
-    [0, { x: -3.8, z: 5.1 }, { x: -6.1, z: -.3 }, { to: 'up', spot: 2 }, { to: 'up', spot: 0 }], [1, { ...deckSpot('up', 1, 'S', 4, true), where: 'up' }, { ...deckSpot('up', 1, 'S', 5, true), where: 'up' }, { to: 'store', n: 12 }, { to: 'store', n: 7 }],
+    [0, { x: -3.8, z: 5.1 }, { x: -6.1, z: -.3 }, { to: 'up', spot: 2 }, { to: 'up', spot: 0 }], [0, { x: -3.8, z: 5.1 }, { x: -6.1, z: -.3 }, { to: 'bay', n: 1, spot: 1 }, { to: 'bay', n: 1, spot: 0 }], [0, { x: -3.8, z: 5.1 }, { x: -6.1, z: -.3 }, { to: 'bay', n: 1, spot: 3 }, { to: 'bay', n: 1, spot: 0 }], [1, { ...deckSpot('up', 1, 'S', 3, true), where: 'up' }, { ...deckSpot('up', 1, 'S', 5, true), where: 'up' }, { to: 'store', n: 12 }, { to: 'store', n: 7 }],
     [1, { ...cellAt(12, 'S'), where: 'store', n: 12 }, { ...cellAt(2, 'S'), where: 'store', n: 2 }, { to: 'down', n: 0, spot: 2 }, { to: 'down', n: 0, spot: 0 }], [1, { ...cellAt(2, 'S'), where: 'store', n: 2 }, { ...cellAt(7, 'S'), where: 'store', n: 7 }, { to: 'down', n: 0, spot: 2 }, { to: 'down', n: 0, spot: 0 }],
     [0, { ...baySpot(0, 'S', 3), where: 'bay', n: 0 }, { ...baySpot(0, 'S', 4), where: 'bay', n: 0 }, { to: 'up', spot: 2 }, { to: 'up', spot: 0 }]]) {
     const { world, me } = stage(floor), [top, low] = [a, b].map(p => put(world, 'S', p.x, p.z, p.yaw ?? 0, p.y || 0, p.where, p.n)), r = perform(me, world, low, db, { box: top, dest: da });

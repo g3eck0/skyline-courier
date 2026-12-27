@@ -12,20 +12,20 @@ Everything is in one self-contained file, `index.html`, which also opens straigh
 
     floor -> lift up -> racks -> lift down -> vehicle
 
-1. **Floor.** A signed contract is dumped here. Sorters scan each box and put it on the belt of the lift up.
+1. **Floor.** A signed contract is dumped here. Sorters scan every box, closest first and whichever contract it's from, and carry it to the floor bay of the dock whose vehicle wants it, to the same-day area behind the lifts if it's due before the next 18:00 and has no vehicle, or else to the lift up.
 2. **Lift up.** Warehouse workers take boxes off the belt upstairs and rack them by zone, heavy ones on the bottom shelf.
 3. **Lift down.** Once a vehicle has an order, loaders fetch its boxes from the racks, or straight off the lift up, and send them down.
 4. **Vehicle.** Loaders carry them aboard, or put them on the floor bay in front of the dock until a vehicle is there. Leftovers go back up only if the next order doesn't want them. With nothing ordered, loaders start a load on the back row of each free bay: up to three light boxes for one zone, due soonest first, that fit the dock's standing order.
 
-Whatever the job, the crew takes the box that is due soonest first. There are shortcuts. A box that a waiting vehicle has asked for skips sorting and the racks, and so does one that finds the racks full. Priority boxes, which are 2-hour rushes and anything that's late, never go to the racks: one with no vehicle yet waits on a dock's floor bay, at an empty dock if there is one. The Garage has no racks, so everything goes straight from the floor. Drones land on the roof, so a loader takes their boxes up from the rack floor.
+Sorters take the closest box, as only the scanner tells them what it is. In every other job the crew takes the box that is due soonest first. There are shortcuts. A box that a waiting vehicle has asked for skips the racks, and so does one that finds them full. With a sorter on the crew, loaders load from the floor bays and the same-day area first, and only fetch from the floor when there's nothing else to load. Priority boxes, which are 2-hour rushes and anything that's late, never go to the racks: one with no vehicle yet waits on a dock's floor bay, at an empty dock if there is one, or in the same-day area when those are full. The Garage has no racks, so everything goes straight from the floor. Drones land on the roof, so a loader takes their boxes up from the rack floor.
 
 ### Goods lifts
 
-- The two lifts stand in the middle of the building with a walkway between them, facing opposite ways: the lift up faces the drop zone, the lift down faces the docks. The crew's lift is in the back wall.
-- Each lift has a belt on both floors. A belt is two wide and three rows long, so it holds 6 small boxes. Longer belts (Gear, or the lift's own panel) add a row at a time, up to five. A crate takes 2 places, freight takes 4.
-- Light boxes go on and off at both long sides, in any order. Crates and freight go on and off at the end of the belt.
+- The two lifts stand side by side in the middle of the building: the lift up on the side of the drop zone, with its belt running to the back, the lift down on the side of the docks, with its belt running to the front. The crew's lift is in the back wall.
+- Each lift has a belt on both floors. A belt is two wide and three rows long, so it holds 6 small boxes. Longer belts (Gear, or the lift's own panel) add a row at a time, up to seven. A crate takes 2 places, freight takes 4.
+- Each belt is worked from its outer side, as the other lift is in the way on the inside. Light boxes are put down on the near half and the belt moves them over to the far half. At the other end they come back to the near half as soon as there is room. Crates and freight go on and off at the end of the belt.
 - The lift carries two rows (4 places) a trip. It leaves when full, or a moment after the last box was put on.
-- At the far end boxes roll out one by one as soon as there is room. A box left on the belt doesn't hold up the rest.
+- At the far end boxes roll out one by one as soon as there is room. A box left on the belt only holds up the one behind it in its row.
 - At most 10 places' worth of boxes can be on, in or on the way to one lift (`FLOW` in `src/sim.js`), and 2 more for each extra row. That much always finds room, so the crew can't all get stuck at one end with a box in hand.
 - People carrying a box get a place on the belt when they arrive, first come, first served. Heavy boxes get theirs just before they are picked up.
 
@@ -49,7 +49,7 @@ A manager who is allowed to sign contracts signs nothing while any box is late, 
 - A day lasts 24 minutes of play. The delivery window, when people can receive boxes, is 06:00 to 18:00. A vehicle loaded outside it can be told to leave at 6am by itself, and hired vehicles arrive at any hour, so they can be loaded overnight.
 - Time can run faster at any hour: up to 3x in the Garage, 5x from the Shopfront and 10x from the Depot. An ambush or a police scan runs at normal speed.
 - The crew works from 05:00 to 17:00, then rides the lift down and walks home. The night shift works from 17:00 to 05:00. Drivers work the delivery window, 06:00 to 18:00, and finish a round that's still out. Sales, management and the automation desk count only while someone on that shift does them. Without a night shift only the player's character works at night, and automation stops. Payday is every 6 hours.
-- Crew with nothing to do rest in the lounge, if there is one. It holds 8 and is always beside the office, where the crew's lift stops. Now and then one steps out to the corner for a vape.
+- Crew with nothing to do rest in the lounge, if there is one. It holds 3, so most of the crew stays close to the work, and is always beside the office, where the crew's lift stops. Now and then one steps out to the corner for a vape.
 
 ### Crew and gear
 
