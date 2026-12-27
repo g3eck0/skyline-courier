@@ -4,7 +4,7 @@
 
 An incremental delivery-company game in a clean sci-fi port city. **This is a test build**. You start alone in a garage: accept a contract, watch it get dumped on your floor, choose what a courier should take and send it off. Later come lifting gear, trolleys, staff who work shifts, your own vehicles, a rack warehouse with goods lifts, standing orders for each dock and two office floors.
 
-Everything is in one self-contained file, `index.html`, which also opens straight from disk. It needs WebGL 2. Designed for a 1080p landscape screen with mouse, keyboard, gamepad or touch. "How it works" in the menu covers the rules and controls. Progress is kept in the browser's local storage, and in Supabase once that is set up.
+Everything is in one self-contained file, `index.html`, which also opens straight from disk. On Android, open the link in Chrome and choose ⋮ > Add to Home screen > Install to get it as an app (`manifest.webmanifest`). It needs WebGL 2. Designed for a 1080p landscape screen with mouse, keyboard, gamepad or touch. "How it works" in the menu covers the rules and controls. Progress is kept in the browser's local storage, and in Supabase once that is set up.
 
 ## Design
 
@@ -99,6 +99,8 @@ Models and baked light are generated in Blender 4.2:
 
     blender -b --factory-startup -P tools/textures.py -- TEXTURE_DIR assets
     blender -b --factory-startup -P tools/build_assets.py -- assets          # slow; add "quick" for a draft
+
+The app icon is the van in front of the city, rendered from `assets/world.glb` by `node tools/icon.mjs`.
 
 Surface scans are from [ambientCG](https://ambientcg.com), all CC0: Asphalt031, Cardboard004, Concrete034, Concrete046, Concrete048, CorrugatedSteel007A, CorrugatedSteel009, Fabric061, Leather037, Metal009, PaintedMetal002, Plastic004. Fonts: Michroma and Saira, both SIL Open Font License.
 
