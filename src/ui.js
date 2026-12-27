@@ -14,8 +14,8 @@ const btn = (act, label, { go, off, why } = {}) => `<button class="btn ${go ? 'g
 
 export function createUI(sim, stage, view, sound, sys, pick) {
   const s = sim.s, html = {}, city = createCity();
-  // sel: id of the item under the cursor. open: its menu is up. tab: a management page is up. column: where across the building the cursor last was, so going up and down doesn't drift. beside: the item the menu last chose its side for. picking: a dock's menu shows its single boxes. jobbing: the job the crew page is showing. nights: it's showing the night shift. signed: the contracts page is showing the ones you've signed
-  let tab = null, sel = null, open = false, slot = -1, pad = false, picking = false, jobbing = null, nights = false, signed = false, column = 0, beside = null, items = [], leave = null, pressed = null;
+  // sel: id of the item under the cursor. open: its menu is up. tab: a management page is up. column: where across the building the cursor last was, so going up and down doesn't drift. beside: the item the menu last chose its side for. picking: a dock's menu shows its single boxes. jobbing: the job the crew page is showing. nights: it's showing the night shift. signed: the contracts page is showing the ones you've signed. long: the list on the left shows 10 lines, not 5
+  let tab = null, sel = null, open = false, slot = -1, pad = false, picking = false, jobbing = null, nights = false, signed = false, long = false, column = 0, beside = null, items = [], leave = null, pressed = null;
   const put = (el, h) => { // only touch the page when something changed, and keep focus where it was
     if (html[el.id] === h || pressed && el.contains(pressed)) return; // a button redrawn under a finger would lose the tap
     const a = document.activeElement, act = el.contains(a) && a.dataset.act, top = el.scrollTop;
@@ -154,9 +154,9 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   const risky = own => { const all = s.packages.filter(p => own(p.contract)), l = all.filter(p => p.risk); return l.length ? `<p>${riskOf(l[0], l.length < all.length ? ` (${l.length} of ${all.length})` : '')}</p>` : ''; };
   /** Everything you've promised, soonest first. The edge is green while early, amber once overdue. A van means boxes are out for delivery, with how many if it isn't all of them. */
   function jobList() {
-    const jobs = s.contracts.filter(c => !c.term).sort((a, b) => a.due - b.due), max = 5 - s.terms.length, more = jobs.length - max;
+    const jobs = s.contracts.filter(c => !c.term).sort((a, b) => a.due - b.due), room = n => Math.max(0, n - s.terms.length), max = room(long ? 10 : 5), more = jobs.length - max;
     const out = (own, all) => { const n = s.packages.filter(p => p.where === 'trip' && own(p.contract)).length; return n ? `<i role="img" aria-label="${n} out for delivery"><svg viewBox="0 0 24 24"><path d="M2 6h12v10H2zM14 10h4l4 3v3h-8zM6 19h.01M18 19h.01"/></svg>${n < all ? n : ''}</i>` : ''; }, trace = Math.round(s.trace);
-    return (trace > 1 ? `<div class="trace"><b>Police trace</b><span>${trace}%</span></div>` : '') + (s.alarm ? `<div class="trace"><b>Management is not happy</b><span>${sim.overdue.length} late</span></div><p>${s.alarm.told ? 'Busy at the automation desk getting them delivered. Staff treat them as urgent' : 'On the way to the automation desk to get them delivered'}. No contracts signed until then</p>` : '') + (sim.unmanned ? `<div class="trace"><b>Automation stopped</b></div><p>Set up at ${n_(sim.unmanned, 'dock')}, but there’s no operator on the ${sim.onShift ? 'day' : 'night'} shift</p>` : '') + s.terms.map(t => `<div class="${t.got >= t.perDay ? 'done' : 'term'}"><b>${esc(t.client)}</b>${out(id => s.contracts.some(c => c.id === id && c.term === t.id))}<span>${Math.min(t.got, t.perDay)}/${t.perDay} today</span></div>${risky(id => s.contracts.some(c => c.id === id && c.term === t.id))}`).join('') + jobs.slice(0, more > 0 ? max - 1 : max).map(c => { const w = sum(c); return `<div class="${s.time > c.due ? 'over' : w.fresh ? 'early' : ''}"><b>${esc(c.client)}</b><em>${c.left}</em>${out(id => id === c.id, c.left)}<span class="${c.rush && s.time < c.due ? 'hot' : ''}">${left(c.due)}</span></div>${risky(id => id === c.id)}`; }).join('') + (more > 0 ? `<div><span>and ${more + 1} more</span></div>` : '');
+    return (trace > 1 ? `<div class="trace"><b>Police trace</b><span>${trace}%</span></div>` : '') + (s.alarm ? `<div class="trace"><b>Management is not happy</b><span>${sim.overdue.length} late</span></div><p>${s.alarm.told ? 'Busy at the automation desk getting them delivered. Staff treat them as urgent' : 'On the way to the automation desk to get them delivered'}. No contracts signed until then</p>` : '') + (sim.unmanned ? `<div class="trace"><b>Automation stopped</b></div><p>Set up at ${n_(sim.unmanned, 'dock')}, but there’s no operator on the ${sim.onShift ? 'day' : 'night'} shift</p>` : '') + s.terms.map(t => `<div class="${t.got >= t.perDay ? 'done' : 'term'}"><b>${esc(t.client)}</b>${out(id => s.contracts.some(c => c.id === id && c.term === t.id))}<span>${Math.min(t.got, t.perDay)}/${t.perDay} today</span></div>${risky(id => s.contracts.some(c => c.id === id && c.term === t.id))}`).join('') + jobs.slice(0, max).map(c => { const w = sum(c); return `<div class="${s.time > c.due ? 'over' : w.fresh ? 'early' : ''}"><b>${esc(c.client)}</b><em>${c.left}</em>${out(id => id === c.id, c.left)}<span class="${c.rush && s.time < c.due ? 'hot' : ''}">${left(c.due)}</span></div>${risky(id => id === c.id)}`; }).join('') + (long && more > 0 ? `<div><span>and ${more} more</span></div>` : '') + (jobs.length > room(5) ? `<button data-act="long" aria-expanded="${long}">${long ? 'Hide' : `Show ${more} more`}</button>` : '');
   }
   /** Vehicles a contract's boxes could go on: those at the docks, and what can be hired for an empty one. */
   const ways = id => [...[...s.docks.keys()].filter(n => sim.slot(n) && !sim.unfit(n)).map(n => ({ n, kind: sim.slot(n).kind })), ...sim.options().filter(o => !sim.cantCall(o.kind))].map(w => ({ ...w, list: sim.picks(id, w.kind, w.n) })).filter(w => w.list.length);
@@ -295,6 +295,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   function idleHands() { if (sim.crew('loader').length || sim.crew('sorter').length) return; if (sim.away) toast('You’re out driving. Loading starts when you’re back'); else if (/operator|sales|manager|hand/.test(sim.duty)) toast('Nobody is loading. Change your job or hire a loader', 'amber'); }
   function act(a) {
     let [k, x, y, z] = a.split(':'); const n = +x;
+    if (k === 'long') { long = !long; sound('tap'); return refresh(); }
     if (k === 'speed') { sys.faster(); sound('tap'); return refresh(); }
     const ok = r => { sound(r ? 'pick' : 'bad'); return r; };
     if (k === 'take') { ok(sim.accept(n)); } // the window stays up, so you can take several
@@ -387,7 +388,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
     const it = items.find(i => i.id === sel); if (sel && !it) { sel = null; open = false; }
     if (it) { view.focus = it.c; if (it.f !== stage.view) stage.look(it.f); }
     put($('money'), `<b class="${s.cash < 0 ? 'bad' : ''}">${money(s.cash)}</b><span>Day ${sim.day}, ${time()}${sim.shut ? ', delivery window opens 06:00' : ''}${s.storm ? ' <span class="amber">Storm</span>' : ''}</span>`);
-    put($('jobs'), jobList());
+    put($('jobs'), jobList()); $('jobs').classList.toggle('long', long);
     const w = waitList(); if (w && !html.waits) sound('ready'); put($('waits'), w);
     if (!popup() && $('panel').contains(document.activeElement)) document.activeElement.blur(); if (popup() && ($('panel').hidden || beside !== sel)) $('panel').classList.toggle('left', (open || slot >= 0) && !!it && view.across(it.c) > 1 - 350 / innerWidth); beside = sel; $('panel').hidden = !popup(); if (tab) put($('panel'), (tab in COMPANY && slot < 0 ? strip() : '') + TABS[tab][1]()); else if (open) put($('panel'), menuFor());
     const h = popup() ? '' : sel ? `${caption()}<kbd>${pad ? 'A' : 'Open'}</kbd>` : hintText(); $('caption').hidden = !h; put($('caption'), h); $('deck').hidden = $('floors').hidden = popup(); put($('deck'), deck()); put($('floors'), floors());
@@ -398,7 +399,7 @@ export function createUI(sim, stage, view, sound, sys, pick) {
   document.addEventListener('pointerdown', e => { pressed = e.target; }, true);
   for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { const p = pressed; setTimeout(() => { if (pressed === p) pressed = null; }, type === 'pointerup' ? 80 : 0); }, true);
   document.addEventListener('click', () => { pressed = null; }, true);
-  document.addEventListener('click', e => { if (pad && e.detail) setPad(false); if (e.target.closest('#hud > .icons, #deck, #floors')) document.activeElement.blur(); const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act); });
+  document.addEventListener('click', e => { if (pad && e.detail) setPad(false); if (e.target.closest('#hud > .icons, #deck, #floors, #jobs')) document.activeElement.blur(); const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act); });
 
   // ------------------------------------------------------------ gamepad and keys
   function setPad(v) { pad = v; document.body.classList.toggle('pad', v); }
