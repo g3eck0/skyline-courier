@@ -808,9 +808,9 @@ export class Sim {
 
   // ------------------------------------------------------------ people and fleet
   /** Someone new looks for work in every job on either shift that has a place and nobody waiting. At payday they all make way for others. */
-  recruit(all) {
+  recruit(all, roles = Object.keys(JOBS)) {
     const s = this.s; if (all) s.applicants = []; const taken = new Set([...s.crew, ...s.applicants].map(m => m.name));
-    for (const night of [false, true]) for (const role of Object.keys(JOBS)) if (!this.cantTake(role, night) && !s.applicants.some(m => m.role === role && !!m.night === night)) {
+    for (const night of [false, true]) for (const role of roles) if (!this.cantTake(role, night) && !s.applicants.some(m => m.role === role && !!m.night === night)) {
       const name = this.pick(NAMES.filter(n => !taken.has(n)));
       taken.add(name);
       const m = { id: s.nextId++, name, role, knack: role, night, trait: this.pick(Object.keys(TRAITS)), skill: Math.round(this.between(1, 2.6 + s.stage * 1.6) * 10) / 10, mood: 80, look: Math.floor(this.rnd() * 6) };
@@ -819,19 +819,21 @@ export class Sim {
   }
   /** The scale for the job and grade. Nobody earns more than the top of it. */
   ask(m) { return Math.round(scale(m)[grade(m)] * (1 - .15 * this.room('lounge'))); }
-  /** Room for this many on each shift. */
-  get places() { return 5 + this.s.stage * 4; }
-  crowded(night) { return this.s.crew.filter(m => !!m.night === !!night).length >= this.places; }
+  /** Room for this many on a shift: everyone its jobs can take. */
+  places(night) { return Object.values(JOBS).reduce((n, j) => n + (night && j.day ? 0 : j.max[this.s.stage]), 0); }
+  /** A vehicle of yours with nobody to drive it. */
+  get undriven() { const s = this.s; return s.fleet.find(f => CARRIERS[f.kind].driver && !s.crew.some(c => c.id === f.driver)); }
   /** The place a job is done in that you don't have yet, or null. */
   unready(role) { const s = this.s; return role === 'operator' && !this.room('dispatch') ? 'Needs an automation desk' : role === 'mechanic' && !this.room('workshop') ? 'Needs a workshop' : ['sales', 'manager'].includes(role) && !s.floors ? 'Needs an office floor' : null; }
   cantTake(role, night = false) { const no = night && JOBS[role].day ? 'Only works days' : this.unready(role); if (no) return no; const max = JOBS[role].max[this.s.stage]; return this.crew(role, !!night).length >= max ? `Only ${max} here for now` : null; }
   hire(id) {
     const s = this.s, i = s.applicants.findIndex(m => m.id === id);
-    if (i < 0 || s.stage < 1 || this.crowded(s.applicants[i].night) || this.cantTake(s.applicants[i].role, s.applicants[i].night)) return false;
+    if (i < 0 || s.stage < 1 || this.cantTake(s.applicants[i].role, s.applicants[i].night)) return false;
     const m = s.applicants.splice(i, 1)[0];
     s.crew.push(m);
-    const f = m.role === 'driver' && s.fleet.find(f => CARRIERS[f.kind].driver && !s.crew.some(c => c.id === f.driver));
+    const f = m.role === 'driver' && this.undriven;
     if (f) f.driver = m.id;
+    if (this.undriven) this.recruit(false, ['driver']); // no waiting for payday with a vehicle standing idle
     this.emit('hired', { id: m.id });
     return true;
   }
@@ -842,7 +844,7 @@ export class Sim {
     for (const f of s.fleet) if (f.driver === id) f.driver = null;
     this.letGo(id);
     m.role = role; m.wage = this.ask(m);
-    const f = role === 'driver' && s.fleet.find(f => CARRIERS[f.kind].driver && !s.crew.some(c => c.id === f.driver)); if (f) f.driver = id;
+    const f = role === 'driver' && this.undriven; if (f) f.driver = id;
     this.emit('job', { id });
     return true;
   }
@@ -871,6 +873,7 @@ export class Sim {
     this.pay(-c.price, 'vehicle');
     const spare = c.driver && s.crew.find(m => m.role === 'driver' && !s.fleet.some(f => f.driver === m.id));
     s.fleet.push({ id: s.nextId++, kind, driver: spare ? spare.id : null, busy: false, km: 0, wear: 0, fix: null, bay: this.lots(kind)[0] });
+    if (this.undriven) this.recruit(false, ['driver']);
     return true;
   }
   /** Why a vehicle of yours can't give up its dock now, or null. */

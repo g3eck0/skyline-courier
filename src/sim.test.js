@@ -34,12 +34,20 @@ test('the night shift works only from five in the afternoon to five in the morni
 test('the night shift has every job of the day crew but driving, with its own places, the same pay and its own people at the desks', () => {
   const sim = make(1, { ...STAFF, stage: 2, rooms: ['dispatch', 'workshop', 'office'], floors: 1, cash: 1e5 }), s = sim.s, jobs = night => s.applicants.filter(m => !!m.night === night).map(m => m.role).sort(); s.crew = [];
   sim.recruit(true); assert.deepEqual(jobs(false), Object.keys(JOBS).sort()); assert.deepEqual(jobs(true), jobs(false).filter(r => r !== 'driver')); assert.ok(s.applicants.every(m => m.name));
-  s.crew = Array.from({ length: sim.places }, (_, i) => hand(100 + i, 'loader')); const id = s.applicants.find(m => m.night && m.role === 'loader').id; assert.match(sim.cantTake('loader'), /Only/); assert.ok(sim.hire(id)); // a full day crew leaves the night's places alone
+  s.crew = Array.from({ length: sim.places() }, (_, i) => hand(100 + i, 'loader')); const id = s.applicants.find(m => m.night && m.role === 'loader').id; assert.match(sim.cantTake('loader'), /Only/); assert.ok(sim.hire(id)); // a full day crew leaves the night's places alone
   const m = s.crew.at(-1); assert.equal(sim.ask({ ...m, night: false }), sim.ask(m)); m.skill = 10; for (let i = 0; i < 9; i++) sim.raise(id); assert.equal(sim.nextPay(m), undefined);
   s.crew = [hand(80, 'operator'), hand(81, 'sales')]; at(sim, 12); assert.ok(sim.running); const day = sim.rate(); at(sim, 1); assert.ok(!sim.running && sim.rate() < day);
   s.crew.push({ ...hand(82, 'operator'), night: true }, { ...hand(83, 'sales'), night: true }); assert.ok(sim.running); assert.equal(sim.rate(), day); at(sim, 12); assert.equal(sim.rate(), day); // not twice as good
   s.crew = [{ ...hand(84, 'loader'), night: true }]; assert.equal(sim.assignJob(84, 'driver'), false); for (const [h, on] of [[5.9, false], [6, true], [17.9, true], [18, false]]) { at(sim, h); assert.equal(sim.driving, on); }
   const old = make(1, { ...STAFF, crew: [{ ...hand(85, 'driver'), night: true }, hand(86, 'driver')], applicants: [{ ...hand(87, 'driver'), night: true }] }).s; assert.deepEqual(old.crew.map(m => m.role), ['loader', 'driver']); assert.ok(!old.applicants.some(m => m.night && m.role === 'driver')); // a save from when there were night drivers
+});
+
+test('a shift has a place for everyone its jobs can take, and a driver applies as soon as a vehicle has none', () => {
+  const sim = make(2, { stage: 2, floors: 1, rooms: ['dispatch', 'workshop', 'office'], cash: 1e5, yard: 4 }), s = sim.s; s.crew = [hand(200, 'driver'), hand(201, 'driver')]; s.fleet = []; s.applicants = [];
+  for (let i = 0; i < 3; i++) assert.ok(sim.buyVehicle('bike')); assert.equal(sim.undriven, s.fleet[2]);
+  const third = s.applicants.find(m => m.role === 'driver'); assert.ok(sim.hire(third.id)); assert.equal(s.fleet[2].driver, third.id); assert.equal(sim.undriven, undefined);
+  for (let i = 0; i < 6; i++) { sim.recruit(); for (const m of [...s.applicants]) assert.ok(sim.hire(m.id)); } // nobody who applies is turned away
+  for (const night of [false, true]) assert.equal(s.crew.filter(m => !!m.night === night).length, sim.places(night)); assert.equal(sim.places(), 21);
 });
 
 test('a save from when nights paid less than half brings them level once, and leaves the day crew alone', () => {

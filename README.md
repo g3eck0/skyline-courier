@@ -57,7 +57,9 @@ Sorters, warehouse workers, loaders, drivers, mechanics, an operator for the aut
 
 Two parcels can be carried by hand, one on top of the other. Trolleys take six light boxes and are used for three or more. Whoever is sorting, racking, picking or loading pushes one along, puts each box on and takes it off by hand, and brings it back to its place. They ride the crew's lift with their user, to load drones on the roof, or between the garage and the racks when a goods lift is full. People on foot who meet both step aside a little and walk on. Crates need the grav-clamp and freight needs the freight rig. The first of each comes with one for either floor. After that they're bought one at a time, up to three of each on a floor.
 
-The night shift is a second crew in violet and green, with the same jobs except driving, the same number of places and the same skills as the day crew. They come in at 17:00 and leave at 05:00, for the same pay. The night shift also likes to ride empty trolleys, high five in passing and dance when there's nothing to do.
+Each shift has room for everyone its jobs can take: 15 by day at the Shopfront and 21 at the Depot. If a vehicle of yours still has nobody to drive it after you buy it or hire someone, the next driver applies right away instead of at payday.
+
+The night shift is a second crew in violet and green, with the same jobs except driving, the same number of places for each and the same skills as the day crew. They come in at 17:00 and leave at 05:00, for the same pay. The night shift also likes to ride empty trolleys, high five in passing and dance when there's nothing to do.
 
 ### Vehicles and orders
 
